@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "triefocals",
+  "project_id": "15f3c8bd-49db-4ad1-851b-1e8dc5f6ac0b"
+}
