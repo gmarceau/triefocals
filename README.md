@@ -1,11 +1,11 @@
 # triefocals
 
-A tiny lens library for `immutables.Map` and frozen dataclasses, typed under
-`mypy --strict` with no `Any`. A `Lens[S, A]` is a frozen dataclass holding a
-`get` and a `set`, with `modify` and composition (`.then`). You build lenses
-from explicit lambdas, so mypy sees every type; there is no `__getattr__`
-magic and no monads. The one constructor, `key(k)`, focuses on a key of an
-`immutables.Map`. Requires Python 3.13+.
+Deep persistent updates for `immutables.Map`, with the API you already know
+from pydash. `get`, `has`, `set_`, `update` and `unset` take the same string or
+list paths as pydash (`"a.b[0].c"`, `["a", "b", 0, "c"]`), but they never
+mutate: every write returns a new object and shares the untouched parts with
+the old one. They work on nested `immutables.Map`, `tuple`, `dict`, `list` and
+dataclass values in any mix. Requires Python 3.13+.
 
 ## Install
 
@@ -15,111 +15,109 @@ uv add git+https://github.com/gmarceau/triefocals
 
 ## Usage
 
-A dataclass field, with explicit lambdas and `copy.replace`:
-
-```python
-from copy import replace
-from dataclasses import dataclass
-
-from triefocals import Lens
-
-
-@dataclass(frozen=True)
-class User:
-    name: str
-    age: int
-
-
-age = Lens[User, int](lambda u: u.age, lambda u, a: replace(u, age=a))
-
-bob = User("bob", 41)
-assert age.get(bob) == 41
-assert age.set(bob, 42) == User("bob", 42)
-assert age.modify(bob, lambda a: a + 1) == User("bob", 42)
-```
-
-A key of an `immutables.Map`. A standalone `key(...)` needs a variable
-annotation, since mypy cannot infer the Map's types from the key alone.
-`get` on a missing key raises `KeyError`; `set` on a missing key inserts it.
+`set_` writes at a path and returns the new object. Missing intermediates are
+created: a `Map()` for a key, a `tuple` for an index (padded with `None`).
 
 ```python
 from immutables import Map
 
-from triefocals import Lens, key
+from triefocals import set_
 
-a: Lens[Map[str, int], int] = key("a")
+m = Map(a=Map(b=(Map(c=0),)))
+m2 = set_(m, "a.b[0].c", 1)
+assert m2 == Map(a=Map(b=(Map(c=1),)))
+assert m == Map(a=Map(b=(Map(c=0),)))  # unchanged
 
-m = Map(a=1, b=2)
-assert a.get(m) == 1
-assert a.set(m, 10) == Map(a=10, b=2)
-assert a.modify(m, lambda v: v + 1) == Map(a=2, b=2)
-assert m == Map(a=1, b=2)  # unchanged
+assert set_(Map(), "x.y[1]", "hi") == Map(x=Map(y=(None, "hi")))
+assert set_(Map(), ["a.b"], 1) == Map({"a.b": 1})  # list paths take keys literally
 ```
 
-Composition with `.then`. Inside `.then`, `key(...)` needs no annotation:
-
-```python
-from copy import replace
-from dataclasses import dataclass
-
-from immutables import Map
-
-from triefocals import Lens, key
-
-
-@dataclass(frozen=True)
-class Inventory:
-    owner: str
-    counts: Map[str, int]
-
-
-counts = Lens[Inventory, Map[str, int]](
-    lambda i: i.counts, lambda i, c: replace(i, counts=c)
-)
-apples = counts.then(key("apples"))  # Lens[Inventory, int]
-
-inv = Inventory("alice", Map(apples=3))
-assert apples.modify(inv, lambda n: n + 1) == Inventory("alice", Map(apples=4))
-```
-
-For a Map of Maps, annotate the outer key lens, then call `.then` on it.
-`key("a").then(key("b"))` does not type-check: mypy solves the outer lens's
-value type without context and gets `Never`.
+`get` returns a default when any segment is missing; `has` and `has_all` test
+whether the path exists (a `None` value counts as present):
 
 ```python
 from immutables import Map
 
-from triefocals import Lens, key
+from triefocals import get, has, has_all
 
-outer: Lens[Map[str, Map[str, int]], Map[str, int]] = key("a")
-ab = outer.then(key("b"))  # Lens[Map[str, Map[str, int]], int]
-
-mm = Map(a=Map(b=1))
-assert ab.set(mm, 2) == Map(a=Map(b=2))
+m = Map(a=Map(b=None), xs=(10, 20))
+assert get(m, "xs[1]") == 20
+assert get(m, "a.c", "none here") == "none here"
+assert get(m, "a.b", "default") is None  # present, and None
+assert has(m, "a.b")
+assert not has(m, "a.c.d")
+assert has_all(m, ["xs", 0])
 ```
 
-## Checking the lens laws
-
-`triefocals.testing.check_laws(lens, s, a1, a2)` asserts the three lens laws
-(get-set, set-get, set-set) on a sample value `s` and two focus values. Use it
-in your tests to check hand-written lenses:
+`update` calls a function on the current value. On a missing path it receives
+`None`, and a non-callable updater is a constant, as in pydash:
 
 ```python
-from copy import replace
+from immutables import Map
+
+from triefocals import update
+
+counts = update(Map(), "count", lambda n: (n or 0) + 1)
+assert counts == Map(count=1)
+assert update(counts, "count", lambda n: n + 1) == Map(count=2)
+assert update(counts, "count", 0) == Map(count=0)
+```
+
+`unset` returns the new object (pydash returns a `bool`). A missing path returns
+the original object unchanged.
+
+```python
+from immutables import Map
+
+from triefocals import unset
+
+m = Map(a=Map(b=1, c=2))
+assert unset(m, "a.b") == Map(a=Map(c=2))
+assert unset(m, "a.zzz") is m
+```
+
+### Write semantics
+
+- Nothing is ever mutated. `dict` and `list` are copied on write; `Map`,
+  `tuple` and frozen dataclasses are rebuilt (dataclasses via
+  `copy.replace`).
+- Writing the value that is already there returns the same object (`is`).
+- Every write keeps the static type of its input under `mypy --strict`.
+
+```python
 from dataclasses import dataclass
 
-from triefocals import Lens
-from triefocals.testing import check_laws
+from triefocals import set_
 
 
 @dataclass(frozen=True)
-class User:
-    name: str
-    age: int
+class Post:
+    title: str
+    tags: tuple[str, ...]
 
 
-age = Lens[User, int](lambda u: u.age, lambda u, a: replace(u, age=a))
-check_laws(age, User("bob", 41), 1, 2)
+d = {"posts": [Post("hello", ("a",))]}
+d2 = set_(d, "posts[0].tags[0]", "b")
+assert d2 == {"posts": [Post("hello", ("b",))]}
+assert d == {"posts": [Post("hello", ("a",))]}  # the dict and list were copied
+assert set_(d2, "posts[0].title", "hello") is d2
+```
+
+### Differences from pydash
+
+- An existing `None` intermediate is written through: `set_(Map(a=None),
+  "a.b", 1)` replaces the `None` with `Map(b=1)`.
+- Integer `Map` keys can't be spelled in a path: `[3]` (or `3` in a list
+  path) is always a sequence index, so a missing parent becomes a tuple. A
+  path step for integer keys is planned.
+
+```python
+from immutables import Map
+
+from triefocals import set_
+
+assert set_(Map(a=None), "a.b", 1) == Map(a=Map(b=1))
+assert set_(Map(), "a[3]", 1) == Map(a=(None, None, None, 1))
 ```
 
 ## License
