@@ -29,6 +29,7 @@ Write semantics, all ops:
 from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 
+from triefocals._sentinel import MISSING
 from triefocals._steps import Step
 
 type Customizer = Callable[..., object]
@@ -68,7 +69,14 @@ def collect(steps: tuple[Step, ...], obj: object) -> Iterator[object]:
     yields nothing for that branch (pydash ``get`` semantics). A ``None`` *leaf* is a
     real value and is yielded. Never yields ``MISSING``.
     """
-    raise NotImplementedError
+    if not steps:
+        yield obj
+        return
+    if obj is None and first_structural(steps) is not None:
+        return  # None intermediate: nothing below it
+    rest = steps[1:]
+    for child in steps[0].focus(obj):
+        yield from collect(rest, child)
 
 
 def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
@@ -85,7 +93,43 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
     ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
     unremovable field).
     """
-    raise NotImplementedError
+    return _over(steps, obj, None, None, leaf, ctx)
+
+
+def _over(
+    steps: tuple[Step, ...], obj: object, key: Hashable | None, parent: object, leaf: Leaf, ctx: Ctx
+) -> object:
+    """:func:`over` carrying the ``key``/``parent`` the leaf will receive."""
+    if not steps:
+        return leaf(obj, key, parent)
+    step, rest = steps[0], steps[1:]
+
+    def k(child: object, ckey: Hashable) -> object:
+        # A transparent step doesn't move the focus: the leaf still sees the
+        # position's own key and parent.
+        nkey, nparent = (key, parent) if step.transparent else (ckey, obj)
+        if child is MISSING or child is None:
+            nxt = first_structural(rest)
+            if nxt is not None:  # an intermediate, not a leaf position
+                if not ctx.create:
+                    return child  # unset: nothing below to remove
+                created = _create(nxt, nkey, nparent, ctx)
+                new = _over(rest, created, nkey, nparent, leaf, ctx)
+                return child if new is created else new
+        return _over(rest, child, nkey, nparent, leaf, ctx)
+
+    return step.over(obj, k, ctx)
+
+
+def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx) -> object:
+    """The container replacing a missing/``None`` intermediate at ``key`` in ``parent``.
+
+    V8 hooks ``ctx.customizer`` in here (tried first, falling back to ``empty()``).
+    """
+    created = nxt.empty()
+    if created is MISSING:
+        raise KeyError(key)
+    return created
 
 
 def first_structural(steps: tuple[Step, ...]) -> Step | None:
@@ -103,4 +147,4 @@ def first_structural(steps: tuple[Step, ...]) -> Step | None:
     and not an intermediate: ``over`` passes it to the leaf as ``MISSING`` instead of
     creating it.
     """
-    raise NotImplementedError
+    return next((s for s in steps if not s.transparent), None)

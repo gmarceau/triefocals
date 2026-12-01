@@ -14,6 +14,9 @@ from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
+from triefocals import _containers
+from triefocals._sentinel import DELETE, MISSING
+
 if TYPE_CHECKING:
     from triefocals._engine import Ctx
 
@@ -93,7 +96,9 @@ class Prop:
 
     def focus(self, obj: object) -> Iterator[object]:
         """Yield ``_containers.lookup(obj, key)`` unless it is ``MISSING``."""
-        raise NotImplementedError
+        v = _containers.lookup(obj, self.key)
+        if v is not MISSING:
+            yield v
 
     def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
         """``v = lookup(obj, key)``; ``rk = resolve_key(obj, key)``; ``new = k(v, rk)``.
@@ -102,13 +107,20 @@ class Prop:
         ``v`` is ``MISSING``); otherwise ``store(obj, rk, new)``. ``obj`` ``MISSING``
         and a value to store -> ``KeyError`` (parent could not be created).
         """
-        raise NotImplementedError
+        v = _containers.lookup(obj, self.key)
+        rk = _containers.resolve_key(obj, self.key)
+        new = k(v, rk)
+        if new is v:
+            return obj
+        if new is DELETE:
+            return obj if v is MISSING else _containers.delete(obj, rk)
+        return _containers.store(obj, rk, new)
 
     def remove(self, parent: object) -> object:
         """``_containers.delete(parent, resolve_key(parent, key))``; missing key ->
         ``parent`` unchanged."""
-        raise NotImplementedError
+        return _containers.delete(parent, _containers.resolve_key(parent, self.key))
 
     def empty(self) -> object:
         """``_containers.empty(seq)``: ``()`` if ``seq`` else ``immutables.Map()``."""
-        raise NotImplementedError
+        return _containers.empty(self.seq)

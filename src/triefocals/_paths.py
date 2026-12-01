@@ -8,6 +8,8 @@ through the same engine as lenses; there is no second code path.
 import functools
 from typing import Any
 
+from pydash.utilities import to_path_tokens
+
 from triefocals._steps import Prop
 
 type PathLike = str | int | list[Any]
@@ -50,10 +52,16 @@ def parse(path: PathLike) -> tuple[Prop, ...]:
     such a path becomes a tuple. Reads are unaffected (they dispatch on the runtime
     container). With lenses (V4), ``.key(3)`` spells an int Map key.
     """
-    raise NotImplementedError
+    if isinstance(path, str):
+        return _parse_str(path)
+    return _tokens(path)
 
 
 @functools.lru_cache(maxsize=1024)
 def _parse_str(path: str) -> tuple[Prop, ...]:
     """Cached string branch of :func:`parse`."""
-    raise NotImplementedError
+    return _tokens(path)
+
+
+def _tokens(path: object) -> tuple[Prop, ...]:
+    return tuple(Prop(t.key, seq=t.default_factory is list) for t in to_path_tokens(path))
