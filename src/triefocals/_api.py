@@ -29,9 +29,17 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 * Writing into ``str``/``bytes`` raises ``TypeError``.
 """
 
-from typing import Any
+from collections.abc import Callable, Hashable
+from typing import Any, cast
 
-from triefocals._paths import PathLike
+from pydash import helpers as _pydash_helpers
+
+from triefocals._engine import Ctx, collect, over
+from triefocals._paths import PathLike, parse
+from triefocals._sentinel import DELETE, MISSING
+
+_callit = cast("Callable[..., object]", _pydash_helpers.callit)
+"""pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
 
 __all__ = ["PathLike", "get", "has", "has_all", "set_", "unset", "update"]
 
@@ -46,7 +54,7 @@ def get(obj: object, path: PathLike, default: Any = None) -> Any:
     >>> get(Map(a=Map(b=(1, 2))), "a.b[1]")
     2
     """
-    raise NotImplementedError
+    return next(iter(collect(parse(path), obj)), default)
 
 
 def has(obj: object, path: PathLike) -> bool:
@@ -54,7 +62,7 @@ def has(obj: object, path: PathLike) -> bool:
 
     pydash ``has``. A missing segment anywhere on the path -> False.
     """
-    raise NotImplementedError
+    return next(iter(collect(parse(path), obj)), MISSING) is not MISSING
 
 
 def has_all(obj: object, path: PathLike) -> bool:
@@ -64,19 +72,20 @@ def has_all(obj: object, path: PathLike) -> bool:
     matters for traversals (V6), where an empty collection is vacuously True and a
     missing collection is False.
     """
-    raise NotImplementedError
+    return has(obj, path)
 
 
 def set_[S](obj: S, path: PathLike, value: Any) -> S:
     """A copy of ``obj`` with ``value`` at ``path``, creating missing intermediates.
 
     Keeps ``obj``'s static type. Setting the value already there returns ``obj``
-    itself (``is``).
+    itself (``is``). An empty list path ``[]`` addresses ``obj`` itself, so
+    ``set_(obj, [], v)`` returns ``v`` (pydash instead writes a ``None`` key).
 
     >>> set_(Map(), "a.b[1].c", 1)
     immutables.Map({'a': immutables.Map({'b': (None, immutables.Map({'c': 1}))})})
     """
-    raise NotImplementedError
+    return cast("S", over(parse(path), obj, lambda old, key, parent: value, Ctx()))
 
 
 def update[S](obj: S, path: PathLike, updater: object) -> S:
@@ -92,7 +101,14 @@ def update[S](obj: S, path: PathLike, updater: object) -> S:
     >>> update(Map(), "count", lambda n: (n or 0) + 1)
     immutables.Map({'count': 1})
     """
-    raise NotImplementedError
+    if callable(updater):
+        f = updater
+
+        def leaf(old: object, key: Hashable | None, parent: object) -> object:
+            return _callit(f, None if old is MISSING else old, key, parent)
+
+        return cast("S", over(parse(path), obj, leaf, Ctx()))
+    return set_(obj, path, updater)
 
 
 def unset[S](obj: S, path: PathLike) -> S:
@@ -104,4 +120,5 @@ def unset[S](obj: S, path: PathLike) -> S:
     dataclass, namedtuple or other fixed-shape object can't be removed ->
     ``TypeError``. Keeps ``obj``'s static type.
     """
-    raise NotImplementedError
+    new = over(parse(path), obj, lambda old, key, parent: DELETE, Ctx(create=False))
+    return obj if new is DELETE else cast("S", new)
