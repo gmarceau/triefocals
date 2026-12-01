@@ -1,0 +1,32 @@
+[project]
+name = "triefocals"
+version = "0.1.0"
+description = "A tiny lens library for immutables.Map and frozen dataclasses, typed under mypy --strict with no Any"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Guillaume Marceau" }]
+requires-python = ">=3.13"
+dependencies = [
+    "immutables>=0.21",
+]
+
+[project.urls]
+Repository = "https://github.com/gmarceau/triefocals"
+
+[build-system]
+requires = ["uv_build>=0.12.0,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"
+
+[tool.mypy]
+strict = true
+mypy_path = "src"
