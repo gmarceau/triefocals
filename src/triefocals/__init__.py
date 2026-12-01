@@ -1,7 +1,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["Lens"]
+import immutables
+
+__all__ = ["Lens", "key"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,3 +19,7 @@ class Lens[S, A]:
             lambda s: inner.get(self.get(s)),
             lambda s, b: self.set(s, inner.set(self.get(s), b)),
         )
+
+
+def key[K, V](k: K) -> Lens[immutables.Map[K, V], V]:
+    return Lens(lambda m: m[k], lambda m, v: m.set(k, v))
