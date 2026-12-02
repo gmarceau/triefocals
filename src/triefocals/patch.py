@@ -33,6 +33,8 @@ from typing import Any, Final
 
 from immutables import Map
 
+from triefocals import _typedict
+from triefocals._api import get, has, set_, unset, update
 from triefocals._paths import PathLike
 from triefocals._sentinel import NO_DEFAULT
 
@@ -46,12 +48,12 @@ def get_path(self: Map[Any, Any], path: PathLike, default: Any = NO_DEFAULT) -> 
     The value at ``path``. A missing segment returns ``default`` if given, else
     raises ``KeyError``; a ``None`` leaf returns ``None``.
     """
-    raise NotImplementedError
+    return get(self, path, default)
 
 
 def has_path(self: Map[Any, Any], path: PathLike) -> bool:
     """``m.has_path(path)`` = ``triefocals.has(m, path)``; a ``None`` leaf counts."""
-    raise NotImplementedError
+    return has(self, path)
 
 
 def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Map[Any, Any]:
@@ -59,7 +61,7 @@ def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Map[Any, Any]:
 
     A new ``Map`` with ``value`` at ``path``; ``m`` itself if it was already there.
     """
-    raise NotImplementedError
+    return set_(self, path, value)
 
 
 def update_path(
@@ -72,7 +74,7 @@ def update_path(
     is given, else raises ``KeyError``. A non-callable ``updater`` ->
     ``TypeError`` (use ``set_path``).
     """
-    raise NotImplementedError
+    return update(self, path, updater, default=default)
 
 
 def unset_path(self: Map[Any, Any], path: PathLike) -> Map[Any, Any]:
@@ -81,7 +83,7 @@ def unset_path(self: Map[Any, Any], path: PathLike) -> Map[Any, Any]:
     The new ``Map`` without the value at ``path``; ``m`` itself if the path is
     missing.
     """
-    raise NotImplementedError
+    return unset(self, path)
 
 
 METHODS: Final = {
@@ -97,6 +99,11 @@ METHODS: Final = {
 def _install() -> None:
     """Install every entry of :data:`METHODS` on ``Map`` via ``_typedict.install``.
 
-    Called once at module import by the capstone (not yet in the skeleton).
+    Called once at module import; idempotent (``_typedict.install`` replaces
+    its own earlier installs, so a reload is fine).
     """
-    raise NotImplementedError
+    for name, fn in METHODS.items():
+        _typedict.install(Map, name, fn)
+
+
+_install()
