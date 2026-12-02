@@ -1,1 +1,96 @@
-"""triefocals._pydantic — stub; filled in by later beads (see epic triefocals-4az)."""
+"""pydantic integration: ``immutables.Map[K, V]`` as a strict pydantic type, and cached adapters.
+
+Two pieces (pydantic is a hard dependency of triefocals):
+
+* :func:`map_core_schema` — the ``__get_pydantic_core_schema__`` hook for
+  ``immutables.Map``. ``Map`` is a locked C type (no ``setattr``, no
+  subclassing) and pydantic has no public registry for third-party types, so
+  :func:`install_map_schema` writes the hook into ``Map``'s type dict with
+  :func:`triefocals._typedict.install`. ``import triefocals`` calls it (V3
+  implementation, triefocals-4az.6.1; the skeleton does **not** install it).
+  This makes core triefocals CPython-only and changes pydantic's behaviour for
+  ``Map`` process-wide: from "no schema for this type" to real validation.
+  Accepted by the epic.
+* :func:`as_adapter` — one ``TypeAdapter`` per type form, cached. Used by
+  ``.check(T)`` / ``.path(p, T)`` (V5) so each ``Check`` step builds its
+  adapter once.
+
+Known limit (documented, not fixed): pydantic doesn't revalidate stdlib
+dataclass instances, so validating ``SomeDataclass`` is shallow (isinstance
+only). Check the leaves instead.
+"""
+
+from typing import Any, Final, overload
+
+from pydantic import GetCoreSchemaHandler, TypeAdapter
+from pydantic_core import CoreSchema
+
+__all__ = ["SCHEMA_HOOK", "as_adapter", "install_map_schema", "map_core_schema"]
+
+SCHEMA_HOOK: Final = "__get_pydantic_core_schema__"
+"""The attribute :func:`install_map_schema` sets on ``immutables.Map``."""
+
+
+def map_core_schema(cls: type[Any], source: Any, handler: GetCoreSchemaHandler, /) -> CoreSchema:
+    """pydantic core schema for ``immutables.Map`` / ``Map[K, V]``.
+
+    Installed as ``Map.__get_pydantic_core_schema__`` (a ``classmethod``, so
+    ``cls`` is ``Map``); ``source`` is the annotation being built: bare ``Map``
+    or ``Map[K, V]``. Bare ``Map`` means ``Map[Any, Any]``.
+
+    Built as a ``lax_or_strict_schema`` that reuses
+    ``handler.generate_schema(dict[K, V])`` for the contents, so keys and
+    values are validated exactly like a ``dict[K, V]`` field (including
+    nesting: ``Map[str, Map[str, int]]``, ``Map[str, int] | None``, and error
+    locations such as ``('a', 'b')`` for a bad nested value or
+    ``(1, '[key]')`` for a bad key):
+
+    * **strict** (``strict=True``, ``.check``, ``ConfigDict(strict=True)``):
+      the input must already be a ``Map`` (a plain ``dict`` is rejected with
+      ``is_instance_of``); its items are validated strictly (no coercion, so
+      ``Map(a="1")`` fails for ``Map[str, int]``). This is what keeps the lens
+      laws holding through ``.check``.
+    * **lax** (default model validation, JSON): also accepts a ``dict`` (or a
+      JSON object) and converts the validated result to a ``Map``; item values
+      are coerced the way ``dict[K, V]`` would coerce them
+      (``{"a": "1"}`` -> ``Map({'a': 1})``).
+    * **serialization**: to a plain ``dict`` (``model_dump`` gives a dict,
+      ``model_dump_json`` a JSON object); the JSON schema is the one of
+      ``dict[K, V]`` (``{"type": "object", "additionalProperties": ...}``).
+    * **identity**: when the input is a ``Map`` and every validated key and
+      value is the very object that came in, the input ``Map`` itself is
+      returned (``TypeAdapter(Map[str, Map[str, int]]).validate_python(m,
+      strict=True) is m``). Otherwise a new ``Map`` is built from the
+      validated items.
+    """
+    raise NotImplementedError
+
+
+def install_map_schema() -> None:
+    """Install :func:`map_core_schema` as ``immutables.Map.__get_pydantic_core_schema__``.
+
+    Goes through :func:`triefocals._typedict.install` (as a ``classmethod``):
+    CPython-only (``ImportError`` elsewhere), idempotent (importing or
+    reloading triefocals twice is fine), and never clobbers a
+    ``__get_pydantic_core_schema__`` that isn't ours (``RuntimeError``, e.g. if
+    a future ``immutables`` ships its own). Called once at ``import triefocals``.
+    """
+    raise NotImplementedError
+
+
+@overload
+def as_adapter[T](t: TypeAdapter[T], /) -> TypeAdapter[T]: ...
+@overload
+def as_adapter[T](t: type[T], /) -> TypeAdapter[T]: ...
+def as_adapter(t: Any, /) -> TypeAdapter[Any]:
+    """A ``TypeAdapter`` for ``t``, cached per type form.
+
+    * A ``TypeAdapter`` is returned as is (that's how callers pass type forms
+      mypy can't take as ``type[T]``: unions, ``Annotated``, ``Literal``...).
+    * Any other type form gets ``TypeAdapter(t)``, built once and cached
+      (constructing an adapter is expensive). Hashable forms are cached by
+      value; unhashable ones (rare) build a fresh adapter each call.
+
+    Callers validate with ``adapter.validate_python(v, strict=True)``.
+    """
+    raise NotImplementedError
