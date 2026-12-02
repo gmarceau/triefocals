@@ -89,7 +89,9 @@ def as_adapter(t: Any, /) -> TypeAdapter[Any]:
       mypy can't take as ``type[T]``: unions, ``Annotated``, ``Literal``...).
     * Any other type form gets ``TypeAdapter(t)``, built once and cached
       (constructing an adapter is expensive). Hashable forms are cached by
-      value; unhashable ones (rare) build a fresh adapter each call.
+      value in an LRU cache capped at 10,000 entries (metadata such as
+      ``Field(...)`` hashes by identity, so an unbounded cache could grow
+      forever); unhashable ones (rare) build a fresh adapter each call.
 
     Callers validate with ``adapter.validate_python(v, strict=True)``.
     """
