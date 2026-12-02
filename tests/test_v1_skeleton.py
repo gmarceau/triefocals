@@ -39,10 +39,10 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(has_all(m, ["a", "b"]), bool)
 
     # negatives
-    set_(m, ("a", "b"), 1)  # type: ignore[arg-type]  # a tuple is one key, not a path
-    set_(m, 1.5, 1)  # type: ignore[arg-type]
-    set_(m, "a")  # type: ignore[call-arg]
-    get(m)  # type: ignore[call-arg]
+    set_(m, ("a", "b"), 1)  # type: ignore[call-overload]  # a tuple is one key, not a path
+    set_(m, 1.5, 1)  # type: ignore[call-overload]
+    set_(m, "a")  # type: ignore[call-overload]
+    get(m)  # type: ignore[call-overload]
     has(m, "a", None)  # type: ignore[call-arg]
 
     # sentinels narrow

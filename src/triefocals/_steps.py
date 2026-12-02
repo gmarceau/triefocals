@@ -6,8 +6,57 @@ private (frozen, slotted dataclasses; structural equality; hashable when their
 payload is). Users only see them through ``Lens.steps`` (V4).
 
 V1 adds the protocol and :class:`Prop`. Later verticals add, in this module:
-``Select`` (V6: each/filter/reject), ``Find`` (V7), ``Check`` (V5) and ``Custom``
-(V4: ``Lens.of``).
+``Select`` (V6: each/filter/reject), ``Find`` (V7) and ``Check`` (V5). V4 adds
+:class:`Custom` (``Lens.of``).
+
+How a write works
+-----------------
+
+A write splits the work between two parties:
+
+* the **step** knows its own container: how to find the child (or children) it
+  focuses inside ``obj``, and how to rebuild ``obj`` once a child has changed;
+* the **engine** (``_engine.over``) knows everything *below* the step: the
+  remaining steps, creating missing intermediates, and the leaf (what ``set``,
+  ``update`` or ``unset`` does at the focus).
+
+They meet through a callback, the continuation ``k`` (type :data:`Kont`). The
+engine calls ``step.over(obj, k, ctx)``; the step looks up the child and calls
+``k(child, key)``, which means "here is the child and its key, give me its new
+value". ``k`` runs the rest of the path on the child and returns the new child.
+The step then rebuilds ``obj`` around it and returns the new ``obj``.
+
+Example, ``set_(m, "a.b", 2)`` with ``m = Map(a=Map(b=1))``, steps
+``(Prop("a"), Prop("b"))``::
+
+    Prop("a").over(m, k1)
+        child = m["a"]                  # Map(b=1)
+        k1(Map(b=1), "a")               # engine: run the rest, (Prop("b"),), on it
+            Prop("b").over(Map(b=1), k2)
+                child = 1
+                k2(1, "b")              # no steps left: the leaf returns 2
+                -> Map(b=1).set("b", 2) = Map(b=2)
+        -> m.set("a", Map(b=2))         = Map(a=Map(b=2))
+
+So the path is rebuilt from the bottom up as the calls return, and only the
+containers on the path are copied.
+
+What ``k`` returns tells the step what to do:
+
+* the **same object** it was given (``is``): nothing changed, so the step returns
+  ``obj`` itself, unchanged. That is how an unchanged write returns the input
+  object and how untouched subtrees stay shared;
+* ``DELETE``: remove the child from ``obj`` (``unset``);
+* anything else: the new child; store it in ``obj``.
+
+A missing child is passed to ``k`` as ``MISSING``. The step doesn't create
+anything itself: if more steps follow, ``k`` replaces a ``MISSING`` (or ``None``) child with
+``next_step.empty()`` (``Map()``, ``()``) before going on, so creating missing
+intermediates is the engine's job. A step with several foci (``Select``, V6)
+calls ``k`` once per focus and rebuilds ``obj`` once.
+
+Reads are simpler: ``focus(obj)`` yields the children, and the engine recurses
+on each.
 """
 
 from collections.abc import Callable, Hashable, Iterator
@@ -21,12 +70,12 @@ if TYPE_CHECKING:
     from triefocals._engine import Ctx
 
 type Kont = Callable[[object, Hashable], object]
-"""Continuation a step's ``over`` calls once per focus: ``k(child, key) -> new``.
+"""The callback a step's ``over`` calls for each child: ``k(child, key) -> new child``.
 
-``child`` is the current value at the focus, or ``MISSING``; ``key`` is the key
-that addresses it in the parent (for ``Prop``, the key that actually hit, see
-``_containers.resolve_key``). It returns the new child, the *same object* to mean
-"unchanged", or ``DELETE`` to remove the focus.
+It runs the rest of the path on ``child`` (see "How a write works" above).
+``child`` is the current value, or ``MISSING``; ``key`` is its key in ``obj``,
+which the leaf receives (``None`` when there is none, as under ``Custom``). Returns
+``child`` itself for "unchanged", ``DELETE`` for "remove it", or the new child.
 """
 
 
@@ -46,14 +95,19 @@ class Step(Protocol):
         ...
 
     def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
-        """Write: call ``k(child, key)`` for each focus and rebuild ``obj``.
+        """Write: return ``obj`` with each child replaced by ``k(child, key)``.
 
-        ``obj`` may be ``MISSING`` (a parent that couldn't be created); a step that
-        has to write into it raises ``KeyError``. When ``k`` returns the child itself
-        the step must return ``obj`` itself (identity short-circuit: structural
-        sharing, cheap get-set). When ``k`` returns ``DELETE`` the focus is dropped
-        via :meth:`remove`-style logic; a missing focus with ``DELETE`` leaves ``obj``
-        unchanged.
+        See "How a write works" above. For each focus, pass the child (or
+        ``MISSING``) and its key to ``k``, then act on the result:
+
+        * ``k`` returned the child itself -> leave it; if every child is left,
+          return ``obj`` itself (not a copy);
+        * ``DELETE`` -> remove the child (nothing to do if it was ``MISSING``);
+        * otherwise -> store the new child.
+
+        Never mutate ``obj``. If ``obj`` is itself ``MISSING`` and something must be
+        stored into it, raise ``KeyError``. (The engine normally creates or
+        skips missing intermediates before calling ``over``; this is a guard.)
         """
         ...
 
@@ -101,11 +155,13 @@ class Prop:
             yield v
 
     def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
-        """``v = lookup(obj, key)``; ``rk = resolve_key(obj, key)``; ``new = k(v, rk)``.
+        """Write the one child at ``key``, per :meth:`Step.over`.
 
-        ``new is v`` -> ``obj``; ``new is DELETE`` -> ``delete(obj, rk)`` (``obj`` if
-        ``v`` is ``MISSING``); otherwise ``store(obj, rk, new)``. ``obj`` ``MISSING``
-        and a value to store -> ``KeyError`` (parent could not be created).
+        The child is ``lookup(obj, key)`` (``MISSING`` if absent). The key passed to
+        ``k``, and written to, is the one the lookup actually hit
+        (``resolve_key``: ``"0"`` becomes ``0`` when only the int key/index exists).
+        Then: same child -> ``obj``; ``DELETE`` -> ``delete`` the key; else ``store``
+        the new child (``KeyError`` if ``obj`` is ``MISSING``).
         """
         v = _containers.lookup(obj, self.key)
         rk = _containers.resolve_key(obj, self.key)
@@ -124,3 +180,47 @@ class Prop:
     def empty(self) -> object:
         """``_containers.empty(seq)``: ``()`` if ``seq`` else ``immutables.Map()``."""
         return _containers.empty(self.seq)
+
+
+@dataclass(frozen=True, slots=True)
+class Custom:
+    """A user-supplied lens step (``Lens.of(get, set, name)``).
+
+    Exactly one focus: ``getter(obj)``. A getter raising ``KeyError`` means the
+    focus is missing (reads yield nothing, ``has`` is False); other exceptions
+    propagate. Equality and hashing are by the two callables' identity and
+    ``name``.
+
+    It can't create its source (:meth:`empty`) or remove its focus
+    (:meth:`remove`), so writes through a missing source raise ``KeyError`` and
+    ``unset`` raises ``TypeError``.
+    """
+
+    getter: Callable[[object], object]
+    setter: Callable[[object, object], object]
+    name: str | None = None
+    """repr label (V9); ``None`` means the getter's ``__qualname__``."""
+
+    transparent: ClassVar[bool] = False
+
+    def focus(self, obj: object) -> Iterator[object]:
+        """Yield ``getter(obj)``; nothing if it raises ``KeyError``."""
+        raise NotImplementedError
+
+    def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
+        """Write the one child ``getter(obj)``, per :meth:`Step.over`.
+
+        The child is ``getter(obj)`` (``MISSING`` if it raises ``KeyError``); it has no
+        key, so ``k`` gets ``None``. Then: same child -> ``obj``; ``DELETE`` ->
+        ``TypeError`` (can't unset a custom focus); else ``setter(obj, new)``
+        (``KeyError`` if ``obj`` is ``MISSING``).
+        """
+        raise NotImplementedError
+
+    def remove(self, parent: object) -> object:
+        """Always ``TypeError``: a custom focus can't be removed."""
+        raise NotImplementedError
+
+    def empty(self) -> object:
+        """``MISSING``: a custom step can't create its source."""
+        raise NotImplementedError
