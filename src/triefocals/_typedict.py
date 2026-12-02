@@ -16,6 +16,9 @@ later :func:`install` can tell "ours, replace freely" from "someone else's,
 refuse".
 """
 
+import ctypes
+import gc
+import sys
 from typing import Final
 
 __all__ = ["MARKER", "install", "is_ours"]
@@ -30,7 +33,20 @@ def is_ours(obj: object) -> bool:
     ``classmethod``/``staticmethod`` objects are checked through ``__func__``
     because the marker can't be set on the descriptor itself reliably.
     """
-    raise NotImplementedError
+    if getattr(obj, MARKER, False) is True:
+        return True
+    if isinstance(obj, (classmethod, staticmethod)):
+        return getattr(obj.__func__, MARKER, False) is True
+    return False
+
+
+def _real_dict(tp: type) -> dict[str, object]:
+    """The writable ``dict`` behind ``tp.__dict__`` (a read-only mappingproxy)."""
+    referents = [r for r in gc.get_referents(tp.__dict__) if isinstance(r, dict)]
+    if len(referents) != 1:  # pragma: no cover - CPython layout changed
+        raise RuntimeError(f"cannot locate the dict behind {tp.__qualname__}.__dict__")
+    d: dict[str, object] = referents[0]
+    return d
 
 
 def install(tp: type, name: str, obj: object) -> None:
@@ -49,4 +65,16 @@ def install(tp: type, name: str, obj: object) -> None:
       ours — e.g. ``Map.get`` or ``object.__repr__`` — raises ``RuntimeError``
       and leaves ``tp`` unchanged.
     """
-    raise NotImplementedError
+    if sys.implementation.name != "cpython":
+        raise ImportError(f"triefocals can only install attributes on C types under CPython, not {sys.implementation.name}")
+    for klass in tp.__mro__:
+        if name in klass.__dict__:
+            current = klass.__dict__[name]
+            if not is_ours(current):
+                raise RuntimeError(f"{tp.__qualname__}.{name} is already defined (on {klass.__qualname__}); refusing to clobber it")
+            if klass is tp and current is obj:
+                return
+            break
+    setattr(obj.__func__ if isinstance(obj, (classmethod, staticmethod)) else obj, MARKER, True)
+    _real_dict(tp)[name] = obj
+    ctypes.pythonapi.PyType_Modified(ctypes.py_object(tp))
