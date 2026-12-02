@@ -21,8 +21,8 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(get_path(m, ["a", "b"], 0), Any)
     assert_type(has_path(m, "a.b"), bool)
     assert_type(set_path(m, "a.b", 1), Map[Any, Any])
-    assert_type(update_path(m, "a.b", lambda n: (n or 0) + 1), Map[Any, Any])
-    assert_type(update_path(m, "a.b", 5), Map[Any, Any])
+    assert_type(update_path(m, "a.b", lambda n: n + 1), Map[Any, Any])
+    assert_type(update_path(m, "a.b", lambda n: n + 1, default=0), Map[Any, Any])
     assert_type(unset_path(m, "a.b"), Map[Any, Any])
     assert_type(_typedict.install(Map, "x", get_path), None)
     assert_type(_typedict.is_ours(get_path), bool)
@@ -32,6 +32,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     set_path({"a": 1}, "a", 2)  # type: ignore[arg-type]  # Map receivers only
     set_path(m, ("a", "b"), 1)  # type: ignore[arg-type]  # a tuple is one key, not a path
     get_path(m)  # type: ignore[call-arg]
+    update_path(m, "a.b", 5)  # type: ignore[arg-type]  # no constant updaters: use set_path
     _typedict.install(Map, "x")  # type: ignore[call-arg]
 
 

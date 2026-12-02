@@ -1,19 +1,25 @@
-"""Public pydash-style free functions.
+"""Public pydash-style functions.
 
 Every function accepts a raw path (``str``, ``int`` or ``list``, see
 :data:`PathLike`) or, from V4, a typed :class:`~triefocals._optics.Lens` built with
-:func:`at` / :func:`path`. A raw path and the equivalent lens behave identically
-here (pydash semantics: ``get`` returns a default, ``update`` passes ``None`` for a
-missing value); the lens only adds static types. Later verticals add
+:func:`at` / :func:`path`. A raw path and the equivalent lens behave identically,
+here and in the lens's own methods (``triefocals.get(s, lens)`` is
+``lens.get(s)``); the lens only adds static types. Later verticals add
 ``Traversal`` overloads (V6) and ``set_with``/``update_with`` (V8).
+
+Missing values: ``get`` raises ``KeyError`` on a missing focus unless given a
+default, and ``update`` raises ``KeyError`` on a missing leaf unless given
+``default=`` (then the updater receives it). The default is opt-in (the
+``NO_DEFAULT`` sentinel), so an explicit ``None`` is a real default, and typed
+code stays exact: ``get(s, lens)`` is an ``A``, not ``A | None``, and an updater
+sees an ``A``, never ``None`` for "missing". ``update`` takes only callables: use
+``set_`` to write a constant.
 
 Typing with a lens: ``set_(obj, lens, v)`` checks ``v`` against the focus type and
 keeps ``obj``'s type. An untyped lens is ``Lens[Any, Any]``, so
 ``set_(m, path("a.b"), 1)`` returns ``Any`` (an accepted gap): build it from
-``at(T).path("a.b")`` to keep ``S``. ``update`` with a lens takes a *callable*
-updater typed ``Callable[[A | None], A]`` (it receives ``None`` on a missing
-leaf); constants are only typed for raw paths (use ``set_`` with a lens), because a
-constant overload would make mypy accept any updater.
+``at(T).path("a.b")`` to keep ``S``. ``update`` with a lens takes an updater typed
+``Callable[[A], A]`` (or with 2 or 3 arguments) and ``default: A``.
 
 Semantics shared by every write (``set_``, ``update``, ``unset``):
 
@@ -47,7 +53,7 @@ from pydash import helpers as _pydash_helpers
 from triefocals._engine import Ctx, collect, over
 from triefocals._optics import Lens
 from triefocals._paths import PathLike, parse
-from triefocals._sentinel import DELETE, MISSING
+from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 """pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
@@ -84,25 +90,34 @@ def path(p: PathLike) -> Lens[Any, Any]:
 
 
 @overload
-def get[S, A](obj: S, path: Lens[S, A]) -> A | None: ...
+def get[S, A](obj: S, path: Lens[S, A]) -> A: ...
 @overload
 def get[S, A, D](obj: S, path: Lens[S, A], default: D) -> A | D: ...
 @overload
-def get(obj: object, path: PathLike, default: Any = None) -> Any: ...
-def get(obj: object, path: PathLike | Lens[Any, Any], default: Any = None) -> Any:
-    """The value at ``path`` in ``obj``, or ``default`` if any segment is missing.
+def get(obj: object, path: PathLike, default: Any = ...) -> Any: ...
+# NO_DEFAULT marks "no default passed", so None is a real default.
+def get(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAULT) -> Any:
+    """The value at ``path`` in ``obj``.
 
-    pydash ``get``: a missing key, an index past the end, or a missing/``None``
-    intermediate all return ``default``. A ``None`` leaf returns ``None`` (not
-    ``default``). Returns ``Any`` with a raw path; with a ``Lens[S, A]``, ``A | None`` (or
-    ``A | D`` given a default). Use ``lens.get(obj)`` for ``KeyError`` instead.
+    A missing focus (a missing key, an index past the end, or a missing/``None``
+    intermediate) returns ``default`` if one is given, else raises ``KeyError``.
+    A ``None`` leaf is a real value and is returned. Returns ``Any`` with a raw
+    path; with a ``Lens[S, A]``, ``A`` (or ``A | D`` given a default), the same as
+    ``lens.get(obj)``.
 
     >>> get(Map(a=Map(b=(1, 2))), "a.b[1]")
     2
+    >>> get(Map(), "a.b", 0)
+    0
     """
     if isinstance(path, Lens):
         raise NotImplementedError
-    return next(iter(collect(parse(path), obj)), default)
+    found = next(iter(collect(parse(path), obj)), MISSING)
+    if found is not MISSING:
+        return found
+    if default is NO_DEFAULT:
+        raise KeyError(path)
+    return default
 
 
 def has[S](obj: S, path: PathLike | Lens[S, Any]) -> bool:
@@ -147,40 +162,52 @@ def set_[S](obj: S, path: PathLike | Lens[S, Any], value: Any) -> S:
 
 
 @overload
-def update[S, A](obj: S, path: Lens[S, A], updater: Callable[[A | None], A]) -> S: ...
+def update[S, A](obj: S, path: Lens[S, A], updater: Callable[[A], A], *, default: A = ...) -> S: ...
 @overload
-def update[S, A](obj: S, path: Lens[S, A], updater: Callable[[A | None, Any], A]) -> S: ...
+def update[S, A](
+    obj: S, path: Lens[S, A], updater: Callable[[A, Any], A], *, default: A = ...
+) -> S: ...
 @overload
-def update[S, A](obj: S, path: Lens[S, A], updater: Callable[[A | None, Any, Any], A]) -> S: ...
+def update[S, A](
+    obj: S, path: Lens[S, A], updater: Callable[[A, Any, Any], A], *, default: A = ...
+) -> S: ...
 @overload
-def update[S](obj: S, path: PathLike, updater: object) -> S: ...
-def update[S](obj: S, path: PathLike | Lens[S, Any], updater: object) -> S:
+def update[S](obj: S, path: PathLike, updater: Callable[..., Any], *, default: Any = ...) -> S: ...
+# NO_DEFAULT marks "no default= passed": a missing leaf then raises KeyError.
+def update[S](
+    obj: S, path: PathLike | Lens[S, Any], updater: Callable[..., Any], *, default: object = NO_DEFAULT
+) -> S:
     """A copy of ``obj`` with the value at ``path`` replaced by ``updater(old)``.
 
     ``updater`` is called by arity like pydash callbacks (``pydash.helpers.callit``):
     ``f(value)``, ``f(value, key)`` or ``f(value, key, parent)``, where ``key`` is the
-    last path key and ``parent`` the container holding the value. On a missing
-    leaf it receives ``None`` (pydash). A non-callable ``updater`` is a constant:
-    ``update(obj, p, 5)`` is ``set_(obj, p, 5)``. Missing intermediates are created
-    as for :func:`set_`. Keeps ``obj``'s static type.
+    last path key and ``parent`` the container holding the value. A missing leaf
+    calls ``f(default)`` if ``default=`` is given, else raises ``KeyError``; a
+    ``None`` leaf is a real value and is passed as is. ``updater`` must be callable
+    (``TypeError`` otherwise): use :func:`set_` to write a constant. Missing
+    intermediates are created as for :func:`set_`. Keeps ``obj``'s static type.
 
-    With a ``Lens[S, A]`` the updater must be callable (1, 2 or 3 args, the
-    1-argument form first so lambdas are fully checked) and receives ``A | None``:
-    unlike ``lens.update``, a missing leaf is passed as ``None``, not ``KeyError``.
+    With a ``Lens[S, A]`` the updater takes 1, 2 or 3 arguments (the 1-argument
+    form first so lambdas are fully checked), receives an ``A`` and ``default``
+    must be an ``A``; the same as ``lens.update(obj, f, default=...)``.
 
-    >>> update(Map(), "count", lambda n: (n or 0) + 1)
+    >>> update(Map(), "count", lambda n: n + 1, default=0)
     immutables.Map({'count': 1})
     """
+    if not callable(updater):
+        raise TypeError(f"update needs a callable updater, got {updater!r}; use set_ to write a value")
     if isinstance(path, Lens):
         raise NotImplementedError
-    if callable(updater):
-        f = updater
+    f = updater
 
-        def leaf(old: object, key: Hashable | None, parent: object) -> object:
-            return _callit(f, None if old is MISSING else old, key, parent)
+    def leaf(old: object, key: Hashable | None, parent: object) -> object:
+        if old is MISSING:
+            if default is NO_DEFAULT:
+                raise KeyError(path)
+            old = default
+        return _callit(f, old, key, parent)
 
-        return cast("S", over(parse(path), obj, leaf, Ctx()))
-    return set_(obj, path, updater)
+    return cast("S", over(parse(path), obj, leaf, Ctx()))
 
 
 def unset[S](obj: S, path: PathLike | Lens[S, Any]) -> S:

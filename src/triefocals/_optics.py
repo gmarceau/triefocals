@@ -20,7 +20,7 @@ why the typed builders are written for ``Map``/``tuple`` foci only, not
 added with ``Traversal`` in V6).
 
 Every op runs through ``_engine.collect`` (reads) and ``_engine.over`` (writes),
-exactly like the raw-path free functions; the lens only chooses the policy
+exactly like the pydash-style functions on raw paths; the lens only chooses the policy
 (a ``Ctx`` and a leaf callback). Writes follow the module docstring of
 ``triefocals._api``: never mutate, create missing (and ``None``) intermediates as
 ``Map()``/``tuple``, write to the slot the read hit, return ``s`` itself when
@@ -95,11 +95,9 @@ class Lens[S, A](_Optic):
         apples.set(inv, 3)                      # new Inventory
         apples.update(inv, lambda n: n + 1)
 
-    Ops differ from the free functions in two ways: :meth:`get` raises
-    ``KeyError`` on a missing focus instead of returning ``None``, and
-    :meth:`update` needs a callable and raises ``KeyError`` on a missing leaf
-    unless ``default=`` is given. The free functions (``triefocals.get`` etc.)
-    also accept a ``Lens`` and keep pydash semantics.
+    The pydash-style functions also accept a ``Lens`` and agree with its methods:
+    ``triefocals.get(s, lens)`` is ``lens.get(s)``, ``triefocals.update(s, lens, f)``
+    is ``lens.update(s, f)``, and so on, missing-value handling included.
     """
 
     __slots__ = ()
@@ -118,8 +116,8 @@ class Lens[S, A](_Optic):
         Missing focus (absent key, index past the end, missing or ``None``
         intermediate, or a ``Lens.of`` getter that raises ``KeyError``): returns
         ``default`` if given, else raises ``KeyError``. A ``None`` *leaf* is a real
-        value and is returned. Unlike ``triefocals.get`` the default is opt-in, so
-        ``get(s) -> A`` is exact.
+        value and is returned. The default is opt-in, so ``get(s) -> A`` is exact.
+        Same as ``triefocals.get(s, lens)``.
         """
         raise NotImplementedError
 
@@ -154,8 +152,8 @@ class Lens[S, A](_Optic):
 
         ``f`` must be callable: no constants (use :meth:`set`) and no iteratee
         shorthands (a ``"name"`` pluck would change the type). Missing leaf:
-        ``f(default)`` if ``default=`` is given, else ``KeyError`` (unlike
-        ``triefocals.update``, ``f`` never sees ``None`` for "missing").
+        ``f(default)`` if ``default=`` is given, else ``KeyError`` (``f`` never sees
+        ``None`` for "missing"). Same as ``triefocals.update(s, lens, f)``.
         Intermediates are created as for :meth:`set`. Returns ``s`` itself when
         ``f`` returns the old value.
         """
@@ -255,7 +253,7 @@ class Lens[S, A](_Optic):
     def path(self, p: PathLike) -> Lens[S, Any]:
         """Focus a raw pydash path below the current focus (untyped: ``Any``).
 
-        ``p`` is parsed exactly like the free functions' paths (``"a.b[0]"``,
+        ``p`` is parsed exactly like the pydash-style functions' paths (``"a.b[0]"``,
         ``["a", 0]``, ``3``; see ``triefocals.PathLike``) into ``Prop`` steps. An
         empty list path adds no steps. V5 adds ``path(p, T)`` which narrows to ``T``
         with a runtime check.

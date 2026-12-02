@@ -1,5 +1,5 @@
-"""V4 skeleton: static types of Lens, at/path, the Lens overloads of the free
-functions, Lens.of and check_laws; plus the real data types (Custom,
+"""V4 skeleton: static types of Lens, at/path, the Lens overloads of the
+pydash-style functions, Lens.of and check_laws; plus the real data types (Custom,
 FieldRecordError, the Lens dataclass shape).
 
 The typing checks live in a never-called function: mypy checks them, pytest never
@@ -87,22 +87,24 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     steps: tuple[Step, ...] = apples.steps
     del steps
 
-    # free functions with a typed lens keep S and check A
-    assert_type(get(inv, apples), int | None)
+    # pydash-style functions with a typed lens keep S and check A, like the methods
+    assert_type(get(inv, apples), int)
+    assert_type(get(inv, apples, None), int | None)
     assert_type(get(inv, apples, 0), int)
     assert_type(get(inv, apples, "x"), int | str)
     assert_type(has(inv, apples), bool)
     assert_type(has_all(inv, apples), bool)
     assert_type(set_(inv, apples, 3), Inventory)
     assert_type(set_(m, ab, 3), Map[str, Map[str, int]])
-    assert_type(update(inv, apples, lambda n: (n or 0) + 1), Inventory)
-    assert_type(update(inv, apples, lambda n, k: (n or 0) + 1), Inventory)
+    assert_type(update(inv, apples, lambda n: n + 1), Inventory)
+    assert_type(update(inv, apples, lambda n, k: n + 1), Inventory)
+    assert_type(update(inv, apples, lambda n, k, p: n + 1, default=0), Inventory)
     assert_type(unset(inv, apples), Inventory)
     # accepted gap: an untyped lens unifies S with Any
     assert_type(set_(m, path("a.b"), 1), Any)
     # raw paths unchanged
     assert_type(set_(m, "a.b", 1), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", 5), Map[str, Map[str, int]])
+    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Map[str, Map[str, int]])
 
     assert_type(check_laws(apples, inv, 1, 2), None)
 
@@ -118,7 +120,9 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     set_(inv, apples, "s")  # type: ignore[misc]  # "cannot infer A"
     set_(m, apples, 3)  # type: ignore[misc]  # wrong source type ("cannot infer S")
     update(inv, apples, lambda n: "s")  # type: ignore[arg-type, return-value]
-    update(inv, apples, 5)  # type: ignore[call-overload]  # no constants with a lens
+    update(inv, apples, 5)  # type: ignore[call-overload]  # no constant updaters
+    update(inv, apples, lambda n: n + 1, default="x")  # type: ignore[misc]  # "cannot infer A"
+    update(m, "a", 5)  # type: ignore[call-overload]  # no constant updaters on raw paths
     counts.then(at(Map[str, str]).key("a"))  # type: ignore[arg-type]
     counts / at(Map[str, str]).key("a")  # type: ignore[operator]
     counts / "a"  # type: ignore[operator]  # raw paths go through //

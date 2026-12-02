@@ -1,7 +1,7 @@
 """The read and write engine every op runs through.
 
 Two recursions over a flat ``tuple[Step, ...]``: :func:`collect` for reads and
-:func:`over` for writes. Lenses, traversals, the free functions and the Map patch
+:func:`over` for writes. Lenses, traversals, the pydash-style functions and the Map patch
 are thin adapters that only choose a *policy*: a :class:`Ctx` plus a leaf
 callback (what to do at each focus, including a missing one).
 
@@ -15,11 +15,11 @@ Write semantics, all ops:
   ``callit(ctx.customizer, None, key, parent)`` if that is non-``None`` (V8), else by
   ``first_structural(rest).empty()`` (key token -> ``Map()``, index token -> ``()``
   padded with ``None``). Treating an existing ``None`` as missing is a deliberate
-  divergence from pydash, which silently no-ops there. The reason is typing: reads
-  report a missing position and a ``None`` one the same way (``get`` -> ``None``,
-  a free ``update`` with a typed optic receives ``A | None``), and the idiomatic
-  typed spelling of "absent" is an ``X | None`` field. mypy can't tell the two
-  apart, so writes must not either; otherwise the same ``X | None``-typed
+  divergence from pydash, which silently no-ops there. The reason is typing and
+  consistency with reads: reads treat a missing intermediate and a ``None`` one
+  the same way (``get`` -> ``KeyError`` or the default, ``has`` -> False), and the
+  idiomatic typed spelling of "absent" is an ``X | None`` field. mypy can't tell
+  the two apart, so writes must not either; otherwise the same ``X | None``-typed
   value would be created through in one case and silently dropped in the other.
   A step that can't create (``empty()`` returns ``MISSING``) -> ``KeyError``.
 * When ``not ctx.create`` (unset), missing/``None`` intermediates are left alone and

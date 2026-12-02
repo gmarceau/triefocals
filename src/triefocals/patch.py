@@ -3,13 +3,13 @@
 Side-effect module. Importing it installs, on the ``immutables.Map`` type itself,
 these methods (all instances, including existing ones, see them)::
 
-    m.get_path(path, default=None)    # triefocals.get(m, path, default)
-    m.has_path(path)                  # triefocals.has(m, path)
-    m.set_path(path, value)           # triefocals.set_(m, path, value)
-    m.update_path(path, updater)      # triefocals.update(m, path, updater)
-    m.unset_path(path)                # triefocals.unset(m, path)
+    m.get_path(path[, default])                 # triefocals.get(m, path[, default])
+    m.has_path(path)                            # triefocals.has(m, path)
+    m.set_path(path, value)                     # triefocals.set_(m, path, value)
+    m.update_path(path, updater[, default=d])   # triefocals.update(m, path, updater[, default=d])
+    m.unset_path(path)                          # triefocals.unset(m, path)
 
-Each is a thin wrapper with exactly the semantics of the free function it names
+Each is a thin wrapper with exactly the semantics of the pydash-style function it names
 (see ``triefocals._api``): never mutates, returns a new ``Map`` (or ``m`` itself
 when nothing changed), creates missing intermediates as ``Map()``/``tuple``,
 treats ``None`` intermediates as missing on writes, ``unset_path`` returns the
@@ -20,7 +20,7 @@ new ``Map`` rather than pydash's ``bool``.
   the locked C type's dict); raises ``ImportError`` elsewhere. Refuses to
   overwrite any ``Map`` attribute it didn't put there.
 * mypy can't see patched methods: ``m.set_path(...)`` is an ``attr-defined``
-  error under type checking. Typed code should call the free functions
+  error under type checking. Typed code should call the module-level functions
   (``triefocals.set_(m, ...)``) or use lenses.
 * ``has_all_path`` is deliberately absent: on a raw path ``has_all`` equals
   ``has``. ``set_path_with``/``update_path_with`` arrive with customizers (V8).
@@ -28,21 +28,23 @@ new ``Map`` rather than pydash's ``bool``.
 The wrapper functions are also importable from here, mostly for tests.
 """
 
+from collections.abc import Callable
 from typing import Any, Final
 
 from immutables import Map
 
 from triefocals._paths import PathLike
+from triefocals._sentinel import NO_DEFAULT
 
 __all__: list[str] = []
 """Nothing to star-import: the point of this module is its side effect."""
 
 
-def get_path(self: Map[Any, Any], path: PathLike, default: Any = None) -> Any:
-    """``m.get_path(path, default=None)`` = ``triefocals.get(m, path, default)``.
+def get_path(self: Map[Any, Any], path: PathLike, default: Any = NO_DEFAULT) -> Any:
+    """``m.get_path(path[, default])`` = ``triefocals.get(m, path[, default])``.
 
-    The value at ``path``, or ``default`` when any segment is missing; a ``None``
-    leaf returns ``None``.
+    The value at ``path``. A missing segment returns ``default`` if given, else
+    raises ``KeyError``; a ``None`` leaf returns ``None``.
     """
     raise NotImplementedError
 
@@ -60,12 +62,15 @@ def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Map[Any, Any]:
     raise NotImplementedError
 
 
-def update_path(self: Map[Any, Any], path: PathLike, updater: object) -> Map[Any, Any]:
-    """``m.update_path(path, updater)`` = ``triefocals.update(m, path, updater)``.
+def update_path(
+    self: Map[Any, Any], path: PathLike, updater: Callable[..., Any], *, default: Any = NO_DEFAULT
+) -> Map[Any, Any]:
+    """``m.update_path(path, f, default=d)`` = ``triefocals.update(m, path, f, default=d)``.
 
     ``updater`` is called by arity (``f(value)``, ``f(value, key)``,
-    ``f(value, key, parent)``) and gets ``None`` on a missing leaf; a
-    non-callable ``updater`` is a constant.
+    ``f(value, key, parent)``). A missing leaf calls ``f(default)`` if ``default=``
+    is given, else raises ``KeyError``. A non-callable ``updater`` ->
+    ``TypeError`` (use ``set_path``).
     """
     raise NotImplementedError
 

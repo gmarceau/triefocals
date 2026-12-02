@@ -1,4 +1,4 @@
-"""V1 skeleton: static types of the free functions, and the real data types.
+"""V1 skeleton: static types of the pydash-style functions, and the real data types.
 
 The typing checks live in a never-called function: mypy checks them, pytest
 never executes them (the bodies still raise NotImplementedError). Negative checks
@@ -27,9 +27,10 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(set_(m, "a.b", 1), Map[str, Map[str, int]])
     assert_type(set_(d, ["a", 0, "b"], 1), dict[str, Any])
     assert_type(set_(m, 3, 1), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n: (n or 0) + 1), Map[str, Map[str, int]])
+    assert_type(update(m, "a.b", lambda n: n + 1), Map[str, Map[str, int]])
+    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Map[str, Map[str, int]])
+    assert_type(update(m, "a.b", lambda n: n, default=None), Map[str, Map[str, int]])
     assert_type(update(m, "a.b", lambda n, k, p: n), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", 5), Map[str, Map[str, int]])  # constant updater
     assert_type(unset(m, "a.b"), Map[str, Map[str, int]])
 
     # reads
@@ -43,6 +44,8 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     set_(m, 1.5, 1)  # type: ignore[call-overload]
     set_(m, "a")  # type: ignore[call-overload]
     get(m)  # type: ignore[call-overload]
+    update(m, "a.b", 5)  # type: ignore[call-overload]  # no constant updaters: use set_
+    update(m, "a.b", lambda n: n, 0)  # type: ignore[call-overload]  # default= is keyword-only
     has(m, "a", None)  # type: ignore[call-arg]
 
     # sentinels narrow

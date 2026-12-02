@@ -1,4 +1,4 @@
-"""Public free functions (V1 capstone): behaviour and pydash parity.
+"""Public pydash-style functions (V1 capstone): behaviour and pydash parity.
 
 pydash is a test oracle only; triefocals never calls pydash.get/has/set_.
 """
@@ -30,6 +30,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     m: Map[str, int] = Map()
     assert_type(set_(m, "a.b[0].c", 1), Map[str, int])
     assert_type(update(m, "a", lambda n: n), Map[str, int])
+    assert_type(update(m, "a", lambda n: n + 1, default=0), Map[str, int])
     assert_type(unset(m, ["a"]), Map[str, int])
 
 
@@ -42,11 +43,20 @@ def test_get_present() -> None:
     assert get(NESTED, "z") == 0
 
 
+@pytest.mark.parametrize("path", ["a.x", "a.b[9]", "n.q", "q.r.s", ["a", "x"]], ids=repr)
+def test_get_missing_raises_key_error(path: Any) -> None:
+    with pytest.raises(KeyError):
+        get(NESTED, path)
+
+
 def test_get_missing_returns_default() -> None:
-    assert get(NESTED, "a.x") is None
     assert get(NESTED, "a.x", "d") == "d"
     assert get(NESTED, "a.b[9]", "d") == "d"
     assert get(NESTED, "n.q", "d") == "d"  # None intermediate
+
+
+def test_get_explicit_none_default() -> None:
+    assert get(NESTED, "a.x", None) is None
 
 
 def test_get_none_leaf_is_a_value() -> None:
@@ -124,15 +134,40 @@ def test_update_callable() -> None:
     assert update(Map(count=1), "count", lambda n: n + 1) == Map(count=2)
 
 
-def test_update_missing_passes_none() -> None:
+def test_update_missing_raises_key_error() -> None:
+    def f(v: object) -> object:
+        raise AssertionError("not called")
+
+    with pytest.raises(KeyError):
+        update(Map(), "a.count", f)
+    with pytest.raises(KeyError):
+        update(Map(a=Map(b=1)), "a.c", f)
+    with pytest.raises(KeyError):
+        update(Map(a=None), "a.b", f)  # None intermediate: the leaf is missing
+
+
+def test_update_missing_uses_default() -> None:
+    assert update(Map(), "a.count", lambda n: n + 1, default=0) == Map(a=Map(count=1))
+    assert update(Map(), "a", lambda n, k: (n, k), default="d") == Map(a=("d", "a"))
+
+
+def test_update_explicit_none_default() -> None:
     seen: list[object] = []
 
     def f(v: object) -> int:
         seen.append(v)
         return 1
 
-    assert update(Map(), "a.count", f) == Map(a=Map(count=1))
+    assert update(Map(), "a", f, default=None) == Map(a=1)
     assert seen == [None]
+
+
+def test_update_none_leaf_is_a_value() -> None:
+    assert update(Map(a=None), "a", lambda v: v is None) == Map(a=True)
+
+
+def test_update_present_ignores_default() -> None:
+    assert update(Map(a=1), "a", lambda n: n + 1, default=100) == Map(a=2)
 
 
 def test_update_by_arity() -> None:
@@ -142,9 +177,13 @@ def test_update_by_arity() -> None:
     assert out == Map(a=Map(b=Map(b=1)))
 
 
-def test_update_constant() -> None:
-    assert update(Map(a=1), "a", 5) == Map(a=5)
-    assert update(Map(), "a.b", "x") == Map(a=Map(b="x"))
+@pytest.mark.parametrize("updater", [5, "x", None, "name"], ids=repr)
+def test_update_constant_raises_type_error(updater: Any) -> None:
+    m = Map(a=1)
+    with pytest.raises(TypeError, match="set_"):
+        update(m, "a", updater)
+    with pytest.raises(TypeError):
+        update(Map(), "a.b", updater, default=0)
 
 
 def test_update_identity_short_circuit() -> None:
@@ -214,7 +253,10 @@ READ_PATHS: list[Any] = [
 
 @pytest.mark.parametrize("path", READ_PATHS, ids=repr)
 def test_get_has_parity(path: Any) -> None:
-    assert get(DATA, path) == pydash.get(DATA, path)
+    # Without a default, a missing path raises KeyError here (pydash returns None):
+    # compare only present paths, and everything with an explicit default.
+    if pydash.has(DATA, path):
+        assert get(DATA, path) == pydash.get(DATA, path)
     assert get(DATA, path, "D") == pydash.get(DATA, path, "D")
     assert has(DATA, path) == pydash.has(DATA, path)
 

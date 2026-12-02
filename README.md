@@ -32,35 +32,43 @@ assert set_(Map(), "x.y[1]", "hi") == Map(x=Map(y=(None, "hi")))
 assert set_(Map(), ["a.b"], 1) == Map({"a.b": 1})  # list paths take keys literally
 ```
 
-`get` returns a default when any segment is missing; `has` and `has_all` test
-whether the path exists (a `None` value counts as present):
+`get` raises `KeyError` when any segment is missing, or returns the default
+you pass. Unlike in pydash the default is opt-in (an explicit `None` is a real
+default), which keeps typed reads exact instead of widening them to `T | None`.
+`has` and `has_all` test whether the path exists (a `None` value counts as
+present):
 
 ```python
+import pytest
 from immutables import Map
 
 from triefocals import get, has, has_all
 
 m = Map(a=Map(b=None), xs=(10, 20))
 assert get(m, "xs[1]") == 20
+with pytest.raises(KeyError):
+    get(m, "a.c")
 assert get(m, "a.c", "none here") == "none here"
+assert get(m, "a.c", None) is None
 assert get(m, "a.b", "default") is None  # present, and None
 assert has(m, "a.b")
 assert not has(m, "a.c.d")
 assert has_all(m, ["xs", 0])
 ```
 
-`update` calls a function on the current value. On a missing path it receives
-`None`, and a non-callable updater is a constant, as in pydash:
+`update` calls a function on the current value. On a missing path it raises
+`KeyError`, unless you pass `default=`, which the function then receives; so
+the function always sees a real value, never `None` for "missing". To write a
+constant, use `set_`:
 
 ```python
 from immutables import Map
 
 from triefocals import update
 
-counts = update(Map(), "count", lambda n: (n or 0) + 1)
+counts = update(Map(), "count", lambda n: n + 1, default=0)
 assert counts == Map(count=1)
 assert update(counts, "count", lambda n: n + 1) == Map(count=2)
-assert update(counts, "count", 0) == Map(count=0)
 ```
 
 `unset` returns the new object (pydash returns a `bool`). A missing path returns
