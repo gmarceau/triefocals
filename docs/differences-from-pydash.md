@@ -1,0 +1,245 @@
+# Differences from pydash
+
+triefocals parses paths exactly as pydash does (it uses pydash's own parser),
+and `get`, `has`, `set_`, `update` and `unset` take the same arguments. What a
+call *does* differs in a few small, deliberate ways, listed here so a pydash
+user can read one page and know what to expect. Every pydash behaviour below
+was checked against pydash 8.1.0, and every code block on this page runs as a
+test (`tests/test_readme.py`).
+
+The first difference is the reason for the library; most of the others follow
+from it, or from keeping the functions precisely typed under `mypy --strict`.
+
+## 1. Nothing is mutated
+
+**pydash:** `set_`, `update` and `unset` change `obj` in place and return it.
+
+**triefocals:** they return a new object and leave `obj` alone. `dict` and
+`list` are copied on write, `Map` and `tuple` are rebuilt, and the parts the
+write didn't touch are shared with the original. A write that changes nothing
+returns `obj` itself, so `is` tells you whether anything happened.
+
+```python
+from immutables import Map
+
+from triefocals import set_, unset, update
+
+d = {"a": {"b": 1}, "xs": [1]}
+d2 = set_(d, "a.b", 2)
+assert d2 == {"a": {"b": 2}, "xs": [1]}
+assert d == {"a": {"b": 1}, "xs": [1]}  # pydash would have changed d
+assert d2["xs"] is d["xs"]  # untouched parts are shared
+assert set_(d, "a.b", 1) is d  # nothing changed
+
+m = Map(a=Map(b=1, c=2))
+assert update(m, "a.b", lambda n: n + 1) == Map(a=Map(b=2, c=2))
+assert unset(m, "a.b") == Map(a=Map(c=2))
+assert m == Map(a=Map(b=1, c=2))
+```
+
+## 2. Created intermediates are persistent
+
+**pydash:** a missing intermediate is created as a `dict` for a key and a
+`list` for an index `[i]`.
+
+**triefocals:** it is created as a `Map()` for a key and a `tuple` for an
+index, padded with `None` up to `i`. A persistent write shouldn't plant mutable
+containers in the result.
+
+```python
+from immutables import Map
+
+from triefocals import set_
+
+assert set_(Map(), "x.y[1]", "hi") == Map(x=Map(y=(None, "hi")))
+assert set_({}, "a[2]", 1) == {"a": (None, None, 1)}
+```
+
+## 3. Immutable containers on the path are writable
+
+**pydash:** writing into a `tuple`, a namedtuple or a frozen dataclass raises
+`AttributeError` (`FrozenInstanceError` for the dataclass).
+
+**triefocals:** they are written through like any other container. A `tuple`
+is rebuilt, a namedtuple goes through `_replace`, and a frozen dataclass, or
+anything else with `__replace__`, goes through `copy.replace`. `str` and
+`bytes` are values, not containers, and raise `TypeError`.
+
+```python
+from collections import namedtuple
+from dataclasses import dataclass
+
+import pytest
+from immutables import Map
+
+from triefocals import set_
+
+Point = namedtuple("Point", "x y")
+
+
+@dataclass(frozen=True)
+class Box:
+    w: int
+
+
+assert set_(Map(a=(1, 2)), "a.0", 9) == Map(a=(9, 2))
+assert set_(Map(a=Point(1, 2)), "a.x", 9) == Map(a=Point(9, 2))
+assert set_(Map(a=Box(1)), "a.w", 9) == Map(a=Box(9))
+with pytest.raises(TypeError):
+    set_(Map(a="xy"), "a.0", "z")
+```
+
+## 4. An existing `None` intermediate is written through
+
+**pydash:** if an intermediate exists and is `None`, `set_` and `update`
+quietly do nothing.
+
+**triefocals:** a `None` intermediate is replaced, exactly as a missing one
+would be. Reads already treat the two alike, and in typed code "absent" is
+spelled as an `X | None` field, which mypy can't tell apart from a missing
+key; writes that created through one and silently dropped the other would be
+a trap.
+
+```python
+from immutables import Map
+
+from triefocals import set_, update
+
+assert set_(Map(a=None), "a.b", 1) == Map(a=Map(b=1))
+assert update(Map(a=None), "a.b", lambda n: n + 1, default=0) == Map(a=Map(b=1))
+```
+
+## 5. Writes go to the slot the read hit
+
+**pydash:** with an existing integer key `0`, `get(m, "a.0")` reads it, but
+`set_(m, "a.0", v)` adds a second, string key `'0'`, and `unset(m, "a.0")` does
+nothing.
+
+**triefocals:** `set_`, `update` and `unset` resolve each segment the same way
+`get` does, so they change or remove key `0`.
+
+```python
+from immutables import Map
+
+from triefocals import get, set_, unset
+
+m = Map(a=Map({0: "x"}))
+assert get(m, "a.0") == "x"
+assert set_(m, "a.0", "y") == Map(a=Map({0: "y"}))
+assert unset(m, "a.0") == Map(a=Map())
+```
+
+## 6. `unset` returns the new object
+
+**pydash:** `unset` returns a `bool` saying whether something was removed.
+
+**triefocals:** since nothing is mutated, `unset` returns the new object. A
+missing path returns `obj` itself. A field that can't be removed, such as a
+dataclass field, raises `TypeError` (pydash returns `False`).
+
+```python
+from dataclasses import dataclass
+
+import pytest
+from immutables import Map
+
+from triefocals import unset
+
+m = Map(a=Map(b=1, c=2))
+assert unset(m, "a.b") == Map(a=Map(c=2))
+assert unset(m, "a.zzz") is m
+
+
+@dataclass(frozen=True)
+class Box:
+    w: int
+
+
+with pytest.raises(TypeError):
+    unset(Map(a=Box(1)), "a.w")
+```
+
+## 7. The empty path is the whole object
+
+**pydash:** `set_(obj, [], v)` writes `v` under a `None` key.
+
+**triefocals:** the empty path focuses on `obj` itself, so `set_` returns `v`.
+
+```python
+from immutables import Map
+
+from triefocals import get, set_
+
+assert set_(Map(a=1), [], 2) == 2
+assert get(Map(a=1), []) == Map(a=1)
+```
+
+## 8. Missing values raise, unless you pass a default
+
+**pydash:** `get` returns `None` for a missing path; `update` calls the updater
+with `None`; a non-callable updater is written as a constant.
+
+**triefocals:** `get` raises `KeyError` unless you pass a default, and an
+explicit `None` counts as a real default. `update` raises `KeyError` on a
+missing leaf unless you pass `default=`, which the updater then receives. The
+updater must be callable; use `set_` to write a constant. An opt-in default
+keeps `get` typed as the focus type `A` instead of `A | None`, and lets an
+updater rely on getting an `A`, never `None` for "missing".
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import get, update
+
+with pytest.raises(KeyError):
+    get(Map(), "a")
+assert get(Map(), "a", None) is None
+assert get(Map(), "a", 0) == 0
+
+with pytest.raises(KeyError):
+    update(Map(), "n", lambda n: n + 1)
+assert update(Map(), "n", lambda n: n + 1, default=0) == Map(n=1)
+with pytest.raises(TypeError):
+    update(Map(n=1), "n", 5)  # type: ignore[arg-type]
+```
+
+## 9. `[3]` is always an index
+
+**pydash:** `[3]` on a missing intermediate creates a `list`.
+
+**triefocals:** `[3]` (or `3` in a list path) is always an index, so it creates
+a `tuple` (see 2). A raw path can't spell an integer `Map` key that doesn't
+exist yet; use a lens, `at().key(3)`, for that.
+
+```python
+from immutables import Map
+
+from triefocals import set_
+
+assert set_(Map(), "a[3]", 1) == Map(a=(None, None, None, 1))
+assert set_(Map(), ["a", 3], 1) == Map(a=(None, None, None, 1))
+```
+
+## 10. `Map` methods are named `*_path`
+
+**pydash:** pydash has no methods; you call the free functions.
+
+**triefocals:** besides the free functions, `import triefocals.patch` adds
+`get_path`, `has_path`, `set_path`, `update_path` and `unset_path` to `Map`.
+mypy can't see methods patched onto a C type, so `m.set_path(...)` is an
+`attr-defined` error under type checking; typed code calls `set_(m, ...)`.
+There is no `has_all_path`: on a raw path, `has_all` is the same as `has`.
+
+```python
+import triefocals.patch  # noqa: F401  (installs the methods)
+from immutables import Map
+
+m = Map(a=Map(b=1))
+assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
+assert m.has_path("a.b")  # type: ignore[attr-defined]
+assert m.set_path("a.b", 2) == Map(a=Map(b=2))  # type: ignore[attr-defined]
+assert m.update_path("a.b", lambda n: n + 1) == Map(a=Map(b=2))  # type: ignore[attr-defined]
+assert m.unset_path("a.b") == Map(a=Map())  # type: ignore[attr-defined]
+assert not hasattr(m, "has_all_path")
+```
