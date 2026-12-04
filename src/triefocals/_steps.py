@@ -5,9 +5,9 @@ A path is a flat ``tuple[Step, ...]``. Every step kind implements the small
 private (frozen, slotted dataclasses; structural equality; hashable when their
 payload is). Users only see them through ``Lens.steps`` (V4).
 
-V1 adds the protocol and :class:`Prop`. Later verticals add, in this module:
-``Select`` (V6: each/filter/reject), ``Find`` (V7) and ``Check`` (V5). V4 adds
-:class:`Custom` (``Lens.of``).
+V1 adds the protocol and :class:`Prop`. V4 adds :class:`Custom` (``Lens.of``),
+V5 :class:`Check` (``.check(T)`` / ``.path(p, T)``). Later verticals add, in this
+module: ``Select`` (V6: each/filter/reject) and ``Find`` (V7).
 
 How a write works
 -----------------
@@ -60,8 +60,10 @@ on each.
 """
 
 from collections.abc import Callable, Hashable, Iterator
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+
+from pydantic import TypeAdapter
 
 from triefocals import _containers
 from triefocals._sentinel import DELETE, MISSING
@@ -248,3 +250,95 @@ class Custom:
             return self.name
         qualname: str = getattr(self.getter, "__qualname__", repr(self.getter))
         return qualname
+
+
+@dataclass(frozen=True, slots=True)
+class Check:
+    """A runtime type check (``.check(T)``, ``.path(p, T)``): validates, doesn't move.
+
+    Transparent: the focus stays where it is (same value, same key and parent for
+    the leaf), so a ``Check`` never creates or removes anything itself. Validation
+    is ``adapter.validate_python(v, strict=True)``: strict means no coercion
+    (``"1"`` is not an ``int``, a ``dict`` is not a ``Map``), which is what keeps the
+    lens laws holding. On success the *input* value is used, never pydantic's
+    copy, so identity and structural sharing survive (``l.set(s, l.get(s)) is s``).
+
+    Leaf-only semantics (epic): a ``Check`` validates the value at its own
+    position
+
+    * on reads (:meth:`focus`), so ``get`` raises ``pydantic.ValidationError`` and
+      ``has`` counts the focus as missing;
+    * on the way down of an ``update`` (``ctx.validate_old``), so the updater
+      really gets a ``T``; ``set`` skips it, so ``set`` can overwrite bad data;
+    * on writes, only the *written* value is validated, and only by checks in
+      leaf position (no structural step after them). That is done by the optic
+      wrapping its leaf, not by :meth:`over`, because a step can't tell whether
+      it is in leaf position. A mid-chain check (``.check(Map[str, int]).key("a")``)
+      therefore does not re-validate the rebuilt subtree on the way up.
+
+    Equality and hashing use ``form`` only (the type form or ``TypeAdapter`` the
+    user passed); ``adapter`` is derived from it (``_pydantic.as_adapter(form)``,
+    built once per type form) and excluded. A ``TypeAdapter`` form compares by
+    identity. Hashable iff ``form`` is (``Annotated`` metadata may not be).
+
+    Known limit: pydantic doesn't revalidate stdlib dataclass instances, so
+    ``Check(SomeDataclass)`` is shallow (isinstance only). Check the leaves.
+    """
+
+    form: object
+    """What the user passed to ``.check`` / ``.path(p, T)``: a type form (``int``,
+    ``Map[str, int]``) or a ``TypeAdapter``. Used for equality and repr (V9:
+    ``.check(int)``, ``.check(TypeAdapter(int | None))``)."""
+
+    adapter: TypeAdapter[Any] = field(compare=False, hash=False, repr=False)
+    """``_pydantic.as_adapter(form)``, built by the builder (once, cached)."""
+
+    transparent: ClassVar[bool] = True
+
+    def validate(self, v: object) -> None:
+        """Raise ``pydantic.ValidationError`` unless ``v`` validates strictly.
+
+        Discards pydantic's result: callers keep using ``v`` itself.
+        """
+        raise NotImplementedError
+
+    def focus(self, obj: object) -> Iterator[object]:
+        """Yield ``obj`` itself after :meth:`validate` (``ValidationError`` propagates).
+
+        ``obj`` may be ``None`` here when the check is in leaf position (a ``None``
+        leaf is a real value and is validated like any other); the engine stops at
+        a ``None`` intermediate before reaching a mid-chain check. Callers that need
+        "invalid counts as missing" (``has``, ``has_all``) catch ``ValueError``
+        (``ValidationError`` is one), as pydash ``has`` does.
+        """
+        raise NotImplementedError
+
+    def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
+        """Pass the write through, validating the old value when asked.
+
+        If ``ctx.validate_old`` and ``obj`` is not ``MISSING``: :meth:`validate`
+        ``obj`` (``ValidationError`` propagates, nothing is written). Then
+        ``new = k(obj, None)`` (the key is ignored: the engine gives the leaf the
+        position's own key and parent, since the step is transparent) and return
+        ``new`` as is: ``obj`` itself for unchanged, ``DELETE`` (the step before
+        removes the focus, so ``unset`` through a trailing check removes the
+        checked value), or the new value. ``new`` is *not* validated here (see the
+        class docstring).
+
+        ``obj`` is ``MISSING`` when ``set``/``update`` writes a missing leaf through
+        a trailing check; it is passed to ``k`` unvalidated.
+        """
+        raise NotImplementedError
+
+    def remove(self, parent: object) -> object:
+        """``TypeError``: a check has no focus of its own to remove.
+
+        Never reached through the engine (``unset`` returns ``DELETE`` through
+        :meth:`over`, and the structural step before the check removes it).
+        """
+        raise NotImplementedError
+
+    def empty(self) -> object:
+        """``MISSING``: a check can't create a container. Never asked, since it is
+        transparent and ``first_structural`` looks past it."""
+        raise NotImplementedError

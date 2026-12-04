@@ -48,6 +48,7 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 from collections.abc import Callable, Hashable
 from typing import Any, cast, overload
 
+from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
@@ -80,13 +81,27 @@ def at(tp: object = None, /) -> Lens[Any, Any]:
     return Lens((), root=tp)
 
 
-def path(p: PathLike) -> Lens[Any, Any]:
-    """Shorthand for ``at().path(p)``: an untyped lens over a raw pydash path.
+@overload
+def path(p: PathLike, /) -> Lens[Any, Any]: ...
+@overload
+def path[T](p: PathLike, t: TypeAdapter[T], /) -> Lens[Any, T]: ...
+@overload
+def path[T](p: PathLike, t: type[T], /) -> Lens[Any, T]: ...
+# MISSING marks "no type passed" (None is a valid type form: NoneType).
+def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
+    """Shorthand for ``at().path(p)`` / ``at().path(p, T)``: a lens over a raw pydash path.
 
-    Reusable and composable (``path("a").then(path("b[0]"))``), but its types are
-    ``Any``; use ``at(T).path(p)`` to keep the source type. V5 adds ``path(p, T)``.
+    Reusable and composable (``path("a").then(path("b[0]"))``). ``path(p)`` is
+    untyped (``Lens[Any, Any]``). ``path(p, T)`` narrows the focus to ``T``
+    (``Lens[Any, T]``) with a strict pydantic runtime check, exactly like
+    ``Lens.check``: ``get`` raises ``pydantic.ValidationError`` on a wrong type, ``has``
+    returns False, ``set``/``update`` validate the written value. ``T`` may be a
+    ``TypeAdapter[T]`` for unions and other forms mypy can't take as ``type[T]``.
+    The source stays ``Any``; use ``at(S).path(p, T)`` to keep it.
     """
-    return at().path(p)
+    if t is MISSING:
+        return at().path(p)
+    raise NotImplementedError
 
 
 @overload
@@ -124,7 +139,8 @@ def has[S](obj: S, path: PathLike | Lens[S, Any]) -> bool:
     """True when ``path`` resolves to a value in ``obj`` (a ``None`` leaf counts).
 
     pydash ``has``. A missing segment anywhere on the path -> False. With a lens,
-    ``lens.has(obj)``.
+    ``lens.has(obj)``: a value failing one of its ``.check``s (``pydantic.ValidationError``)
+    also counts as missing -> False.
     """
     if isinstance(path, Lens):
         return path.has(obj)

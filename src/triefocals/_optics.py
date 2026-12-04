@@ -35,11 +35,15 @@ Typing
   Never add a catch-all overload to these builders (it makes lambda arguments
   ambiguous elsewhere and degrades results to ``Any``).
 * ``.attr`` and ``.path`` are untyped: their focus is ``Any``.
+* ``.check(T)`` and ``.path(p, T)`` (V5) narrow any focus to ``T`` and back that up
+  at runtime with a strict pydantic check (a ``Check`` step). ``T`` is a
+  ``type[T]``, or a ``TypeAdapter[T]`` for forms mypy can't take as ``type[T]``
+  (unions, ``Literal``, ``Annotated``...): ``.check(TypeAdapter(int | None))`` is a
+  ``Lens[S, int | None]``.
 * Inside the class body ``set`` names the method, so annotations that need the
   builtin must spell ``builtins.set[...]``.
 
-Later verticals extend this module in place: ``.check(T)``/``.path(p, T)`` (V5),
-``Traversal`` with ``.each``/``.filter``/``.reject`` and the ``then`` overloads
+Later verticals extend this module in place: ``Traversal`` with ``.each``/``.filter``/``.reject`` and the ``then`` overloads
 returning it (V6), ``.find``/``.find_last`` (V7), ``customizer=`` on
 ``set``/``update`` (V8), the builder-chain repr (V9).
 """
@@ -51,13 +55,14 @@ from collections.abc import Callable, Hashable
 from typing import Any, cast, overload
 
 from immutables import Map
+from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 from triefocals._record import record
-from triefocals._steps import Custom, Prop, Step
+from triefocals._steps import Check, Custom, Prop, Step
 
 __all__ = ["Lens"]
 
@@ -90,6 +95,19 @@ class _Optic:
         Typed ``Any``: each public builder stub states its precise result type.
         """
         return type(self)(self.steps + steps, self.root)
+
+    def _leaf_checks(self) -> tuple[Check, ...]:
+        """The ``Check`` steps in leaf position: those after the last structural step.
+
+        ``set``/``update`` (and, from V6, the traversal ops) validate the value their
+        leaf writes with each of these, in order, before the engine stores it
+        (``ValidationError`` propagates, nothing is written). ``DELETE`` and an
+        unchanged value (``new is old``) are not validated. Mid-chain checks are not
+        in this tuple, so a rebuilt subtree is never re-validated on the way up.
+        ``at().path("a").check(int).check(TypeAdapter(int | None))`` -> both checks;
+        ``at().check(Map[str, int]).key("a")`` -> ``()``.
+        """
+        raise NotImplementedError
 
 
 class Lens[S, A](_Optic):
@@ -126,6 +144,11 @@ class Lens[S, A](_Optic):
         ``default`` if given, else raises ``KeyError``. A ``None`` *leaf* is a real
         value and is returned. The default is opt-in, so ``get(s) -> A`` is exact.
         Same as ``triefocals.get(s, lens)``.
+
+        A ``.check`` on the path whose value fails validation raises
+        ``pydantic.ValidationError``, even when ``default`` is given: invalid data is
+        an error, not an absence (unlike :meth:`has`). A mid-chain check validates
+        the intermediate value at its position; a trailing one validates the result.
         """
         found = next(iter(collect(self.steps, s)), MISSING)
         if found is not MISSING:
@@ -143,6 +166,13 @@ class Lens[S, A](_Optic):
         Writing ``v`` that ``is`` the current value returns ``s`` itself
         (``l.set(s, l.get(s)) is s``). ``str``/``bytes`` in the way -> ``TypeError``.
         ``customizer=`` arrives in V8.
+
+        Checks (V5): ``v`` is validated by every trailing ``.check`` (strict;
+        ``ValidationError``, nothing written). The old value is not validated, so
+        ``set`` can overwrite bad data, and mid-chain checks don't re-validate the
+        rebuilt subtree. A ``Check`` can't create a missing intermediate itself; the
+        next structural step after it decides (``at().path("a").check(T).key("b")``
+        creates ``a`` as ``Map()``).
         """
         return cast("S", over(self.steps, s, lambda old, key, parent: v, Ctx()))
 
@@ -169,6 +199,12 @@ class Lens[S, A](_Optic):
         ``None`` for "missing"). Same as ``triefocals.update(s, lens, f)``.
         Intermediates are created as for :meth:`set`. Returns ``s`` itself when
         ``f`` returns the old value.
+
+        Checks (V5): every ``.check`` on the path validates the old value at its
+        position on the way down (``Ctx(validate_old=True)``), so ``f`` really
+        receives an ``A``; a missing leaf's ``default`` is not validated going in.
+        ``f``'s result is validated by the trailing checks, as for :meth:`set`.
+        ``ValidationError`` in either case, nothing written.
         """
         if not callable(f):
             raise TypeError(f"update needs a callable updater, got {f!r}; use set to write a value")
@@ -187,13 +223,17 @@ class Lens[S, A](_Optic):
         """True when the focus exists in ``s`` (a ``None`` leaf counts).
 
         A missing segment anywhere on the path, or a ``Lens.of`` getter raising
-        ``KeyError``, -> False.
+        ``KeyError``, -> False. A ``.check`` whose value fails validation also counts
+        as missing -> False, never an exception: the read catches ``ValueError``
+        (``pydantic.ValidationError`` is one), as pydash ``has`` does. So
+        ``at().path("a", int).has(Map(a="x"))`` is False while ``.get`` raises.
         """
         return next(iter(collect(self.steps, s)), MISSING) is not MISSING
 
     def has_all(self, s: S) -> bool:
         """Every focus exists. A lens has exactly one focus, so this equals
-        :meth:`has`; it exists so code can treat lenses and traversals (V6) alike."""
+        :meth:`has` (a failed ``.check`` included); it exists so code can treat lenses
+        and traversals (V6) alike."""
         return self.has(s)
 
     def unset(self, s: S) -> S:
@@ -203,6 +243,9 @@ class Lens[S, A](_Optic):
         created. Removing a sequence element shifts later ones down. A focus that
         can't be removed -> ``TypeError``: a dataclass/namedtuple/record field
         (``.attr``/``.field`` on a record), or a ``Lens.of`` focus.
+
+        Checks don't validate anything on unset; a trailing ``.check`` is see-through
+        (``at().path("a", int).unset(s)`` removes ``a`` whatever its value).
         """
         if not self.steps:
             raise TypeError("cannot unset the identity lens: nothing to remove the source from")
@@ -277,15 +320,66 @@ class Lens[S, A](_Optic):
         """
         return cast("Lens[S, Any]", self._extend(Prop(name)))
 
-    def path(self, p: PathLike) -> Lens[S, Any]:
-        """Focus a raw pydash path below the current focus (untyped: ``Any``).
+    @overload
+    def path(self, p: PathLike, /) -> Lens[S, Any]: ...
+    @overload
+    def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Lens[S, T]: ...
+    @overload
+    def path[T](self, p: PathLike, t: type[T], /) -> Lens[S, T]: ...
+    # MISSING marks "no type passed" (None is a valid type form: NoneType).
+    def path(self, p: PathLike, t: Any = MISSING, /) -> Lens[S, Any]:
+        """Focus a raw pydash path below the current focus.
 
         ``p`` is parsed exactly like the pydash-style functions' paths (``"a.b[0]"``,
         ``["a", 0]``, ``3``; see ``triefocals.PathLike``) into ``Prop`` steps. An
-        empty list path adds no steps. V5 adds ``path(p, T)`` which narrows to ``T``
-        with a runtime check.
+        empty list path adds no steps.
+
+        ``path(p)`` is untyped: the focus is ``Any``. ``path(p, T)`` (V5) is
+        ``path(p).check(T)``: the focus is ``T``, checked at runtime with strict
+        pydantic validation; see :meth:`check`. Steps: the ``Prop`` steps of ``p``,
+        then one ``Check``.
         """
-        return cast("Lens[S, Any]", self._extend(*parse(p)))
+        if t is MISSING:
+            return cast("Lens[S, Any]", self._extend(*parse(p)))
+        raise NotImplementedError
+
+    # ---- runtime checks (V5)
+
+    @overload
+    def check[T](self, t: TypeAdapter[T], /) -> Lens[S, T]: ...
+    @overload
+    def check[T](self, t: type[T], /) -> Lens[S, T]: ...
+    def check(self, t: Any, /) -> Lens[S, Any]:
+        """Narrow the focus to ``T`` and enforce it at runtime: one ``Check`` step.
+
+        Works on any focus (typically ``Any`` from ``.path``/``.attr``/``at()``).
+        ``t`` is a type form (``int``, ``Map[str, int]``, a pydantic model, a
+        dataclass) or, for forms mypy can't take as ``type[T]`` (``int | None``,
+        ``Literal[...]``, ``Annotated[...]``), a ``TypeAdapter[T]``. The adapter is
+        built once per type form (``_pydantic.as_adapter``, LRU-cached), not per op.
+
+        Validation is ``adapter.validate_python(v, strict=True)``: no coercion,
+        so the lens laws hold. ``Map[K, V]`` validates keys and values (triefocals
+        installs a strict pydantic schema for ``Map`` at import); a ``dict`` is not a
+        ``Map``. Leaf-only semantics:
+
+        * reads (``get``) validate the value at the check's position:
+          ``pydantic.ValidationError`` on failure; ``has``/``has_all`` return False
+          instead (invalid counts as missing);
+        * ``update`` validates the old value on the way down, and ``f``'s result;
+        * ``set`` validates only the written value, not the old one, so it can
+          overwrite bad data;
+        * a mid-chain check (more structural steps after it) validates only on the
+          way down; it doesn't re-validate the rebuilt subtree after a write.
+
+        The value stored and returned is always the input, never pydantic's copy,
+        so ``l.set(s, l.get(s)) is s`` still holds. A check doesn't move the focus:
+        an updater's ``key``/``parent`` are those of the position it checks.
+
+        Known limit: pydantic doesn't revalidate stdlib dataclass instances, so
+        ``.check(SomeDataclass)`` only checks the instance type; check its leaves.
+        """
+        raise NotImplementedError
 
     # ---- custom lenses
 
