@@ -111,6 +111,217 @@ assert d == {"posts": [Post("hello", ("a",))]}  # the dict and list were copied
 assert set_(d2, "posts[0].title", "hello") is d2
 ```
 
+### Typed lenses
+
+A raw path is a string, so mypy can't know what it points to: `get(m, "a.b")`
+is `Any`. A *lens* is a reusable, statically typed path. `Lens[S, A]` focuses
+exactly one value of type `A` inside an `S`. Start one with `at(T)`, which is
+`Lens[T, T]`, and narrow the focus with builder methods. Each builder returns a
+new lens; lenses are immutable, hashable, and equal when their steps are.
+
+- `.field(lambda x: ...)` focuses what the function reads: attribute access
+  and subscripts, recorded once when the lens is built. The focus type is the
+  function's return type.
+- `.key(k)` focuses a key of a `Map[K, V]` focus (any hashable `k`, including
+  an `int`), and `.index(i)` an element of a `tuple[T, ...]` focus.
+- `.attr(name)` and `.path(p)` take an attribute name or a raw pydash path.
+  They are untyped: the focus becomes `Any`.
+
+```python
+from dataclasses import dataclass
+
+from immutables import Map
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Address:
+    city: str
+    zip: str
+
+
+@dataclass(frozen=True)
+class User:
+    name: str
+    addr: Address
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Inventory:
+    counts: Map[str, int]
+    users: Map[str, User] = Map()
+
+
+bob = User("bob", Address("Paris", "75001"), ("admin",))
+inv = Inventory(counts=Map(apples=3), users=Map(bob=bob))
+
+apples = at(Inventory).field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
+assert apples.get(inv) == 3
+assert apples.set(inv, 4).counts == Map(apples=4)
+assert apples.update(inv, lambda n: n + 1).counts == Map(apples=4)
+assert inv.counts == Map(apples=3)  # unchanged
+
+# one .field can record a whole chain of attributes, keys and indexes
+city = at(Inventory).field(lambda i: i.users["bob"].addr.city)  # Lens[Inventory, str]
+assert city.set(inv, "Lyon").users["bob"].addr == Address("Lyon", "75001")
+first_tag = at(User).field(lambda u: u.tags).index(0)  # Lens[User, str]
+assert first_tag.get(bob) == "admin"
+
+loose = at(Inventory).path("users.bob.addr.city")  # Lens[Inventory, Any]
+assert loose.get(inv) == "Paris"
+assert loose == city  # same steps
+```
+
+mypy checks every use: `apples.set(inv, "many")` is an error (`"str"`, expected
+`"int"`), and so is `apples.update(inv, lambda n: str(n))`, or passing `apples`
+something that isn't an `Inventory`.
+
+`.field` writes attributes with `copy.replace`, so it works on frozen
+dataclasses, namedtuples, pydantic models and anything else with
+`__replace__`. An `int` subscript records an index (a missing parent becomes a
+`tuple`; use `.key(0)` for a `Map[int, V]`), any other subscript a key. The
+function may only read: a call, an operator, a comparison, `len`, `bool`,
+`str` and so on raise `FieldRecordError` as soon as the lens is built.
+
+```python
+import pytest
+
+from triefocals import FieldRecordError, at
+
+with pytest.raises(FieldRecordError):
+    at(str).field(lambda s: s.upper())  # a call, not an access
+with pytest.raises(FieldRecordError):
+    at(tuple[int, ...]).field(lambda t: t[0] + 1)  # arithmetic
+```
+
+The operations behave like the functions on raw paths:
+
+- `get(s)` raises `KeyError` when the focus is missing; `get(s, default)`
+  returns the default instead. A `None` value is present.
+- `set(s, v)` creates missing intermediates (`Map()` for a key, a `tuple` for
+  an index), and returns `s` itself when `v` is already there.
+- `update(s, f)` raises `KeyError` on a missing focus unless you pass
+  `default=`, which `f` then receives. Like a pydash callback, `f` is called by
+  arity: `f(value)`, `f(value, key)` or `f(value, key, parent)`.
+- `has(s)` tests whether the focus exists; `unset(s)` removes it, and returns
+  `s` itself when it is missing.
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at
+
+counts = at(Map[str, int])
+pears = counts.key("pears")  # Lens[Map[str, int], int]
+m = Map(apples=3)
+
+with pytest.raises(KeyError):
+    pears.get(m)
+assert pears.get(m, 0) == 0
+assert not pears.has(m)
+assert pears.update(m, lambda n: n + 1, default=0) == Map(apples=3, pears=1)
+assert pears.update(Map(pears=1), lambda n, key: n + len(key)) == Map(pears=6)
+assert pears.set(m, 2) == Map(apples=3, pears=2)
+assert counts.key("apples").unset(m) == Map()
+assert pears.unset(m) is m
+```
+
+`a.then(b)` (or `a / b`) composes a `Lens[S, A]` with a `Lens[A, B]` into a
+`Lens[S, B]`. `at()` is an untyped identity lens (`Lens[Any, Any]`), and
+`path(p)` is short for `at().path(p)`.
+
+```python
+from dataclasses import dataclass
+
+from triefocals import at, path
+
+
+@dataclass(frozen=True)
+class Address:
+    city: str
+
+
+@dataclass(frozen=True)
+class User:
+    addr: Address
+
+
+addr = at(User).field(lambda u: u.addr)  # Lens[User, Address]
+city = at(Address).field(lambda a: a.city)  # Lens[Address, str]
+user_city = addr.then(city)  # Lens[User, str]
+assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
+assert addr / city == user_city
+assert path("addr").then(path("city")) == path("addr.city") == user_city
+```
+
+`Lens.of(get, set)` builds a lens from a getter and a setter, for a focus the
+builders can't reach. The getter signals a missing focus by raising
+`KeyError`. Spell out the type, since mypy can't infer it from lambdas. A
+custom lens composes like any other, but it can't create a missing source and
+can't be unset (`TypeError`).
+
+`triefocals.testing.check_laws(lens, s, a, b)` asserts the lens laws on sample
+values, which catches a getter and setter that disagree: get-set (setting what
+you got gives back `s` itself), set-get (you get what you set) and set-set (the
+second set wins). Pick `a` and `b` distinct from each other and from the current
+focus.
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import Lens, at
+from triefocals.testing import check_laws
+
+
+class Account:  # a plain class: no __replace__, so .field can't write it
+    def __init__(self, balances: Map[str, int]) -> None:
+        self.balances = balances
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Account) and other.balances == self.balances
+
+
+balances = Lens[Account, Map[str, int]].of(lambda a: a.balances, lambda a, b: Account(b))
+usd = balances.then(at(Map[str, int]).key("usd"))  # Lens[Account, int]
+acct = Account(Map(usd=10))
+assert usd.update(acct, lambda n: n * 2) == Account(Map(usd=20))
+check_laws(usd, acct, 1, 2)
+
+# a setter that doesn't store what it is given breaks set-get
+clamped = Lens[Account, int].of(
+    lambda a: a.balances["usd"], lambda a, n: Account(a.balances.set("usd", max(n, 0)))
+)
+with pytest.raises(AssertionError, match="set-get"):
+    check_laws(clamped, acct, -1, 5)
+```
+
+Every function on raw paths also takes a lens, and agrees with the lens's
+method: `get(s, lens)` is `lens.get(s)`, `set_(s, lens, v)` is
+`lens.set(s, v)`, and so on, with the same types.
+
+```python
+from immutables import Map
+
+from triefocals import at, get, has, set_, unset, update
+
+apples = at(Map[str, int]).key("apples")
+m = Map(apples=3)
+assert get(m, apples) == 3  # int
+assert set_(m, apples, 4) == Map(apples=4)  # Map[str, int]
+assert update(m, apples, lambda n: n + 1) == Map(apples=4)
+assert has(m, apples)
+assert unset(m, apples) == Map()
+```
+
+One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
+`Any`, since `path(...)` is a `Lens[Any, Any]`. A raw string path,
+`set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
+`at(T).path(...)`.
+
 ### Methods on Map
 
 If you prefer method calls, `import triefocals.patch` once, anywhere in your
