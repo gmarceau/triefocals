@@ -205,7 +205,10 @@ class Custom:
 
     def focus(self, obj: object) -> Iterator[object]:
         """Yield ``getter(obj)``; nothing if it raises ``KeyError``."""
-        raise NotImplementedError
+        try:
+            yield self.getter(obj)
+        except KeyError:
+            return
 
     def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
         """Write the one child ``getter(obj)``, per :meth:`Step.over`.
@@ -215,12 +218,33 @@ class Custom:
         ``TypeError`` (can't unset a custom focus); else ``setter(obj, new)``
         (``KeyError`` if ``obj`` is ``MISSING``).
         """
-        raise NotImplementedError
+        if obj is MISSING:
+            child: object = MISSING
+        else:
+            try:
+                child = self.getter(obj)
+            except KeyError:
+                child = MISSING
+        new = k(child, None)
+        if new is child:
+            return obj
+        if new is DELETE:
+            raise TypeError(f"cannot unset a custom lens focus ({self._label()})")
+        if obj is MISSING:
+            raise KeyError(self._label())
+        return self.setter(obj, new)
 
     def remove(self, parent: object) -> object:
         """Always ``TypeError``: a custom focus can't be removed."""
-        raise NotImplementedError
+        raise TypeError(f"cannot unset a custom lens focus ({self._label()})")
 
     def empty(self) -> object:
         """``MISSING``: a custom step can't create its source."""
-        raise NotImplementedError
+        return MISSING
+
+    def _label(self) -> str:
+        """``name``, else the getter's qualname (for error messages)."""
+        if self.name is not None:
+            return self.name
+        qualname: str = getattr(self.getter, "__qualname__", repr(self.getter))
+        return qualname

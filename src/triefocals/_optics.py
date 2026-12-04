@@ -56,7 +56,8 @@ from pydash import helpers as _pydash_helpers
 from triefocals._engine import Ctx, collect, over
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
-from triefocals._steps import Prop, Step
+from triefocals._record import record
+from triefocals._steps import Custom, Prop, Step
 
 __all__ = ["Lens"]
 
@@ -263,7 +264,7 @@ class Lens[S, A](_Optic):
         accessing nothing) raises ``FieldRecordError`` here, at build time.
         The result type ``B`` comes from ``f``'s static return type.
         """
-        raise NotImplementedError
+        return cast("Lens[S, B]", self._extend(*record(f)))
 
     # ---- untyped builders
 
@@ -302,4 +303,9 @@ class Lens[S, A](_Optic):
         (``KeyError``) and can't be unset (``TypeError``); the updater's ``key``
         under it is ``None``. Compose it with ``then`` or builders like any lens.
         """
-        raise NotImplementedError
+        step = Custom(
+            cast("Callable[[object], object]", get),
+            cast("Callable[[object, object], object]", set),
+            name,
+        )
+        return cls((step,))

@@ -4,6 +4,8 @@
 ``check_traversal_laws``.
 """
 
+import copy
+
 from triefocals._optics import Lens
 
 __all__ = ["check_laws"]
@@ -26,4 +28,26 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
     ``b`` distinct from each other and from the current focus, or set-set and set-get
     can pass vacuously.
     """
-    raise NotImplementedError
+    snapshot = copy.deepcopy(s)
+
+    if lens.has(s):
+        cur = lens.get(s)
+        back = lens.set(s, cur)
+        assert back == s, f"get-set law failed for {lens!r}: set(s, get(s)) = {back!r} != s = {s!r}"
+        assert back is s, (
+            f"get-set law failed for {lens!r}: set(s, get(s)) is equal to s but not s itself "
+            "(no identity short-circuit)"
+        )
+
+    for v in (a, b):
+        got = lens.get(lens.set(s, v))
+        assert got == v, f"set-get law failed for {lens!r}: get(set(s, {v!r})) = {got!r}"
+
+    twice = lens.set(lens.set(s, a), b)
+    once = lens.set(s, b)
+    assert twice == once, (
+        f"set-set law failed for {lens!r}: set(set(s, {a!r}), {b!r}) = {twice!r} "
+        f"!= set(s, {b!r}) = {once!r}"
+    )
+
+    assert s == snapshot, f"{lens!r} mutated its source: {s!r} != snapshot {snapshot!r}"
