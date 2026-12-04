@@ -1,5 +1,22 @@
 """pydash-style lenses and deep persistent updates for immutables.Map."""
 
-from triefocals._api import PathLike, get, has, has_all, set_, unset, update
+from triefocals._api import PathLike, at, get, has, has_all, path, set_, unset, update
+from triefocals._optics import Lens
+from triefocals._pydantic import install_map_schema
+from triefocals._record import FieldRecordError
 
-__all__ = ["PathLike", "get", "has", "has_all", "set_", "unset", "update"]
+install_map_schema()  # immutables.Map[K, V] becomes a pydantic type (CPython only, process-wide)
+
+__all__ = [
+    "FieldRecordError",
+    "Lens",
+    "PathLike",
+    "at",
+    "get",
+    "has",
+    "has_all",
+    "path",
+    "set_",
+    "unset",
+    "update",
+]

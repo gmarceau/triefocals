@@ -47,16 +47,23 @@ returning it (V6), ``.find``/``.find_last`` (V7), ``customizer=`` on
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
-from typing import Any, overload
+from collections.abc import Callable, Hashable
+from typing import Any, cast, overload
 
 from immutables import Map
+from pydash import helpers as _pydash_helpers
 
-from triefocals._paths import PathLike
-from triefocals._sentinel import NO_DEFAULT
-from triefocals._steps import Step
+from triefocals._engine import Ctx, collect, over
+from triefocals._paths import PathLike, parse
+from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
+from triefocals._steps import Prop, Step
 
 __all__ = ["Lens"]
+
+_callit = cast("Callable[..., object]", _pydash_helpers.callit)
+"""pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
+_getargcount = cast("Callable[[Callable[..., object], int], int]", _pydash_helpers.getargcount)
+"""pydash ``getargcount``: computed once per op and passed to ``callit``."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -81,7 +88,7 @@ class _Optic:
 
         Typed ``Any``: each public builder stub states its precise result type.
         """
-        raise NotImplementedError
+        return type(self)(self.steps + steps, self.root)
 
 
 class Lens[S, A](_Optic):
@@ -119,7 +126,12 @@ class Lens[S, A](_Optic):
         value and is returned. The default is opt-in, so ``get(s) -> A`` is exact.
         Same as ``triefocals.get(s, lens)``.
         """
-        raise NotImplementedError
+        found = next(iter(collect(self.steps, s)), MISSING)
+        if found is not MISSING:
+            return found
+        if default is NO_DEFAULT:
+            raise KeyError(self)
+        return default
 
     def set(self, s: S, v: A) -> S:
         """A copy of ``s`` with the focus replaced by ``v``.
@@ -131,7 +143,7 @@ class Lens[S, A](_Optic):
         (``l.set(s, l.get(s)) is s``). ``str``/``bytes`` in the way -> ``TypeError``.
         ``customizer=`` arrives in V8.
         """
-        raise NotImplementedError
+        return cast("S", over(self.steps, s, lambda old, key, parent: v, Ctx()))
 
     @overload
     def update(self, s: S, f: Callable[[A], A], *, default: A = ...) -> S: ...
@@ -157,7 +169,18 @@ class Lens[S, A](_Optic):
         Intermediates are created as for :meth:`set`. Returns ``s`` itself when
         ``f`` returns the old value.
         """
-        raise NotImplementedError
+        if not callable(f):
+            raise TypeError(f"update needs a callable updater, got {f!r}; use set to write a value")
+        argcount = _getargcount(f, 3)
+
+        def leaf(old: object, key: Hashable | None, parent: object) -> object:
+            if old is MISSING:
+                if default is NO_DEFAULT:
+                    raise KeyError(self)
+                old = default
+            return _callit(f, old, key, parent, argcount=argcount)
+
+        return cast("S", over(self.steps, s, leaf, Ctx()))
 
     def has(self, s: S) -> bool:
         """True when the focus exists in ``s`` (a ``None`` leaf counts).
@@ -165,12 +188,12 @@ class Lens[S, A](_Optic):
         A missing segment anywhere on the path, or a ``Lens.of`` getter raising
         ``KeyError``, -> False.
         """
-        raise NotImplementedError
+        return next(iter(collect(self.steps, s)), MISSING) is not MISSING
 
     def has_all(self, s: S) -> bool:
         """Every focus exists. A lens has exactly one focus, so this equals
         :meth:`has`; it exists so code can treat lenses and traversals (V6) alike."""
-        raise NotImplementedError
+        return self.has(s)
 
     def unset(self, s: S) -> S:
         """A copy of ``s`` without the focus.
@@ -180,7 +203,10 @@ class Lens[S, A](_Optic):
         can't be removed -> ``TypeError``: a dataclass/namedtuple/record field
         (``.attr``/``.field`` on a record), or a ``Lens.of`` focus.
         """
-        raise NotImplementedError
+        if not self.steps:
+            raise TypeError("cannot unset the identity lens: nothing to remove the source from")
+        new = over(self.steps, s, lambda old, key, parent: DELETE, Ctx(create=False))
+        return cast("S", new)
 
     # ---- composition
 
@@ -190,15 +216,15 @@ class Lens[S, A](_Optic):
         Associative; ``at()`` / ``at(T)`` (no steps) is the identity. V6 adds an
         overload ``then(Traversal[A, B]) -> Traversal[S, B]``.
         """
-        raise NotImplementedError
+        return cast("Lens[S, B]", self._extend(*other.steps))
 
     def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]:
         """``lens / other`` is ``lens.then(other)`` (joins like ``plumbum.local.path``)."""
-        raise NotImplementedError
+        return self.then(other)
 
     def __floordiv__(self, p: PathLike) -> Lens[S, Any]:
         """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")`` (untyped focus)."""
-        raise NotImplementedError
+        return self.path(p)
 
     # ---- typed builders (self-typed: only on Map / tuple foci)
 
@@ -211,7 +237,7 @@ class Lens[S, A](_Optic):
         parent is created as ``Map()``. At runtime it reads/writes whatever container
         is there, dispatching like ``pydash.get``.
         """
-        raise NotImplementedError
+        return cast("Lens[S, V]", self._extend(Prop(k)))
 
     def index[T](self: Lens[S, tuple[T, ...]], i: int) -> Lens[S, T]:
         """Focus element ``i`` of a ``tuple[T, ...]`` focus.
@@ -221,7 +247,7 @@ class Lens[S, A](_Optic):
         a negative index past the start is missing on reads and ``IndexError`` on
         writes.
         """
-        raise NotImplementedError
+        return cast("Lens[S, T]", self._extend(Prop(i, seq=True)))
 
     def field[B](self, f: Callable[[A], B]) -> Lens[S, B]:
         """Focus what ``f`` reads, recorded from attribute and item access.
@@ -248,7 +274,7 @@ class Lens[S, A](_Optic):
         mappings/sequences, ``getattr`` on objects); writes on records go through
         ``copy.replace``. Prefer :meth:`field` on typed records.
         """
-        raise NotImplementedError
+        return cast("Lens[S, Any]", self._extend(Prop(name)))
 
     def path(self, p: PathLike) -> Lens[S, Any]:
         """Focus a raw pydash path below the current focus (untyped: ``Any``).
@@ -258,7 +284,7 @@ class Lens[S, A](_Optic):
         empty list path adds no steps. V5 adds ``path(p, T)`` which narrows to ``T``
         with a runtime check.
         """
-        raise NotImplementedError
+        return cast("Lens[S, Any]", self._extend(*parse(p)))
 
     # ---- custom lenses
 

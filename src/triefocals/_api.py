@@ -77,7 +77,7 @@ def at(tp: object = None, /) -> Lens[Any, Any]:
     The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
     ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
     """
-    raise NotImplementedError
+    return Lens((), root=tp)
 
 
 def path(p: PathLike) -> Lens[Any, Any]:
@@ -86,7 +86,7 @@ def path(p: PathLike) -> Lens[Any, Any]:
     Reusable and composable (``path("a").then(path("b[0]"))``), but its types are
     ``Any``; use ``at(T).path(p)`` to keep the source type. V5 adds ``path(p, T)``.
     """
-    raise NotImplementedError
+    return at().path(p)
 
 
 @overload
@@ -111,7 +111,7 @@ def get(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAU
     0
     """
     if isinstance(path, Lens):
-        raise NotImplementedError
+        return path.get(obj, default)
     found = next(iter(collect(parse(path), obj)), MISSING)
     if found is not MISSING:
         return found
@@ -127,7 +127,7 @@ def has[S](obj: S, path: PathLike | Lens[S, Any]) -> bool:
     ``lens.has(obj)``.
     """
     if isinstance(path, Lens):
-        raise NotImplementedError
+        return path.has(obj)
     return next(iter(collect(parse(path), obj)), MISSING) is not MISSING
 
 
@@ -157,7 +157,7 @@ def set_[S](obj: S, path: PathLike | Lens[S, Any], value: Any) -> S:
     immutables.Map({'a': immutables.Map({'b': (None, immutables.Map({'c': 1}))})})
     """
     if isinstance(path, Lens):
-        raise NotImplementedError
+        return path.set(obj, value)
     return cast("S", over(parse(path), obj, lambda old, key, parent: value, Ctx()))
 
 
@@ -197,7 +197,7 @@ def update[S](
     if not callable(updater):
         raise TypeError(f"update needs a callable updater, got {updater!r}; use set_ to write a value")
     if isinstance(path, Lens):
-        raise NotImplementedError
+        return path.update(obj, updater, default=default)
     f = updater
 
     def leaf(old: object, key: Hashable | None, parent: object) -> object:
@@ -220,6 +220,6 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any]) -> S:
     ``TypeError`` (so is a ``Lens.of`` focus). Keeps ``obj``'s static type.
     """
     if isinstance(path, Lens):
-        raise NotImplementedError
+        return path.unset(obj)
     new = over(parse(path), obj, lambda old, key, parent: DELETE, Ctx(create=False))
     return obj if new is DELETE else cast("S", new)
