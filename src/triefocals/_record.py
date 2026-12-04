@@ -27,7 +27,7 @@ Known limits: an attribute literally named like the proxy's own slot can't be
 recorded; side effects in the function run once, against the proxy.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import Any
 
 from triefocals._steps import Prop
@@ -40,15 +40,91 @@ class FieldRecordError(TypeError):
     access, or didn't return the accessed value. Raised at build time."""
 
 
+_ALLOWED = "x.attr and x[key]"
+
+
+def _describe(steps: tuple[Prop, ...]) -> str:
+    """The recorded access chain as source-like text, e.g. ``x.users['bob'].tags[0]``."""
+    out = "x"
+    for p in steps:
+        if isinstance(p.key, str) and not p.seq and p.key.isidentifier():
+            out += f".{p.key}"
+        else:
+            out += f"[{p.key!r}]"
+    return out
+
+
 class _Recorder:
     """The proxy passed to ``.field`` functions. Holds the steps recorded so far.
 
-    Implemented by triefocals-4az.7; see the module docstring for the protocol.
+    See the module docstring for the protocol.
     """
 
     __slots__ = ("_tf_steps",)
 
     _tf_steps: tuple[Prop, ...]
+
+    def __init__(self, steps: tuple[Prop, ...] = ()) -> None:
+        object.__setattr__(self, "_tf_steps", steps)
+
+    def __getattr__(self, name: str) -> "_Recorder":
+        # Dunders: let copy/pickle/inspect probes fail normally. ``_tf_steps``: only
+        # reached while the slot is unset (e.g. ``copy`` building a blank instance).
+        if (name.startswith("__") and name.endswith("__")) or name == "_tf_steps":
+            raise AttributeError(name)
+        return _Recorder(self._tf_steps + (Prop(name),))
+
+    def __getitem__(self, key: Hashable) -> "_Recorder":
+        if isinstance(key, slice):
+            raise FieldRecordError(
+                f".field() functions may only use {_ALLOWED}; got a slice on "
+                f"{_describe(self._tf_steps)}"
+            )
+        try:
+            hash(key)
+        except TypeError:
+            raise FieldRecordError(
+                f".field() keys must be hashable; got {key!r} on {_describe(self._tf_steps)}"
+            ) from None
+        seq = isinstance(key, int) and not isinstance(key, bool)
+        return _Recorder(self._tf_steps + (Prop(key, seq=seq),))
+
+    def __repr__(self) -> str:
+        return f"<.field recorder {_describe(self._tf_steps)}>"
+
+
+def _refuser(op: str) -> Callable[..., Any]:
+    def refuse(self: _Recorder, *args: object, **kwargs: object) -> Any:
+        raise FieldRecordError(
+            f".field() functions may only use {_ALLOWED}; {_describe(self._tf_steps)} "
+            f"was used with {op}"
+        )
+
+    refuse.__name__ = op
+    return refuse
+
+
+_REFUSED = (
+    # calls, truthiness, containers, hashing, conversions, formatting
+    "__call__ __bool__ __len__ __length_hint__ __iter__ __reversed__ __contains__ __hash__ "
+    "__index__ __int__ __float__ __complex__ __round__ __trunc__ __floor__ __ceil__ "
+    "__str__ __bytes__ __format__ "
+    # comparisons
+    "__eq__ __ne__ __lt__ __le__ __gt__ __ge__ "
+    # unary operators
+    "__neg__ __pos__ __abs__ __invert__ "
+    # mutation
+    "__setattr__ __delattr__ __setitem__ __delitem__ "
+    # context managers and async
+    "__enter__ __exit__ __aenter__ __aexit__ __await__ __aiter__ __anext__"
+).split()
+_BINARY = "add sub mul matmul truediv floordiv mod divmod pow lshift rshift and xor or".split()
+
+for _op in _REFUSED + [
+    f"__{p}{b}__" for b in _BINARY for p in ("", "r", "i") if not (p == "i" and b == "divmod")
+]:
+    setattr(_Recorder, _op, _refuser(_op))
+del _op
 
 
 def record(fn: Callable[[Any], object]) -> tuple[Prop, ...]:
@@ -60,4 +136,12 @@ def record(fn: Callable[[Any], object]) -> tuple[Prop, ...]:
     Raises :class:`FieldRecordError` for anything but attribute/item access, for a
     non-proxy return value, and when nothing was accessed.
     """
-    raise NotImplementedError
+    r = fn(_Recorder())
+    if type(r) is not _Recorder:
+        raise FieldRecordError(
+            f".field() functions must return the accessed value (using only {_ALLOWED}); "
+            f"got {type(r).__name__} {r!r}"
+        )
+    if not r._tf_steps:
+        raise FieldRecordError(".field() functions must access at least one field (got lambda x: x)")
+    return r._tf_steps
