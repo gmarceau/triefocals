@@ -7,7 +7,7 @@ Two pieces (pydantic is a hard dependency of triefocals):
   subclassing) and pydantic has no public registry for third-party types, so
   :func:`install_map_schema` writes the hook into ``Map``'s type dict with
   :func:`triefocals._typedict.install`. ``import triefocals`` calls it (V3
-  implementation, triefocals-4az.6.1; the skeleton does **not** install it).
+  implementation, triefocals-4az.6.1).
   This makes core triefocals CPython-only and changes pydantic's behaviour for
   ``Map`` process-wide: from "no schema for this type" to real validation.
   Accepted by the epic.
@@ -20,10 +20,15 @@ dataclass instances, so validating ``SomeDataclass`` is shallow (isinstance
 only). Check the leaves instead.
 """
 
-from typing import Any, Final, overload
+from collections.abc import Callable
+from typing import Any, Final, get_args, overload
 
+from immutables import Map
 from pydantic import GetCoreSchemaHandler, TypeAdapter
 from pydantic_core import CoreSchema
+from pydantic_core import core_schema as cs
+
+from triefocals import _typedict
 
 __all__ = ["SCHEMA_HOOK", "as_adapter", "install_map_schema", "map_core_schema"]
 
@@ -54,6 +59,9 @@ def map_core_schema(cls: type[Any], source: Any, handler: GetCoreSchemaHandler, 
       JSON object) and converts the validated result to a ``Map``; item values
       are coerced the way ``dict[K, V]`` would coerce them
       (``{"a": "1"}`` -> ``Map({'a': 1})``).
+    * **JSON** (``validate_json`` / ``model_validate_json``): JSON has no
+      ``Map``, so a JSON object is accepted even in strict mode (its items are
+      still validated strictly) and becomes a ``Map``.
     * **serialization**: to a plain ``dict`` (``model_dump`` gives a dict,
       ``model_dump_json`` a JSON object); the JSON schema is the one of
       ``dict[K, V]`` (``{"type": "object", "additionalProperties": ...}``).
@@ -63,7 +71,32 @@ def map_core_schema(cls: type[Any], source: Any, handler: GetCoreSchemaHandler, 
       strict=True) is m``). Otherwise a new ``Map`` is built from the
       validated items.
     """
-    raise NotImplementedError
+    args = get_args(source)
+    key_t, value_t = args if len(args) == 2 else (Any, Any)
+    as_dict = handler.generate_schema(dict[key_t, value_t])  # type: ignore[valid-type]
+
+    def from_map(value: Any, validate_items: cs.ValidatorFunctionWrapHandler) -> Map[Any, Any]:
+        if not isinstance(value, Map):  # lax only: a dict / Mapping / JSON object
+            return Map(validate_items(value))
+        items = dict(value.items())
+        out: dict[Any, Any] = validate_items(items)
+        if len(out) == len(items) and all(
+            k_out is k_in and v_out is v_in for (k_out, v_out), (k_in, v_in) in zip(out.items(), items.items())
+        ):
+            return value
+        return Map(out)
+
+    lax = cs.no_info_wrap_validator_function(from_map, as_dict)
+    strict = cs.chain_schema([cs.is_instance_schema(Map), lax])
+    return cs.json_or_python_schema(
+        json_schema=lax,  # JSON has no Map: an object is the only way in, even in strict mode
+        python_schema=cs.lax_or_strict_schema(lax_schema=lax, strict_schema=strict),
+        serialization=cs.plain_serializer_function_ser_schema(_to_dict, return_schema=as_dict),
+    )
+
+
+def _to_dict(m: Map[Any, Any]) -> dict[Any, Any]:
+    return dict(m.items())
 
 
 def install_map_schema() -> None:
@@ -75,7 +108,8 @@ def install_map_schema() -> None:
     ``__get_pydantic_core_schema__`` that isn't ours (``RuntimeError``, e.g. if
     a future ``immutables`` ships its own). Called once at ``import triefocals``.
     """
-    raise NotImplementedError
+    hook: Callable[..., CoreSchema] = map_core_schema
+    _typedict.install(Map, SCHEMA_HOOK, classmethod(hook))
 
 
 @overload
