@@ -151,6 +151,75 @@ Two caveats:
 
 There is no `has_all_path`: on a single path, `has_all` is the same as `has`.
 
+### Map in pydantic models
+
+Once triefocals is imported, `Map[K, V]` works as a pydantic field type, the
+same way `dict[K, V]` does. Keys and values are validated, nested types
+(`Map[str, Map[str, int]]`, `Map[str, int] | None`) are validated all the way
+down, and errors report where the bad item is. `model_dump` turns a `Map` into
+a plain `dict`.
+
+```python
+import pytest
+from immutables import Map
+from pydantic import BaseModel, ValidationError
+
+import triefocals  # noqa: F401  (installs the pydantic schema on Map)
+
+
+class Inventory(BaseModel):
+    counts: Map[str, int]
+    bins: Map[str, Map[str, int]] = Map()
+
+
+inv = Inventory(counts=Map(apples=3), bins=Map(a1=Map(apples=2)))
+assert inv.counts == Map(apples=3)
+assert inv.model_dump() == {"counts": {"apples": 3}, "bins": {"a1": {"apples": 2}}}
+
+with pytest.raises(ValidationError) as exc:
+    Inventory(counts=Map(apples=3), bins=Map(a1=Map(apples="many")))
+assert exc.value.errors()[0]["loc"] == ("bins", "a1", "apples")
+```
+
+In the default (lax) mode a `dict` is accepted too, including a JSON object,
+and becomes a `Map`. Values are coerced as they would be for `dict[K, V]`. In
+strict mode the input must already be a `Map`, and its contents are not
+coerced. JSON has no `Map`, so a JSON object is still accepted in strict mode.
+
+```python
+import pytest
+from immutables import Map
+from pydantic import BaseModel, ValidationError
+
+import triefocals  # noqa: F401
+
+
+class Inventory(BaseModel):
+    counts: Map[str, int]
+
+
+inv = Inventory.model_validate({"counts": {"apples": "3"}})
+assert isinstance(inv.counts, Map)
+assert inv.counts == Map(apples=3)
+assert Inventory.model_validate_json('{"counts": {"pears": 1}}').counts == Map(pears=1)
+assert Inventory.model_validate_json(inv.model_dump_json()) == inv
+
+assert Inventory.model_validate({"counts": Map(apples=3)}, strict=True).counts == Map(apples=3)
+with pytest.raises(ValidationError):
+    Inventory.model_validate({"counts": {"apples": 3}}, strict=True)  # a dict, not a Map
+with pytest.raises(ValidationError):
+    Inventory.model_validate({"counts": Map(apples="3")}, strict=True)  # no coercion
+```
+
+Two caveats, as for `triefocals.patch`:
+
+- `import triefocals` installs this schema on the `immutables.Map` type
+  itself, for the whole process. Without it, pydantic refuses `Map` as a field
+  type; with it, every `Map` field anywhere in the program is validated, even
+  in modules that never import triefocals.
+- It works only on CPython (it writes into the dict of a C type); elsewhere
+  `import triefocals` raises `ImportError`.
+
 ### Differences from pydash
 
 Paths parse exactly as in pydash (pydash's own parser is used). What a call
