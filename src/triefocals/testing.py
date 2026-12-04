@@ -1,14 +1,14 @@
 """Law checks for user-built optics, for use in your own tests.
 
-``check_laws`` (V4) checks the three lens laws on concrete values; V6 adds
-``check_traversal_laws``.
+``check_laws`` (V4) checks the three lens laws on concrete values;
+``check_traversal_laws`` (V6) the traversal laws.
 """
 
 import copy
 
-from triefocals._optics import Lens
+from triefocals._optics import Lens, Traversal
 
-__all__ = ["check_laws"]
+__all__ = ["check_laws", "check_traversal_laws"]
 
 
 def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
@@ -51,3 +51,28 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
     )
 
     assert s == snapshot, f"{lens!r} mutated its source: {s!r} != snapshot {snapshot!r}"
+
+
+def check_traversal_laws[S, A](t: Traversal[S, A], s: S, a: A, b: A) -> None:
+    """Assert the traversal laws for ``t`` at source ``s`` with focus values ``a``, ``b``.
+
+    * identity (get-set): ``t.update(s, lambda v: v) is s``, and
+      ``t.set(s, x) is s`` when every focus already ``is`` ``x`` (checked when all
+      current foci are the same object). Only meaningful when ``t.has_all(s)``: an
+      update with missing leaves raises ``KeyError`` without ``default=``, so that
+      part is skipped otherwise.
+    * set-get: every value of ``t.get(t.set(s, a))`` equals ``a`` (and the same for
+      ``b``), and there is at least one when ``t.has(s)`` was True. Setting may add
+      foci (missing leaves below the selection are created) but never loses one.
+    * set-set: ``t.set(t.set(s, a), b) == t.set(s, b)``.
+    * no mutation of ``s`` (``==`` against a ``copy.deepcopy`` snapshot).
+
+    Raises ``AssertionError`` naming the failed law and the values; ``None`` when
+    all hold. For ``.filter``/``.reject`` traversals, pick ``a`` and ``b`` that
+    still satisfy the predicate: the selection is recomputed on every op, so a
+    focus whose new value no longer matches drops out and set-get / set-set fail
+    (that is how filter traversals behave, not a bug in ``t``). Pick ``a`` and ``b``
+    distinct from each other and from the current foci, or the laws can pass
+    vacuously.
+    """
+    raise NotImplementedError

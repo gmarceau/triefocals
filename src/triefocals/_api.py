@@ -4,8 +4,9 @@ Every function accepts a raw path (``str``, ``int`` or ``list``, see
 :data:`PathLike`) or, from V4, a typed :class:`~triefocals._optics.Lens` built with
 :func:`at` / :func:`path`. A raw path and the equivalent lens behave identically,
 here and in the lens's own methods (``triefocals.get(s, lens)`` is
-``lens.get(s)``); the lens only adds static types. Later verticals add
-``Traversal`` overloads (V6) and ``set_with``/``update_with`` (V8).
+``lens.get(s)``); the lens only adds static types. From V6 every function also
+accepts a :class:`~triefocals._optics.Traversal` and delegates to its method
+(``get`` then returns a ``list``). V8 adds ``set_with``/``update_with``.
 
 Missing values: ``get`` raises ``KeyError`` on a missing focus unless given a
 default, and ``update`` raises ``KeyError`` on a missing leaf unless given
@@ -52,7 +53,7 @@ from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
-from triefocals._optics import Lens
+from triefocals._optics import Lens, Traversal
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 
@@ -109,22 +110,32 @@ def get[S, A](obj: S, path: Lens[S, A]) -> A: ...
 @overload
 def get[S, A, D](obj: S, path: Lens[S, A], default: D) -> A | D: ...
 @overload
+def get[S, A](obj: S, path: Traversal[S, A]) -> list[A]: ...
+@overload
 def get(obj: object, path: PathLike, default: Any = ...) -> Any: ...
 # NO_DEFAULT marks "no default passed", so None is a real default.
-def get(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAULT) -> Any:
+def get(
+    obj: object, path: PathLike | Lens[Any, Any] | Traversal[Any, Any], default: object = NO_DEFAULT
+) -> Any:
     """The value at ``path`` in ``obj``.
 
     A missing focus (a missing key, an index past the end, or a missing/``None``
     intermediate) returns ``default`` if one is given, else raises ``KeyError``.
     A ``None`` leaf is a real value and is returned. Returns ``Any`` with a raw
     path; with a ``Lens[S, A]``, ``A`` (or ``A | D`` given a default), the same as
-    ``lens.get(obj)``.
+    ``lens.get(obj)``. With a ``Traversal[S, A]``, ``list[A]`` of every focus
+    (missing ones skipped, never ``KeyError``), the same as ``traversal.get(obj)``;
+    no default (``TypeError`` if one is passed).
 
     >>> get(Map(a=Map(b=(1, 2))), "a.b[1]")
     2
     >>> get(Map(), "a.b", 0)
     0
     """
+    if isinstance(path, Traversal):
+        if default is not NO_DEFAULT:
+            raise TypeError("get with a Traversal takes no default (it returns a list)")
+        return path.get(obj)
     if isinstance(path, Lens):
         return path.get(obj, default)
     found = next(iter(collect(parse(path), obj)), MISSING)
@@ -135,44 +146,52 @@ def get(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAU
     return default
 
 
-def has[S](obj: S, path: PathLike | Lens[S, Any]) -> bool:
+def has[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> bool:
     """True when ``path`` resolves to a value in ``obj`` (a ``None`` leaf counts).
 
     pydash ``has``. A missing segment anywhere on the path -> False. With a lens,
     ``lens.has(obj)``: a value failing one of its ``.check``s (``pydantic.ValidationError``)
-    also counts as missing -> False.
+    also counts as missing -> False. With a traversal, ``traversal.has(obj)``: at
+    least one focus exists.
     """
-    if isinstance(path, Lens):
+    if isinstance(path, (Lens, Traversal)):
         return path.has(obj)
     return next(iter(collect(parse(path), obj)), MISSING) is not MISSING
 
 
-def has_all[S](obj: S, path: PathLike | Lens[S, Any]) -> bool:
+def has_all[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> bool:
     """True when *every* focus of ``path`` exists in ``obj``.
 
-    A raw path has exactly one focus, so this equals :func:`has`; the distinction
-    matters for traversals (V6), where an empty collection is vacuously True and a
-    missing collection is False. On a lens, also equals :func:`has`.
+    A raw path has exactly one focus, so this equals :func:`has`; on a lens, also
+    equals :func:`has`. With a traversal, ``traversal.has_all(obj)``: a missing
+    segment anywhere (before the selection included) or a ``.check`` failure counts
+    as a missing focus; an empty collection is vacuously True and a missing
+    collection is False.
     """
+    if isinstance(path, Traversal):
+        return path.has_all(obj)
     return has(obj, path)
 
 
 @overload
 def set_[S, A](obj: S, path: Lens[S, A], value: A) -> S: ...
 @overload
+def set_[S, A](obj: S, path: Traversal[S, A], value: A) -> S: ...
+@overload
 def set_[S](obj: S, path: PathLike, value: Any) -> S: ...
-def set_[S](obj: S, path: PathLike | Lens[S, Any], value: Any) -> S:
+def set_[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any], value: Any) -> S:
     """A copy of ``obj`` with ``value`` at ``path``, creating missing intermediates.
 
     Keeps ``obj``'s static type. Setting the value already there returns ``obj``
     itself (``is``). An empty list path ``[]`` addresses ``obj`` itself, so
     ``set_(obj, [], v)`` returns ``v`` (pydash instead writes a ``None`` key).
     With a ``Lens[S, A]``, ``value`` must be an ``A``; same as ``lens.set(obj, value)``.
+    With a ``Traversal[S, A]``, every focus is set (``traversal.set(obj, value)``).
 
     >>> set_(Map(), "a.b[1].c", 1)
     immutables.Map({'a': immutables.Map({'b': (None, immutables.Map({'c': 1}))})})
     """
-    if isinstance(path, Lens):
+    if isinstance(path, (Lens, Traversal)):
         return path.set(obj, value)
     return cast("S", over(parse(path), obj, lambda old, key, parent: value, Ctx()))
 
@@ -188,10 +207,26 @@ def update[S, A](
     obj: S, path: Lens[S, A], updater: Callable[[A, Any, Any], A], *, default: A = ...
 ) -> S: ...
 @overload
+def update[S, A](
+    obj: S, path: Traversal[S, A], updater: Callable[[A], A], *, default: A = ...
+) -> S: ...
+@overload
+def update[S, A](
+    obj: S, path: Traversal[S, A], updater: Callable[[A, Any], A], *, default: A = ...
+) -> S: ...
+@overload
+def update[S, A](
+    obj: S, path: Traversal[S, A], updater: Callable[[A, Any, Any], A], *, default: A = ...
+) -> S: ...
+@overload
 def update[S](obj: S, path: PathLike, updater: Callable[..., Any], *, default: Any = ...) -> S: ...
 # NO_DEFAULT marks "no default= passed": a missing leaf then raises KeyError.
 def update[S](
-    obj: S, path: PathLike | Lens[S, Any], updater: Callable[..., Any], *, default: object = NO_DEFAULT
+    obj: S,
+    path: PathLike | Lens[S, Any] | Traversal[S, Any],
+    updater: Callable[..., Any],
+    *,
+    default: object = NO_DEFAULT,
 ) -> S:
     """A copy of ``obj`` with the value at ``path`` replaced by ``updater(old)``.
 
@@ -205,14 +240,17 @@ def update[S](
 
     With a ``Lens[S, A]`` the updater takes 1, 2 or 3 arguments (the 1-argument
     form first so lambdas are fully checked), receives an ``A`` and ``default``
-    must be an ``A``; the same as ``lens.update(obj, f, default=...)``.
+    must be an ``A``; the same as ``lens.update(obj, f, default=...)``. A
+    ``Traversal[S, A]`` is typed the same way and updates every focus
+    (``traversal.update(obj, f, default=...)``; an element lacking the leaf needs
+    ``default=``, else ``KeyError``).
 
     >>> update(Map(), "count", lambda n: n + 1, default=0)
     immutables.Map({'count': 1})
     """
     if not callable(updater):
         raise TypeError(f"update needs a callable updater, got {updater!r}; use set_ to write a value")
-    if isinstance(path, Lens):
+    if isinstance(path, (Lens, Traversal)):
         return path.update(obj, updater, default=default)
     f = updater
 
@@ -226,16 +264,17 @@ def update[S](
     return cast("S", over(parse(path), obj, leaf, Ctx()))
 
 
-def unset[S](obj: S, path: PathLike | Lens[S, Any]) -> S:
+def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
     """A copy of ``obj`` without the value at ``path``.
 
     Returns the new object, not pydash's ``bool``. A missing path (including a
     missing/``None`` intermediate) returns ``obj`` itself unchanged; nothing is
     created. Removing a sequence element shifts later elements down. A field of a
     dataclass, namedtuple or other fixed-shape object can't be removed ->
-    ``TypeError`` (so is a ``Lens.of`` focus). Keeps ``obj``'s static type.
+    ``TypeError`` (so is a ``Lens.of`` focus). Keeps ``obj``'s static type. With a
+    traversal, every focus is removed (``traversal.unset(obj)``).
     """
-    if isinstance(path, Lens):
+    if isinstance(path, (Lens, Traversal)):
         return path.unset(obj)
     new = over(parse(path), obj, lambda old, key, parent: DELETE, Ctx(create=False))
     return obj if new is DELETE else cast("S", new)

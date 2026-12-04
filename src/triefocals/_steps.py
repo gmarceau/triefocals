@@ -6,8 +6,9 @@ private (frozen, slotted dataclasses; structural equality; hashable when their
 payload is). Users only see them through ``Lens.steps`` (V4).
 
 V1 adds the protocol and :class:`Prop`. V4 adds :class:`Custom` (``Lens.of``),
-V5 :class:`Check` (``.check(T)`` / ``.path(p, T)``). Later verticals add, in this
-module: ``Select`` (V6: each/filter/reject) and ``Find`` (V7).
+V5 :class:`Check` (``.check(T)`` / ``.path(p, T)``), V6 :class:`Select`
+(``.each()`` / ``.filter`` / ``.reject``) with the predicate types :data:`Shorthand`
+and :data:`FrozenPred`. V7 adds ``Find`` here.
 
 How a write works
 -----------------
@@ -59,10 +60,11 @@ Reads are simpler: ``focus(obj)`` yields the children, and the engine recurses
 on each.
 """
 
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
+from immutables import Map
 from pydantic import TypeAdapter
 
 from triefocals import _containers
@@ -341,4 +343,164 @@ class Check:
     def empty(self) -> object:
         """``MISSING``: a check can't create a container. Never asked, since it is
         transparent and ``first_structural`` looks past it."""
+        raise NotImplementedError
+
+
+# ---- V6: traversal steps and predicates
+
+type Shorthand = (
+    Callable[[Any, Any], object]
+    | Callable[[Any, Any, Any], object]
+    | str
+    | int
+    | list[Any]
+    | tuple[Any, ...]
+    | Mapping[str, Any]
+)
+"""The predicates ``.filter``/``.reject`` accept besides a 1-argument callable.
+
+All pydash iteratee shorthands (https://pydash.readthedocs.io/en/latest/callbacks.html):
+
+* ``Callable[[V, K], object]`` / ``Callable[[V, K, C], object]``: called by arity
+  (``value, key, collection``); typed loosely (``Any``) because the 1-argument
+  ``Callable[[V], object]`` overload comes first and carries the precise type;
+* ``"path"`` (or an ``int``, stringified): property truthiness, deep paths allowed
+  (``"profile.active"``); ``["path"]`` is the same, shallow;
+* ``{"k": v, ...}``: ``pydash.matches`` (deep partial equality);
+* ``["path", value]``: ``pydash.matches_property``;
+* ``("p1", "p2")``: ``pydash.properties``, truthy when the list of values is
+  non-empty (i.e. always, for a non-empty tuple; kept for pydash parity).
+
+The typed builders take ``Callable[[V], object]`` first and this union second
+(never a catch-all overload: it would make lambdas ambiguous and degrade results to
+``Any``). Runtime accepts the same kinds on plain ``dict``/``list`` foci.
+"""
+
+
+class FrozenList(tuple[Hashable, ...]):
+    """A frozen ``list`` shorthand: a ``tuple`` that remembers it was a ``list``.
+
+    pydash gives lists and tuples different meanings (``["a", 1]`` is
+    ``matches_property``, ``("a", "b")`` is ``properties``), so freezing a list to
+    a plain ``tuple`` would change the predicate. :func:`thaw` turns it back into a
+    ``list``. Equal to (and hashes like) a plain tuple with the same items, which
+    is harmless: two optics differing only in list-vs-tuple shorthand compare
+    equal but behave differently. Repr (V9) prints it as a list.
+    """
+
+    __slots__ = ()
+
+
+type FrozenPred = Callable[..., object] | str | int | tuple[Hashable, ...] | Map[Any, Any]
+"""A predicate as stored in a :class:`Select` step: hashable, so optics stay hashable.
+
+Produced by :func:`freeze` at build time: callables, ``str`` and ``int`` as is;
+``dict`` (and any ``Mapping``) -> ``immutables.Map``; ``list`` -> :class:`FrozenList`;
+``tuple`` -> ``tuple``; recursively, so nested shorthand values (``{"tags": ["a"]}``)
+are frozen too. A callable is hashed by identity (lambdas are hashable).
+"""
+
+
+def freeze(pred: object) -> FrozenPred:
+    """Freeze a user predicate (a callable or a :data:`Shorthand`) for a :class:`Select`.
+
+    ``dict``/``Mapping`` -> ``Map``, ``list`` -> :class:`FrozenList`, ``tuple`` ->
+    ``tuple``, applied recursively to their contents; callables, ``str``, ``int``
+    and other hashable leaves (``True``, ``None``, ``3.5``, enums...) unchanged.
+    Raises ``TypeError`` for ``None`` (as a top-level predicate: use ``.each()``),
+    for a non-callable, non-shorthand top-level value, and for an unhashable leaf
+    that isn't a dict/list (e.g. a ``set``).
+
+    Note: a ``Map`` passed by the user is treated like a ``dict`` (pydash would
+    treat a non-``dict`` as identity, i.e. truthiness), because both freeze to
+    ``Map`` and :func:`thaw` can't tell them apart. Called by the builders, once.
+    """
+    raise NotImplementedError
+
+
+def thaw(pred: FrozenPred) -> object:
+    """The inverse of :func:`freeze`: the shorthand pydash expects.
+
+    ``Map`` -> ``dict``, :class:`FrozenList` -> ``list``, plain ``tuple`` stays a
+    ``tuple``, recursively; leaves unchanged. ``pydash.iteratee(thaw(p))`` then
+    behaves exactly as ``pydash.iteratee`` on what the user passed (except the
+    ``Map`` note in :func:`freeze`).
+    """
+    raise NotImplementedError
+
+
+@dataclass(frozen=True, slots=True)
+class Select:
+    """A multi-focus step: ``.each()`` / ``.filter(pred)`` / ``.reject(pred)``.
+
+    Focuses every entry of the collection at this position (``pred is None``), or
+    every entry whose predicate result is truthy (``filter``), or falsy
+    (``reject``, ``negate=True``). Entries are ``_containers.entries``: the items of
+    a mapping (``Map``, ``dict``), ``enumerate`` of a sequence (``tuple``, ``list``,
+    a namedtuple). ``str``/``bytes`` and non-collections -> ``TypeError`` (pydash
+    would iterate characters / an object's ``__dict__``).
+
+    The predicate is called through pydash's own machinery: each uses
+    ``pydash.helpers.iterator(obj)`` (never ``iteriteratee(obj, None)``, which
+    filters by truthiness); filter/reject use ``iteriteratee(obj, thaw(pred))``,
+    so callables are called by arity ``(value, key, collection)`` and shorthands
+    mean what they mean in pydash. Predicates see the *original* (pre-write)
+    values, and are evaluated once per op per collection.
+
+    Equality and hashing are by ``(pred, negate)``; ``pred`` is frozen at build
+    time (:func:`freeze`), so a ``Select`` is hashable whenever its callable is.
+    """
+
+    pred: FrozenPred | None = None
+    """``None`` for ``.each()``; else the frozen predicate (see :data:`FrozenPred`)."""
+
+    negate: bool = False
+    """True for ``.reject``: focus entries whose predicate result is falsy."""
+
+    transparent: ClassVar[bool] = False
+
+    def matches(self, obj: object) -> Iterator[tuple[Hashable, object]]:
+        """The selected ``(key, value)`` entries of ``obj``, in collection order.
+
+        All entries when ``pred is None``. ``TypeError`` when ``obj`` isn't a
+        collection (``str``/``bytes`` included). Shared by :meth:`focus`,
+        :meth:`over` and :meth:`remove` so they agree on the selection.
+        """
+        raise NotImplementedError
+
+    def focus(self, obj: object) -> Iterator[object]:
+        """Yield the value of every selected entry (0..n), in order."""
+        raise NotImplementedError
+
+    def over(self, obj: object, k: Kont, ctx: "Ctx") -> object:
+        """Write every selected entry, per :meth:`Step.over`, with one rebuild.
+
+        The selection is computed first, from the original values; then each
+        selected child is passed with its key to ``k``, and the results are
+        applied together with ``_containers.rebuild`` (``Map.mutate()`` on a
+        ``Map``, one copy of a ``dict``/``list``, one tuple rebuild): new values
+        stored, ``DELETE`` drops the entry (sequence elements shift down), and
+        ``obj`` itself is returned when no child changed.
+
+        Can't create: ``obj`` ``MISSING`` (a missing or ``None`` collection; see
+        :meth:`empty`) -> zero foci, ``obj`` returned unchanged, so ``set``/``update``
+        through a missing collection are no-ops, not ``KeyError``.
+        """
+        raise NotImplementedError
+
+    def remove(self, parent: object) -> object:
+        """``parent`` without the selected entries (one rebuild); ``parent`` itself
+        when nothing is selected."""
+        raise NotImplementedError
+
+    def empty(self) -> object:
+        """``MISSING``: a selection can't create its collection.
+
+        On write, the engine meets a missing or ``None`` collection just before
+        this step and asks for ``empty()``; ``MISSING`` comes back, the engine hands
+        ``MISSING`` to :meth:`over` (V6 change to ``_engine._create``, which used to
+        raise ``KeyError`` itself), and :meth:`over` sees zero foci, so the input is
+        returned unchanged. Steps that do need a container still raise ``KeyError``
+        from their own ``over`` guard (``Prop``/``Custom`` storing into ``MISSING``).
+        """
         raise NotImplementedError

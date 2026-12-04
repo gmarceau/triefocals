@@ -21,7 +21,9 @@ Write semantics, all ops:
   idiomatic typed spelling of "absent" is an ``X | None`` field. mypy can't tell
   the two apart, so writes must not either; otherwise the same ``X | None``-typed
   value would be created through in one case and silently dropped in the other.
-  A step that can't create (``empty()`` returns ``MISSING``) -> ``KeyError``.
+  A step that can't create (``empty()`` returns ``MISSING``) gets ``MISSING`` and
+  decides: ``Prop``/``Custom`` storing into it -> ``KeyError``; ``Select`` (V6) has
+  zero foci there and the write leaves the input unchanged.
 * When ``not ctx.create`` (unset), missing/``None`` intermediates are left alone and
   the input comes back unchanged.
 """
@@ -125,11 +127,33 @@ def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx) -> object
     """The container replacing a missing/``None`` intermediate at ``key`` in ``parent``.
 
     V8 hooks ``ctx.customizer`` in here (tried first, falling back to ``empty()``).
+
+    V6 (triefocals-4az.12.1) changes the ``empty() is MISSING`` case: instead of
+    raising ``KeyError`` here, return ``MISSING`` and let the next step's ``over``
+    decide. ``Select.over(MISSING)`` has zero foci (a write through a missing
+    collection is a no-op); ``Prop``/``Custom`` raise ``KeyError`` when they would
+    store into ``MISSING``, as now.
     """
     created = nxt.empty()
     if created is MISSING:
         raise KeyError(key)
     return created
+
+
+def probe(steps: tuple[Step, ...], obj: object) -> Iterator[bool]:
+    """Existence check for ``has``/``has_all`` (V6): one bool per focus *slot*.
+
+    Like :func:`collect`, but every place where a focus could have been and isn't
+    yields ``False`` instead of nothing: a missing key or ``None`` intermediate
+    anywhere on the path (before a ``Select`` included) yields one ``False`` for
+    that branch, and a ``Check`` whose value fails validation (any ``ValueError``,
+    as pydash ``has`` catches) yields ``False`` instead of raising. A present focus
+    yields ``True``. An empty collection under a ``Select`` yields nothing.
+
+    So ``has = any(probe(...))`` and ``has_all = all(probe(...))``: an empty
+    collection is vacuously all-present, a missing collection is one missing focus.
+    """
+    raise NotImplementedError
 
 
 def first_structural(steps: tuple[Step, ...]) -> Step | None:

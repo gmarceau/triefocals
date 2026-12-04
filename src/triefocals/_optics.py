@@ -1,4 +1,4 @@
-"""First-class optics: the ``Lens`` class (V4) and its shared base ``_Optic``.
+"""First-class optics: ``Lens`` (V4), ``Traversal`` (V6) and their shared base ``_Optic``.
 
 Data model
 ----------
@@ -16,8 +16,13 @@ step payload is.
 parameters are phantom (the runtime never looks at them) and invariant (``get``
 returns ``A`` and ``set`` takes ``A``; ``set`` takes and returns ``S``). Invariance is
 why the typed builders are written for ``Map``/``tuple`` foci only, not
-``Mapping``/``Sequence``. A ``Lens`` never holds a multi-focus step (``Select``,
-added with ``Traversal`` in V6).
+``Mapping``/``Sequence``. A ``Lens`` never holds a multi-focus step (``Select``).
+
+``Traversal[S, A]`` focuses *zero or more* values of type ``A`` (V6). Same data
+model, same phantom invariant parameters; it is what ``.each()``/``.filter``/
+``.reject`` return, and every builder on a traversal returns a traversal. The
+class is the invariant: a ``Lens``'s steps hold no ``Select``; a ``Traversal``'s
+hold at least one (only the V6 builders and ``then`` construct one).
 
 Every op runs through ``_engine.collect`` (reads) and ``_engine.over`` (writes),
 exactly like the pydash-style functions on raw paths; the lens only chooses the policy
@@ -40,12 +45,17 @@ Typing
   ``type[T]``, or a ``TypeAdapter[T]`` for forms mypy can't take as ``type[T]``
   (unions, ``Literal``, ``Annotated``...): ``.check(TypeAdapter(int | None))`` is a
   ``Lens[S, int | None]``.
-* Inside the class body ``set`` names the method, so annotations that need the
-  builtin must spell ``builtins.set[...]``.
+* ``.each()``/``.filter(pred)``/``.reject(pred)`` (V6) are self-typed like
+  ``.key``/``.index``: on a ``Map[K, V]`` or ``tuple[V, ...]`` focus they return
+  ``Traversal[S, V]``. ``filter``/``reject`` have two overloads per receiver:
+  ``Callable[[V], object]`` first (so ``lambda v: v.nope`` is an error), then
+  ``_steps.Shorthand`` (pydash shorthands and 2/3-argument callables). No
+  catch-all; plain ``dict``/``list`` foci aren't typed (runtime still works).
+* Inside the class body ``set`` and ``filter`` name methods, so annotations that
+  need the builtins must spell ``builtins.set[...]``.
 
-Later verticals extend this module in place: ``Traversal`` with ``.each``/``.filter``/``.reject`` and the ``then`` overloads
-returning it (V6), ``.find``/``.find_last`` (V7), ``customizer=`` on
-``set``/``update`` (V8), the builder-chain repr (V9).
+Later verticals extend this module in place: ``.find``/``.find_last`` (V7),
+``customizer=`` on ``set``/``update`` (V8), the builder-chain repr (V9).
 """
 
 from __future__ import annotations
@@ -62,9 +72,9 @@ from triefocals._engine import Ctx, collect, over
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 from triefocals._record import record
-from triefocals._steps import Check, Custom, Prop, Step
+from triefocals._steps import Check, Custom, Prop, Shorthand, Step
 
-__all__ = ["Lens"]
+__all__ = ["Lens", "Traversal"]
 
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 """pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
@@ -74,7 +84,7 @@ _getargcount = cast("Callable[[Callable[..., object], int], int]", _pydash_helpe
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Optic:
-    """Shared base of ``Lens`` (and ``Traversal``, V6): the steps and the root.
+    """Shared base of ``Lens`` and ``Traversal``: the steps and the root.
 
     Builder logic lives once in :meth:`_extend`; each subclass declares its own
     typed builders to adjust the types.
@@ -95,6 +105,23 @@ class _Optic:
         Typed ``Any``: each public builder stub states its precise result type.
         """
         return type(self)(self.steps + steps, self.root)
+
+    def _promote(self, *steps: Step) -> Any:
+        """A new ``Traversal`` with ``steps`` appended and the same root.
+
+        Used by the multi-focus builders (``.each``/``.filter``/``.reject``) and by
+        ``Lens.then(Traversal)``; on a ``Traversal`` it is :meth:`_extend`.
+        """
+        raise NotImplementedError
+
+    def _select(self, pred: object, negate: bool) -> Any:
+        """The optic for ``.filter(pred)`` (``negate=False``) / ``.reject(pred)``.
+
+        ``_promote(Select(freeze(pred), negate))``: the predicate is frozen once,
+        here (``TypeError`` for ``None`` or an unsupported kind, see
+        ``_steps.freeze``). Shared by both classes' typed stubs.
+        """
+        raise NotImplementedError
 
     def _leaf_checks(self) -> tuple[Check, ...]:
         """The ``Check`` steps in leaf position: those after the last structural step.
@@ -233,7 +260,7 @@ class Lens[S, A](_Optic):
     def has_all(self, s: S) -> bool:
         """Every focus exists. A lens has exactly one focus, so this equals
         :meth:`has` (a failed ``.check`` included); it exists so code can treat lenses
-        and traversals (V6) alike."""
+        and traversals alike."""
         return self.has(s)
 
     def unset(self, s: S) -> S:
@@ -254,15 +281,27 @@ class Lens[S, A](_Optic):
 
     # ---- composition
 
-    def then[B](self, other: Lens[A, B]) -> Lens[S, B]:
+    @overload
+    def then[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
+    @overload
+    def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Lens[S, Any] | Traversal[S, Any]:
         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
 
-        Associative; ``at()`` / ``at(T)`` (no steps) is the identity. V6 adds an
-        overload ``then(Traversal[A, B]) -> Traversal[S, B]``.
+        Associative; ``at()`` / ``at(T)`` (no steps) is the identity. A lens then a
+        lens is a ``Lens``; a lens then a traversal is a ``Traversal`` (V6).
         """
-        return cast("Lens[S, B]", self._extend(*other.steps))
+        if isinstance(other, Traversal):
+            raise NotImplementedError
+        return cast("Lens[S, Any]", self._extend(*other.steps))
 
-    def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]:
+    @overload
+    def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
+    @overload
+    def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    def __truediv__(
+        self, other: Lens[A, Any] | Traversal[A, Any]
+    ) -> Lens[S, Any] | Traversal[S, Any]:
         """``lens / other`` is ``lens.then(other)`` (joins like ``plumbum.local.path``)."""
         return self.then(other)
 
@@ -308,6 +347,64 @@ class Lens[S, A](_Optic):
         The result type ``B`` comes from ``f``'s static return type.
         """
         return cast("Lens[S, B]", self._extend(*record(f)))
+
+    # ---- traversal builders (V6; self-typed: only on Map / tuple foci)
+
+    @overload
+    def each[V](self: Lens[S, Map[Any, V]]) -> Traversal[S, V]: ...
+    @overload
+    def each[V](self: Lens[S, tuple[V, ...]]) -> Traversal[S, V]: ...
+    def each(self) -> Traversal[S, Any]:
+        """Focus every value of a ``Map[K, V]`` or ``tuple[V, ...]`` focus: a ``Traversal``.
+
+        One ``Select(None)`` step. Map values in iteration order, tuple elements in
+        index order; an empty collection has zero foci. At runtime also works on a
+        plain ``dict``/``list`` (copy-on-write) and a namedtuple; ``str``/``bytes``
+        or a non-collection -> ``TypeError`` when an op reaches it. A missing (or
+        ``None``) collection has zero foci: ``get`` -> ``[]``, ``set``/``update`` leave
+        ``s`` unchanged (a ``Select`` can't create its collection), ``has_all`` -> False.
+        """
+        raise NotImplementedError
+
+    @overload
+    def filter[V](self: Lens[S, Map[Any, V]], pred: Callable[[V], object]) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](self: Lens[S, Map[Any, V]], pred: Shorthand) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](self: Lens[S, tuple[V, ...]], pred: Callable[[V], object]) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](self: Lens[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
+    def filter(self, pred: object) -> Traversal[S, Any]:
+        """Focus the values of the collection for which ``pred`` is truthy.
+
+        Like :meth:`each`, restricted by ``pred``: one ``Select(freeze(pred))`` step.
+        ``pred`` is any pydash predicate (``_steps.Shorthand``): a callable called by
+        arity ``(value, key, collection)``, ``"path"`` (property truthiness),
+        ``{"k": v}`` (``matches``), ``["path", value]`` (``matches_property``).
+        ``dict``/``list`` shorthands are frozen at build time (``Map``/tuple), so the
+        optic stays hashable; mutating the dict afterwards has no effect.
+
+        The predicate sees the values before the write, once per op: after
+        ``t.set(s, v)`` a focus whose new value no longer matches is not a focus of
+        ``t`` any more, so ``t.get(t.set(s, v)) == [v, ...]`` only when ``v``
+        satisfies ``pred`` (see ``testing.check_traversal_laws``).
+        """
+        raise NotImplementedError
+
+    @overload
+    def reject[V](self: Lens[S, Map[Any, V]], pred: Callable[[V], object]) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](self: Lens[S, Map[Any, V]], pred: Shorthand) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](self: Lens[S, tuple[V, ...]], pred: Callable[[V], object]) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](self: Lens[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
+    def reject(self, pred: object) -> Traversal[S, Any]:
+        """The complement of :meth:`filter`: focus values for which ``pred`` is falsy.
+
+        One ``Select(freeze(pred), negate=True)`` step; same predicate forms.
+        """
+        raise NotImplementedError
 
     # ---- untyped builders
 
@@ -403,3 +500,210 @@ class Lens[S, A](_Optic):
             name,
         )
         return cls((step,))
+
+
+class Traversal[S, A](_Optic):
+    """An optic with zero or more foci of type ``A`` inside an ``S`` (V6).
+
+    Made by ``.each()``/``.filter(pred)``/``.reject(pred)`` on a lens or traversal,
+    or by ``Lens.then(Traversal)``; every builder on a traversal returns a
+    traversal::
+
+        emails = at().path("users").filter({"active": True}).path("email")
+        emails.get(s)                           # ['a@x', 'b@x']: missing leaves skipped
+        emails.set(s, "redacted")               # every active user's email
+        emails.update(s, str.lower)             # KeyError if an active user has none...
+        emails.update(s, str.lower, default="") # ...unless default= is given
+        emails.unset(s)                         # remove every focus
+
+    The ops have the same names and write semantics as :class:`Lens` (never
+    mutate, create missing intermediates *below* the selection, write to the
+    slot the read hit, return ``s`` itself when nothing changed, ``.check``
+    validation as for lenses), applied at every focus, with the collection
+    rebuilt once per selection. What a selection can't do is create its own
+    collection: a missing (or ``None``) collection is zero foci, so writes leave
+    ``s`` unchanged there. The pydash-style functions accept a ``Traversal`` and
+    agree with its methods (``triefocals.get(s, t)`` is ``t.get(s)``, a ``list``).
+    """
+
+    __slots__ = ()
+
+    # ---- ops
+
+    def get(self, s: S) -> list[A]:
+        """Every focus in ``s``, in order, as a new ``list``.
+
+        Missing leaves (an element lacking the key below the selection), missing or
+        ``None`` intermediates and a missing collection are skipped, so the list
+        may be empty; never ``KeyError``. A ``None`` leaf is a real value and is
+        included. No ``default`` (an empty list already says "nothing there").
+        A failing ``.check`` raises ``pydantic.ValidationError``, as for lenses.
+        """
+        raise NotImplementedError
+
+    def set(self, s: S, v: A) -> S:
+        """A copy of ``s`` with every focus replaced by ``v``.
+
+        Below the selection, missing and ``None`` intermediates and missing leaves
+        are created in *every* selected element (``at().path("users").each()
+        .path("email").set(s, "x")`` gives each user an ``email``). The selection
+        itself is computed on the values before the write. A missing collection,
+        or one with nothing selected, leaves ``s`` itself unchanged. ``v`` is
+        validated by trailing ``.check``s as for :meth:`Lens.set`. Returns ``s``
+        itself when every focus already ``is`` ``v``.
+        """
+        raise NotImplementedError
+
+    @overload
+    def update(self, s: S, f: Callable[[A], A], *, default: A = ...) -> S: ...
+    @overload
+    def update(self, s: S, f: Callable[[A, Any], A], *, default: A = ...) -> S: ...
+    @overload
+    def update(self, s: S, f: Callable[[A, Any, Any], A], *, default: A = ...) -> S: ...
+    def update(self, s: S, f: Callable[..., Any], *, default: object = NO_DEFAULT) -> S:
+        """A copy of ``s`` with every focus replaced by ``f(old)``.
+
+        ``f`` is called by arity per focus, like :meth:`Lens.update`
+        (``f(value)``, ``f(value, key)``, ``f(value, key, parent)``; ``key``/``parent``
+        address that focus), callable-only. A selected element lacking the leaf:
+        ``f(default)`` if ``default=`` is given, else ``KeyError`` (nothing written:
+        the op is all-or-nothing because it builds a new ``s``). Intermediates are
+        created as for :meth:`set`; ``.check`` validation as for
+        :meth:`Lens.update`, per focus.
+        """
+        raise NotImplementedError
+
+    def has(self, s: S) -> bool:
+        """True when at least one focus exists in ``s`` (``any(_engine.probe)``).
+
+        A ``None`` leaf counts. A ``.check`` failure counts as missing (never raises).
+        An empty or missing collection -> False.
+        """
+        raise NotImplementedError
+
+    def has_all(self, s: S) -> bool:
+        """True when every focus exists in ``s`` (``all(_engine.probe)``).
+
+        A missing segment anywhere on the path, before the selection included,
+        counts as one missing focus, and so does a ``.check`` failure. An empty
+        collection is vacuously True; a missing (or ``None``) collection is False.
+        """
+        raise NotImplementedError
+
+    def unset(self, s: S) -> S:
+        """A copy of ``s`` without any of the foci.
+
+        ``.each()``/``.filter()`` as the last structural step removes the selected
+        entries from the collection (sequence elements shift down, one rebuild);
+        with steps after the selection, the leaf is removed from every selected
+        element. Missing foci are skipped, nothing is created; ``s`` itself when
+        nothing was removed. Unremovable foci (record fields, ``Lens.of``) ->
+        ``TypeError``.
+        """
+        raise NotImplementedError
+
+    # ---- composition
+
+    @overload
+    def then[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
+    @overload
+    def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
+        """``self`` followed by ``other`` (a lens or a traversal): always a traversal.
+
+        Steps concatenated, ``self.root`` kept, associative.
+        """
+        raise NotImplementedError
+
+    @overload
+    def __truediv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
+    @overload
+    def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    def __truediv__(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
+        """``t / other`` is ``t.then(other)``."""
+        raise NotImplementedError
+
+    def __floordiv__(self, p: PathLike) -> Traversal[S, Any]:
+        """``t // "a.b[0]"`` is ``t.path("a.b[0]")`` (untyped focus)."""
+        raise NotImplementedError
+
+    # ---- typed builders (self-typed: only on Map / tuple foci), as on Lens
+
+    def key[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]:
+        """:meth:`Lens.key` below every focus. A focus lacking ``k`` is a missing leaf."""
+        raise NotImplementedError
+
+    def index[T](self: Traversal[S, tuple[T, ...]], i: int) -> Traversal[S, T]:
+        """:meth:`Lens.index` below every focus."""
+        raise NotImplementedError
+
+    def field[B](self, f: Callable[[A], B]) -> Traversal[S, B]:
+        """:meth:`Lens.field` below every focus (``f`` recorded once, at build time)."""
+        raise NotImplementedError
+
+    @overload
+    def each[V](self: Traversal[S, Map[Any, V]]) -> Traversal[S, V]: ...
+    @overload
+    def each[V](self: Traversal[S, tuple[V, ...]]) -> Traversal[S, V]: ...
+    def each(self) -> Traversal[S, Any]:
+        """:meth:`Lens.each` inside every focus (nested collections flatten in order)."""
+        raise NotImplementedError
+
+    @overload
+    def filter[V](
+        self: Traversal[S, Map[Any, V]], pred: Callable[[V], object]
+    ) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](self: Traversal[S, Map[Any, V]], pred: Shorthand) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](
+        self: Traversal[S, tuple[V, ...]], pred: Callable[[V], object]
+    ) -> Traversal[S, V]: ...
+    @overload
+    def filter[V](self: Traversal[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
+    def filter(self, pred: object) -> Traversal[S, Any]:
+        """:meth:`Lens.filter` inside every focus."""
+        raise NotImplementedError
+
+    @overload
+    def reject[V](
+        self: Traversal[S, Map[Any, V]], pred: Callable[[V], object]
+    ) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](self: Traversal[S, Map[Any, V]], pred: Shorthand) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](
+        self: Traversal[S, tuple[V, ...]], pred: Callable[[V], object]
+    ) -> Traversal[S, V]: ...
+    @overload
+    def reject[V](self: Traversal[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
+    def reject(self, pred: object) -> Traversal[S, Any]:
+        """:meth:`Lens.reject` inside every focus."""
+        raise NotImplementedError
+
+    # ---- untyped builders
+
+    def attr(self, name: str) -> Traversal[S, Any]:
+        """:meth:`Lens.attr` below every focus (untyped)."""
+        raise NotImplementedError
+
+    @overload
+    def path(self, p: PathLike, /) -> Traversal[S, Any]: ...
+    @overload
+    def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Traversal[S, T]: ...
+    @overload
+    def path[T](self, p: PathLike, t: type[T], /) -> Traversal[S, T]: ...
+    def path(self, p: PathLike, t: Any = MISSING, /) -> Traversal[S, Any]:
+        """:meth:`Lens.path` below every focus; ``path(p, T)`` adds a ``Check``."""
+        raise NotImplementedError
+
+    # ---- runtime checks
+
+    @overload
+    def check[T](self, t: TypeAdapter[T], /) -> Traversal[S, T]: ...
+    @overload
+    def check[T](self, t: type[T], /) -> Traversal[S, T]: ...
+    def check(self, t: Any, /) -> Traversal[S, Any]:
+        """:meth:`Lens.check` on every focus: ``get`` raises on the first invalid
+        focus; ``has`` counts invalid foci as missing; writes validate per focus."""
+        raise NotImplementedError
