@@ -35,9 +35,13 @@ What PArray now HIDES (was friction in the first version of this file):
   composite VALUE instead of a library feature: related fields that change
   together live in one slot, so one write updates both. Cost: one extra
   (small, frozen) object per element, and the fields sit inside an opaque
-  leaf - tf paths stop at the Entry (no ["items", 3, "val"] read; dataclass
-  attributes are not path tokens), which is fine here because the entry is
-  always read and written whole.
+  leaf - not because tf paths could not reach them: raw paths DO address
+  dataclass attributes (["items", 3, "val"] reads, has-checks and writes
+  Entry.val via an immutable rebuild, and unset is refused with the
+  documented FieldRecordError TypeError - verified; see
+  proposals/attributes-in-paths-and-struct-lenses.md for the real, purely
+  typing-level gaps). The opaque-leaf choice here is deliberate: the entry
+  is always read and written whole, so one write updates both fields.
 - "Last element" spelling. top/getMin used to read
   ``arr.get(len(arr) - 1)``; ``PArray.last()`` names it. Chosen as a bare
   ``last()`` raising IndexError on empty (like ``lst[-1]``), not
