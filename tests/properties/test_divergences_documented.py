@@ -22,7 +22,8 @@ What each class asserts (doc section in brackets):
   ``int(key)`` fallback, the result's dict/Map has the same keys as before (no
   second ``'0'`` key) and the write landed on the int key; if that int key
   leads somewhere the rest of the write can't go (a scalar, a str, a
-  non-field), ``TypeError``. ``unset`` removes exactly the slot the read hit,
+  non-field), ``TypeError`` (``IndexError`` for an index past a namedtuple's
+  last field). ``unset`` removes exactly the slot the read hit,
   also across records.
 - ``unset-return`` [6]: ``unset`` returns ``obj`` itself for a missing path and a
   new object of ``obj``'s type (never a ``bool``) otherwise.
@@ -130,6 +131,17 @@ def can_store(node: object, slot: Token) -> bool:
     if isinstance(node, (list, tuple)):
         return isinstance(slot, int) or slot.isdigit()
     return False
+
+
+def store_error(node: object, slot: Token) -> type[Exception]:
+    """The exception a write raises where ``can_store(node, slot)`` is False.
+
+    ``IndexError`` for an int slot past a namedtuple's last field (a plain
+    ``tuple`` is padded instead, doc 2); ``TypeError`` otherwise (doc 3).
+    """
+    if isinstance(node, tuple) and is_record(node) and isinstance(slot, int):
+        return IndexError
+    return TypeError
 
 
 def typed_keys(m: Mapping[Any, Any]) -> set[tuple[type, Any]]:
@@ -344,10 +356,14 @@ def check_write(op: Op, data: Any, toks: list[Token], p: Any) -> None:
     if outcome[0] == "raise":
         # Only slot-difference may raise: following the int key the read hit
         # (doc 5) led somewhere the next write can't go - a str/bytes (doc 3), a
-        # scalar, a non-field of a record - where pydash wrote a fresh str key.
-        assert SLOT_DIFFERENCE in labels and isinstance(outcome[1], TypeError), (labels, outcome)
+        # scalar, a non-field of a record, an index past a namedtuple's last
+        # field - where pydash wrote a fresh str key.
+        assert SLOT_DIFFERENCE in labels, (labels, outcome)
         hit = next(i for i, (_, _, slot) in enumerate(walk) if slot != toks[i])
-        assert any(not can_store(node, slot) for node, _, slot in walk[hit + 1 :]), walk
+        failed = [(n, s) for n, _, s in walk[hit + 1 :] if not can_store(n, s)]
+        assert failed, walk
+        node, slot = failed[0]  # triefocals stops at the first failed store
+        assert isinstance(outcome[1], store_error(node, slot)), (node, slot, outcome)
         return
     result = outcome[1]
     leaf = _leaf(op, data, toks)
@@ -437,6 +453,9 @@ def test_get_divergences(case: tuple[Any, list[Token], Any]) -> None:
 # doc 4: an index token below the None makes pydash raise (hasattr(None, 0));
 # triefocals writes through it (triefocals-5l3.1)
 @example(({"0": -9, 1: None, "a": "0b", "b": -3}, [1, 0, 0], [1, 0, 0]))
+# doc 5: '1' follows int key 1 into a 2-field namedtuple; index 2 is past its
+# last field, so IndexError, where pydash wrote a fresh '1' key (triefocals-5l3.4)
+@example((Map([("a", Map([(1, NTRec(a=0, b=0))])), ("0", Map([]))]), ["a", "1", 2], ["a", "1", 2]))
 def test_set_divergences(case: tuple[Any, list[Token], Any]) -> None:
     check_write("set", *case)
 
@@ -455,6 +474,7 @@ def test_update_divergences(case: tuple[Any, list[Token], Any]) -> None:
 @example((Map(a=None), ["a", "b"], "a.b"))  # doc 4
 @example((Map(), ["a", "b", 1], "a.b[1]"))  # doc 2
 @example((Map({1: 0}), ["1", "a"], "1.a"))  # doc 5: '1' follows int key 1 into a scalar
+@example((Map(a=Map({1: NTRec(0, 0)})), ["a", "1", 2], "a.1[2]"))  # doc 5: past a namedtuple, IndexError
 def test_update_default_divergences(case: tuple[Any, list[Token], Any]) -> None:
     check_write("update_default", *case)
 

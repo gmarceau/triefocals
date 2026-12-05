@@ -68,6 +68,10 @@ read-only, but triefocals' docs present every divergence on ``Map`` data); a
 ``tuple``, namedtuple or frozen dataclass is classified as itself (doc 3).
 Negative or out-of-range indexes that make either library raise
 ``IndexError`` aren't modelled: the path strategies only draw indexes 0-3.
+One such raise still reaches a flagged case: a ``str`` token reading an int key
+through the ``int(key)`` fallback into a namedtuple, then an index past its last
+field. Triefocals raises ``IndexError`` there and pydash writes a fresh ``str``
+key; ``_tf_can_store`` treats it as a failed store, so it's ``slot-difference``.
 """
 
 import dataclasses
