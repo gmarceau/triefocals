@@ -383,8 +383,9 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    `.key()` lenses and writes use exact-key merge sources, so any key text
    is safe (tested with `.`, `[0]`, `\`). Int bucket counts use raw int
    tokens.
-6. Typing: `Map[str, Any]` root (heterogeneous values), `int(...)` casts for
-   readers. Slip-in risk: a dict literal for a NEW bucket lands verbatim;
+6. Typing: `Map[str, Any]` root (heterogeneous values); raw-path reads
+   return Any, so the class annotates them (`old: int = tf.get(...)`)
+   instead of `int(...)`/`str(...)` casts. Slip-in risk: a dict literal for a NEW bucket lands verbatim;
    checked merge (`triefocals-4az.35`) would catch it; the tests'
    `check_invariants` walk asserts node types.
 7. No traversal wanted: `next(iter(tf.get(...)))` reads one key of a bucket.

@@ -84,7 +84,7 @@ class NestedIterator:
                 break
             if not isinstance(v, tuple):  # a str would otherwise be walked char by char
                 raise TypeError(f"expected int or tuple, got {type(v).__name__}")
-            s = tf.set_(s, "top", Frame(v, 0, cast(Frame, top)))  # descend
+            s = tf.set_(s, "top", Frame(v, 0, top))  # descend
         self._s = s
 
     def hasNext(self) -> bool:
@@ -95,7 +95,8 @@ class NestedIterator:
         self._settle()
         if tf.get(self._s, "top") is None:
             raise StopIteration
-        v = int(tf.get(self._s, ["top", "items", tf.get(self._s, "top.i")]))
+        # Raw-path get returns Any; _settle just checked the leaf is an int.
+        v: int = tf.get(self._s, ["top", "items", tf.get(self._s, "top.i")])
         self._s = tf.update(self._s, "top.i", _inc)
         return v
 
@@ -133,7 +134,7 @@ class PathCursorIterator:
 
     def next(self) -> int:
         self._settle()
-        v = int(tf.get(self._s, self._path(self._s)))  # KeyError when exhausted
+        v: int = tf.get(self._s, self._path(self._s))  # KeyError when exhausted
         self._s = tf.update(self._s, ["cursor", -1], _inc)
         return v
 

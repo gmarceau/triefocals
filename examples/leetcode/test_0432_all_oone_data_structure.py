@@ -100,9 +100,11 @@ class AllOne:
                 # Splice a fresh bucket in next to `old`, on the side that
                 # keeps the list sorted (after it for inc, before it for dec).
                 if new > old:
-                    lo, hi = old, int(tf.get(st, ["buckets", old, "next"]))
+                    lo = old
+                    hi: int = tf.get(st, ["buckets", old, "next"])
                 else:
-                    lo, hi = int(tf.get(st, ["buckets", old, "prev"])), old
+                    lo = tf.get(st, ["buckets", old, "prev"])
+                    hi = old
                 sources += [*_link(lo, new), *_link(new, hi)]
         # ONE merge: the move needs the old count anyway, so every scalar
         # collision (count or pointer) is a value we computed: REPLACE is right.
@@ -113,24 +115,25 @@ class AllOne:
             # merge cannot delete: leave the old bucket, drop it if now empty.
             st = tf.unset(st, _key_lens("buckets", old, "keys", key))
             if not tf.get(st, ["buckets", old, "keys"]):
-                p = int(tf.get(st, ["buckets", old, "prev"]))
-                n = int(tf.get(st, ["buckets", old, "next"]))
+                p: int = tf.get(st, ["buckets", old, "prev"])
+                n: int = tf.get(st, ["buckets", old, "next"])
                 st = tf.unset(tf.merge(st, *_link(p, n)), ["buckets", old])
         self.state = st
 
     def inc(self, key: str) -> None:
-        old = int(tf.get(self.state, _key_lens("counts", key), SENTINEL))
+        old: int = tf.get(self.state, _key_lens("counts", key), SENTINEL)
         self._move(key, old, old + 1)
 
     def dec(self, key: str) -> None:
-        old = int(tf.get(self.state, _key_lens("counts", key)))  # LC: key exists
+        old: int = tf.get(self.state, _key_lens("counts", key))  # LC: key exists
         self._move(key, old, old - 1)
 
     def _any_key(self, pointer: str) -> str:
-        count = int(tf.get(self.state, ["buckets", SENTINEL, pointer]))
+        count: int = tf.get(self.state, ["buckets", SENTINEL, pointer])
         if count == SENTINEL:
             return ""
-        return str(next(iter(tf.get(self.state, ["buckets", count, "keys"]))))
+        key: str = next(iter(tf.get(self.state, ["buckets", count, "keys"])))
+        return key
 
     def getMaxKey(self) -> str:
         return self._any_key("prev")
