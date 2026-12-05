@@ -231,8 +231,9 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   admits any union member at any key. A TypedDict-like Map record type /
   V5 schema. **OPEN**.
 - **`tf.at` footgun** (1476 item 6): `tf.at("grid")` is accepted at runtime
-  as the identity lens. Filed as `triefocals-4az.40` (in progress when this
-  was written; not claimed fixed here).
+  as the identity lens. **FIXED** by `triefocals-4az.40` (`cd4309f`): `at()`
+  now raises TypeError for str/int/list arguments, and mypy accepts a PEP 695
+  alias (`at(State)`, untyped).
 - New structures that look **library-worthy**: a persistent ordered map
   (LinkedMap, 146) and a zipper / cursor (341), joining wave 1's PArray.
 
@@ -342,9 +343,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    union as the mypy type). Run as a whole-state assertion after each random
    sequence, O(size). **FINDING (OPEN):** a per-write check (checked merge,
    4az.35) would localise the bad write.
-8. **FINDING (OPEN):** `tf.at(State)` with a PEP 695 alias fails mypy (No
-   overload variant ... TypeAliasType), so the root is `ROOT: Lens[State,
-   State] = tf.at()`; a wrong value through a typed lens is reported as
+8. **FINDING (PARTLY FIXED by `triefocals-4az.40`, `cd4309f`):** `tf.at(State)`
+   with a PEP 695 alias failed mypy (No overload variant ... TypeAliasType);
+   it now type-checks but as an untyped `Lens[Any, Any]` (mypy cannot unwrap
+   the alias), so the typed root is still `ROOT: Lens[State, State] =
+   tf.at()`. **OPEN:** a wrong value through a typed lens is reported as
    "Cannot infer value of type parameter A of set_" [misc], not naming the
    focus type. `at` could unwrap `__value__`, or docs should show the
    annotated-root spelling.
@@ -456,9 +459,9 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    so `tf.at("grid").index(1).index(2)` addresses `state[1][2]` and `set_`
    returns `Map({1: (None, None, 9), 'grid': ...})`, no error. mypy strict
    rejects it; untyped/REPL code is not safe. Correct spellings:
-   `tf.path("grid").index(r).index(c)` or `tf.at().key("grid")...`. Filed as
-   `triefocals-4az.40` (`at()` should raise TypeError for a non-type) — in
-   progress when this was written, status to be updated after merge.
+   `tf.path("grid").index(r).index(c)` or `tf.at().key("grid")...`.
+   **FIXED** by `triefocals-4az.40` (`cd4309f`): `at("grid")` now raises
+   TypeError pointing at `path()` / `at().key()`.
 7. Typing: `State = Map[str, Any]` (the lazy variant mixes grid and
    history); nothing stops a str `newValue` landing in a cell. V5 check or
    checked merge (`triefocals-4az.35`). **OPEN**.

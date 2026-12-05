@@ -20,7 +20,7 @@ What this shows:
   needed) and ``tf.unset`` to unfollow (a missing path is a no-op - exactly
   LeetCode's semantics).
 - Typed lenses (``ROOT.key(uid).key("tweets")``) for reads, with the root lens
-  annotated because ``tf.at(State)`` rejects a PEP 695 ``type`` alias.
+  annotated because ``tf.at(State)`` on a PEP 695 ``type`` alias is untyped.
 - How far static typing goes, as tests: which wrong-typed writes mypy catches
   (a value outside the lens's focus type), which slip through (a wrong
   ``combine``, a dict-literal merge source, raw-path writes, a union member
@@ -48,8 +48,8 @@ type State = Map[int, User]
 
 FEED = 10
 
-# tf.at(State) does not type-check (a ``type`` alias is a TypeAliasType, not
-# a type[T]), so the root lens is annotated instead.
+# tf.at(State) is untyped - Lens[Any, Any] (a ``type`` alias is a TypeAliasType,
+# not a type[T], and mypy cannot unwrap it) - so the root lens is annotated.
 ROOT: tf.Lens[State, State] = tf.at()
 
 
