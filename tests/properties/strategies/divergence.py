@@ -31,7 +31,8 @@ name                   doc   applies when
                              of a ``str`` (pydash returns False).
 ``none-intermediate``  4     ``set``/``update`` crosses an existing ``None``
                              intermediate: triefocals replaces it, pydash
-                             no-ops.
+                             no-ops (or raises ``TypeError`` when an index
+                             token addresses an intermediate below it).
 ``slot-difference``    5     a write's ``str`` token reads an existing int
                              key of a dict/Map only via the ``int(key)``
                              fallback: triefocals writes/removes that int
@@ -284,13 +285,15 @@ def _pd_settable(x: object) -> bool:
     return hasattr(x, "__dict__") and not _is_frozen_record(x)
 
 
-def _pd_write(data: object, toks: list[Token]) -> tuple[bool, bool]:
-    """``(raises, slot_difference)`` for pydash ``set_``/``update`` along ``toks``.
+def _pd_write(data: object, toks: list[Token]) -> tuple[str | None, bool]:
+    """``(raise label or None, slot_difference)`` for pydash ``set_``/``update`` along ``toks``.
 
     Follows ``update_with``: each intermediate is ``base_set(..., allow_override=False)``
     then ``base_get``; the leaf is ``base_set``. Once pydash creates a container
     (or hits a ``None``, after which steps no-op) nothing below can raise, except
-    an int token on an intermediate ``None``.
+    an int token on an intermediate ``None``. The raise label is
+    ``NONE_INTERMEDIATE`` for that raise (doc 4: pydash reached an existing
+    ``None``), else ``IMMUTABLE_WRITE`` (doc 3).
     """
     target = data
     sd = False
@@ -300,30 +303,31 @@ def _pd_write(data: object, toks: list[Token]) -> tuple[bool, bool]:
             # target stays None and every step no-ops, except an intermediate int
             # token: base_set evaluates hasattr(None, 0) (TypeError) before its
             # None check
-            return any(isinstance(t, int) for t in toks[i:-1]), sd
+            raises = any(isinstance(t, int) for t in toks[i:-1])
+            return (NONE_INTERMEDIATE if raises else None), sd
         if isinstance(target, (Map, dict)):
             if tok in target and not last:
                 target = target[tok]
                 continue
             if tok not in target and read_step(target, tok)[0] is not MISSING:
                 sd = True  # the read hit int(tok); pydash writes tok as parsed
-            return False, sd
+            return None, sd
         if isinstance(target, list):
             if not _int_able(tok):
-                return True, sd
+                return IMMUTABLE_WRITE, sd
             k = int(tok)
             if last or k >= len(target):
-                return False, sd
+                return None, sd
             target = target[k]
             continue
         if isinstance(tok, int):
-            return True, sd  # hasattr/setattr with an int name: TypeError
+            return IMMUTABLE_WRITE, sd  # hasattr/setattr with an int name: TypeError
         if not last and hasattr(target, tok):
             child = read_step(target, tok)[0]
             target = None if child is MISSING else child
             continue
-        return not _pd_settable(target), sd
-    return False, sd
+        return (None if _pd_settable(target) else IMMUTABLE_WRITE), sd
+    return None, sd
 
 
 def _pd_subscript(target: Any, tok: Token) -> Any:
@@ -378,6 +382,9 @@ def _classify_write(data: object, toks: list[Token], op: Op) -> frozenset[str]:
     pd_raises, sd = _pd_write(data, toks)
     if tf_raises and pd_raises:
         return frozenset()  # both raise: agreement, whatever the exception types
+    if pd_raises == NONE_INTERMEDIATE:
+        # pydash raised at an existing None (hasattr(None, 0)); triefocals wrote through it
+        return frozenset(flags | {NONE_INTERMEDIATE} | ({SLOT_DIFFERENCE} if sd else set()))
     if pd_raises:
         return frozenset({IMMUTABLE_WRITE})
     if tf_raises == LEAF_WRITE and sd:

@@ -304,10 +304,10 @@ def test_every_plain_divergence_class_is_exercised() -> None:
     collect()
     missing = PLAIN_DIVERGENCES - seen.keys()
     assert not missing, f"never exercised: {sorted(missing)} (seen {dict(seen)})"
-    # immutable-write can't truly arise on plain data, but the classifier labels a
-    # None intermediate followed by an int token with it (pydash raises
-    # TypeError from hasattr(None, 0)): triefocals-5l3.1. Restore
-    # `IMMUTABLE_WRITE` here once that's fixed.
+    # Records and tuples never occur in plain data, so neither can these. A None
+    # intermediate followed by an int token is none-intermediate, not
+    # immutable-write (triefocals-5l3.1).
+    assert IMMUTABLE_WRITE not in seen, dict(seen)
     assert UNSET_FIELD not in seen, dict(seen)
 
 

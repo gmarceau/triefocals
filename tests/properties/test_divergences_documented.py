@@ -256,9 +256,9 @@ def cases(draw: st.DrawFn) -> tuple[Any, list[Token], Any]:
     coverage test doesn't hinge on one derandomized draw):
 
     - planted None (1 in 6): a ``None`` planted at an existing path, written
-      below with key tokens (``none-intermediate``, doc 4). ``None`` leaves are
-      rare in generated data, and an index token right below a ``None`` is
-      mislabelled by the classifier (triefocals-5l3.1).
+      below with key or index tokens (``none-intermediate``, doc 4: an index
+      token below the ``None`` makes pydash raise instead of no-op,
+      triefocals-5l3.1). ``None`` leaves are rare in generated data.
     - planted str (1 in 12): a ``str`` planted at an existing path, addressed
       one character down (``leaf-write`` for ``unset``, doc 3).
     """
@@ -267,7 +267,8 @@ def cases(draw: st.DrawFn) -> tuple[Any, list[Token], Any]:
     if kind in (0, 1):
         at_none = draw(existing_paths(data))
         data = plant(data, at_none, None)
-        below = draw(st.lists(st.sampled_from(["a", "b"]), min_size=1, max_size=2))
+        below_toks: list[Token] = ["a", "b", 0, 1]
+        below = draw(st.lists(st.sampled_from(below_toks), min_size=1, max_size=2))
         toks = at_none + below
     elif kind == 2:
         at_str = draw(existing_paths(data))
@@ -433,8 +434,8 @@ def test_get_divergences(case: tuple[Any, list[Token], Any]) -> None:
 @example((Map(), ["a", 3], "a[3]"))  # doc 9
 # doc 5: '0' follows the int key 0 into the leaf 0, which can't take 'a'
 @example((FrozenRec(a=Map({0: 0}), b=0), ["a", "0", "a"], ["a", "0", "a"]))
-# triefocals-5l3.1: the classifier labels this immutable-write (should be
-# none-intermediate); the immutable-write check holds for it anyway.
+# doc 4: an index token below the None makes pydash raise (hasattr(None, 0));
+# triefocals writes through it (triefocals-5l3.1)
 @example(({"0": -9, 1: None, "a": "0b", "b": -3}, [1, 0, 0], [1, 0, 0]))
 def test_set_divergences(case: tuple[Any, list[Token], Any]) -> None:
     check_write("set", *case)

@@ -75,6 +75,14 @@ DOCUMENTED: list[tuple[str, Any, list[Token], Op, set[str]]] = [
     ("doc4", Map(a=None), ["a", "b"], "set", {NI}),
     ("doc4", Map(a=None), ["a", "b"], "update_default", {NI}),
     ("doc4", Map(a=None), ["a", "b"], "update", {MK}),  # no default: KeyError
+    # an index token below the None: pydash raises TypeError (hasattr(None, 0))
+    # instead of no-opping; still doc 4, not doc 3 (triefocals-5l3.1)
+    ("doc4", {"0": -9, 1: None, "a": "0b", "b": -3}, [1, 0, 0], "update_default", {NI}),
+    ("doc4", {"0": -9, 1: None, "a": "0b", "b": -3}, [1, 0, 0], "set", {NI}),
+    ("doc4", Map(a=None), ["a", 0, "b"], "set", {NI}),
+    ("doc4", Map(a=None), ["a", "b", 1, "c"], "update_default", {NI}),
+    ("doc4", Map(a=None), ["a", 0, "b"], "update", set()),  # both raise
+    ("doc4", Map(a=None), ["a", "b", 0], "set", {NI}),  # int leaf: pydash no-ops
     # 5. writes go to the slot the read hit
     ("doc5", Map(a=Map({0: "x"})), ["a", "0"], "get", set()),
     ("doc5", Map(a=Map({0: "x"})), ["a", "0"], "set", {SD}),
