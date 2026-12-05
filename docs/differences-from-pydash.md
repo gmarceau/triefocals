@@ -251,7 +251,11 @@ dicts and lists too) and returns it. Only `dict` and `list` merge; a `tuple` on
 either side is replaced. At the top level it is lenient: a scalar source is
 ignored, a trailing callable becomes a `merge_with` customizer, and a source of
 the other family is written into `obj` key by key
-(`merge({"a": 1}, [9])` gives `{"a": 1, 0: 9}`).
+(`merge({"a": 1}, [9])` gives `{"a": 1, 0: 9}`). That customizer —
+`merge_with(obj, source, callback)` — is consulted at *every* source key with
+five arguments (`src_value, obj_value, key, destination, source`), may return
+`None`/undefined to fall back to the default rule, and sees the partially
+mutated destination.
 
 **triefocals:** `merge` returns a new object, sharing everything it didn't
 change; a merge that changes nothing returns `obj` itself. `Map` merges with
@@ -262,6 +266,17 @@ match exactly, so `'0'` and `0` stay separate keys. The rest is as in pydash:
 lists merge index by index, a `None` source value overwrites, `merge(None, ...)`
 is `None` and `None` sources are skipped. Merging is iterative, so very deep
 data doesn't hit the recursion limit.
+
+`merge_with(obj, *sources, combine=f)` is the parametric twin: a collision
+that would not deep-merge takes `f(dest_value, src_value)` instead of the
+source value — a sequence pair (whose index-wise merge `merge` would do, so
+`f` owns it: use `merge` if that is what you want), a record source, mismatched
+families, scalars, `str`/`None` leaves. Mapping-into-mapping and
+mapping-into-record still deep-merge, and a source key the destination lacks
+still places the source value: `f` is a *collision* rule. It is total — there
+is no `None`-means-default escape — and it is consulted nowhere else: not at
+the top level, not for absent keys. Two arguments, destination first, unlike
+pydash's five-argument source-first customizer.
 
 ```python
 import dataclasses
@@ -290,4 +305,13 @@ assert merge(Map(p=Point(1, 2)), Map(p=Map(y=5))) == Map(p=Point(1, 5))
 
 with pytest.raises(TypeError):
     merge({"a": 1}, [9])
+
+
+# merge_with: a capped-union leaf rule (the LC 1268 trie shape)
+from triefocals import merge_with
+
+t = Map(w=("mobile",))
+for word in ("moneypot", "monitor", "mouse", "mousepad"):
+    t = merge_with(t, Map(w=(word,)), combine=lambda d, s: tuple(sorted(set(d) | set(s)))[:3])
+assert t == Map(w=("mobile", "moneypot", "monitor"))  # capped during construction
 ```

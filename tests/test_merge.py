@@ -39,7 +39,7 @@ import pydash
 import pytest
 from immutables import Map
 
-from triefocals import merge
+from triefocals import merge, merge_with
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,6 +74,8 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(merge(m, Map(a=1)), Map[str, int])
     assert_type(merge(m), Map[str, int])
     assert_type(merge({"a": 1}, {"b": 2}), dict[str, int])
+    assert_type(merge_with(m, Map(a=1), combine=lambda d, s: s), Map[str, int])
+    assert_type(merge_with(m, Map(a=1), Map(b=2), combine=lambda d, s: s), Map[str, int])
 
 
 # --- Map-first basics ------------------------------------------------------------
@@ -252,6 +254,146 @@ def test_top_level_none() -> None:
 def test_top_level_unmergeable_raises(obj: Any, src: Any) -> None:
     with pytest.raises(TypeError, match="cannot merge"):
         merge(obj, src)
+
+
+# --- merge_with: a parametric collision rule ------------------------------------------
+
+
+def _boom(d: Any, s: Any) -> Any:
+    raise AssertionError("combine must not be called here")
+
+
+def test_mw_docstrings_are_true() -> None:
+    """Run the module's doctests (nothing else in the suite does).
+
+    They compare with ``==`` (not ``repr``): a multi-key ``Map``'s iteration
+    order is hash-randomized per process, so repr doctests flake.
+    """
+    import doctest
+
+    import triefocals._merge as _merge_mod
+
+    assert doctest.testmod(_merge_mod, extraglobs={"Map": Map}).failed == 0
+
+
+def test_mw_sequence_pair_goes_to_combine() -> None:
+    # merge would merge (9,) into (1, 2) element by element; combine owns the
+    # whole pair - the granularity a capped-words leaf needs.
+    assert merge_with(Map(xs=(1, 2)), Map(xs=(9,)), combine=lambda d, s: (*d, *s)) == Map(
+        xs=(1, 2, 9)
+    )
+    d1: dict[str, Any] = {"xs": [1, 2]}
+    d2: dict[str, Any] = {"xs": [9]}
+    assert merge_with(d1, d2, combine=lambda d, s: [d, s]) == {"xs": [[1, 2], [9]]}
+    seen: list[object] = []
+    out = merge_with(
+        Map(xs=(1, 2)),
+        Map(xs=(7, 8, 9)),
+        combine=lambda d, s: seen.append((d, s)) or (*d, *s),  # type: ignore[func-returns-value]
+    )
+    assert out == Map(xs=(1, 2, 7, 8, 9))
+    assert seen == [((1, 2), (7, 8, 9))]  # ONE call for the pair
+
+
+def test_mw_combine_owns_leaf_and_mismatch_collisions() -> None:
+    out = merge_with(
+        Map(a=1, b="x", c=None, d=(1,)),
+        Map(a=2, b="y", c=None, d=Map(q=1), e=5),
+        combine=lambda d, s: (d, s),
+    )
+    assert out == Map(a=(1, 2), b=("x", "y"), c=(None, None), d=((1,), Map(q=1)), e=5)
+
+
+def test_mw_mapping_pairs_still_deep_merge() -> None:
+    seen: list[tuple[Any, Any]] = []
+
+    def combine(d: Any, s: Any) -> Any:
+        seen.append((d, s))
+        return d + s
+
+    out = merge_with(Map(a=Map(x=1), p=Point(1, 2)), Map(a=Map(x=2, y=3), p=Map(y=5)), combine=combine)
+    assert out == Map(a=Map(x=3, y=3), p=Point(1, 7))
+    # combine saw the x leaf and the record's y field, never the a/p containers
+    # (Map iteration order is hash-randomized: compare as a set of calls)
+    assert sorted(seen) == [(1, 2), (2, 5)]
+
+
+def test_mw_record_source_is_a_combine_value() -> None:
+    # merge would replace the record destination; combine owns the collision.
+    assert merge_with(Map(p=Point(1, 2)), Map(p=Point(9)), combine=lambda d, s: (d, s)) == Map(
+        p=(Point(1, 2), Point(9))
+    )
+
+
+def test_mw_missing_keys_take_source_value_without_combine() -> None:
+    assert merge_with(Map(), Map(a=Map(b=(1,))), combine=_boom) == Map(a=Map(b=(1,)))
+
+
+def test_mw_keys_match_exactly() -> None:
+    # '0' is a new key for a dest holding only 0: no collision, no combine.
+    out = merge_with(Map(a=Map({0: "x"})), Map(a=Map({"0": "y"})), combine=_boom)
+    assert out == Map(a=Map({0: "x", "0": "y"}))
+
+
+def test_mw_identity_when_combine_returns_dest() -> None:
+    inner = Map(x=1)
+    m = Map(a=inner, keep=Map(q=1))
+    out = merge_with(m, Map(a=Map(x=2)), combine=lambda d, s: d)
+    assert out is m  # combine said "unchanged" at the only collision
+    # An equal value on both sides is still a collision: combine decides.
+    out2 = merge_with(m, Map(keep=Map(q=1)), combine=lambda d, s: d)
+    assert out2 is m
+
+
+def test_mw_purity() -> None:
+    a = Map(a=Map(b=(1, 2)))
+    b = Map(a=Map(b=(9,), c=1))
+    snap_a, snap_b = copy.deepcopy(a), copy.deepcopy(b)
+    out = merge_with(a, b, combine=lambda d, s: (*d, *s))
+    assert out == Map(a=Map(b=(1, 2, 9), c=1))
+    assert a == snap_a and b == snap_b
+
+
+def test_mw_variadic_folds_left_to_right() -> None:
+    assert merge_with(Map(w=()), Map(w=(1,)), Map(w=(2,)), combine=lambda d, s: (*d, *s)) == Map(
+        w=(1, 2)
+    )
+
+
+def test_mw_top_level_rules_as_merge() -> None:
+    assert merge_with(None, Map(a=1), combine=_boom) is None
+    m = Map(a=1)
+    assert merge_with(m, None, Map(b=2), None, combine=_boom) == Map(a=1, b=2)
+    with pytest.raises(TypeError, match="cannot merge"):
+        merge_with(Map(a=1), 5, combine=_boom)
+    with pytest.raises(TypeError, match="cannot merge"):
+        merge_with({"a": 1}, [9], combine=_boom)
+    # combine is not consulted at the top level: no collision there
+    assert merge_with(Map(a=1), Map(b=2), combine=_boom) == Map(a=1, b=2)
+
+
+def test_mw_union_cap_example() -> None:
+    """The LC 1268 shape: sorted tuples merged by union-then-cap-3."""
+
+    def cap3(d: Any, s: Any) -> tuple[str, ...]:
+        return tuple(sorted(set(d) | set(s)))[:3]
+
+    t: Map[str, Any] = Map(w=("mobile",))
+    for word in ("moneypot", "monitor", "mouse", "mousepad"):
+        t = merge_with(t, Map(w=(word,)), combine=cap3)
+    assert t == Map(w=("mobile", "moneypot", "monitor"))  # mouse, mousepad capped away
+
+
+@pytest.mark.parametrize("depth", [400, 5000])
+def test_mw_deep_no_recursion_error(depth: int) -> None:
+    a = _chain(depth, Map(x=1))
+    b = _chain(depth, Map(x=2))
+    out = merge_with(a, b, combine=lambda d, s: (d, s))
+    node: Any = out
+    for _ in range(depth):
+        assert set(node) == {"n"}
+        node = node["n"]
+    assert node == Map(x=(1, 2))
 
 
 # --- family uniformity: Map/tuple data merges like the thawed dict/list data ---------

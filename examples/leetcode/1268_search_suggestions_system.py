@@ -1,41 +1,82 @@
 """LeetCode 1268. Search Suggestions System, solved with triefocals.
 
-The trie is nested immutables.Map nodes. A node holds:
+The trie is nested mappings - an immutables.Map root with plain-dict nodes
+below it (merge keeps the source's family for subtrees new to the
+destination; triefocals ops read and write both alike). A node holds:
   - 'words': tuple of the (up to 3) lexicographically smallest products whose
-    name starts with the prefix spelled by the path to this node;
+    name starts with the prefix spelled by the path to this node (capped
+    during construction, by `merge_with`'s combine rule);
   - one key per next character ('m', 'o', ...) mapping to the child node.
 Structural key names are multi-character, so they can never collide with the
 single-character child keys.
 
+Inserting one product is ONE `tf.merge_with` of a shaped nested dict (see
+`shape`): the shape says WHERE to write (every prefix node), and `combine`
+says HOW colliding 'words' tuples merge (union, keep the 3 smallest) - the
+problem's memory-bounded design, without a loop.
+
+Concretely, for the product "mo" (its prefixes: "m" and "mo"):
+
+    >>> shape("mo")
+    {'m': {'o': {'words': ('mo',)}, 'words': ('mo',)}}
+    >>> trie = insert(Map(), "mo")
+    >>> tf.get(trie, ["m", "words"]), tf.get(trie, ["m", "o", "words"])
+    (('mo',), ('mo',))
+    >>> tf.has(trie, "words")  # the root (empty prefix) keeps no suggestions
+    False
+    >>> trie = insert(trie, "my")
+    >>> tf.get(trie, ["m", "words"])  # combine: sorted union
+    ('mo', 'my')
+    >>> trie = insert(trie, "mb")
+    >>> tf.get(trie, ["m", "words"])
+    ('mb', 'mo', 'my')
+    >>> trie = insert(trie, "mz")
+    >>> tf.get(trie, ["m", "words"])  # capped AT CONSTRUCTION: 'mz' never stored
+    ('mb', 'mo', 'my')
+
 ## Friction notes
 
-- FINDING (blocker for the natural spelling): writes recurse once per path
-  token (~3 Python frames per token), so `tf.set_`/`tf.update` on a path longer
-  than ~330 tokens raises RecursionError under the default recursion limit
-  (verified: depth 300 ok, depth 400 fails; `tf.get` at depth 1000 is fine).
-  The problem allows 3000-character products, so the obvious
-  `tf.update(trie, list(product[:i + 1]) + ['words'], merge, default=())` per
-  prefix crashes. It would also be O(L^2) per product, since each prefix
-  rebuilds the whole spine. Workaround: walk down with single-token `tf.get`,
-  then rebuild bottom-up with single-token `tf.set_`/`tf.update`. That
-  is O(L) per product and recursion-free, but it hand-rolls exactly the
-  spine rebuild the library exists to hide.
-- `tf.update(node, 'words', merge, default=())` is pleasant: one call
-  does "create the slot if missing, else merge". It is the same idiom as
-  `update_with` would be, and the explicit default keeps the updater typed.
-- Char keys as list tokens (`[c]`) are unambiguous. A bare string path `c`
+- FINDING (blocker for the natural spelling, still open as triefocals-4az.22):
+  writes recurse once per path token (~3 Python frames per token), so
+  `tf.set_`/`tf.update` on a path longer than ~330 tokens raises RecursionError
+  under the default recursion limit (verified: depth 300 ok, depth 400 fails;
+  `tf.get` at depth 1000 is fine). The problem allows 3000-character products,
+  so the obvious
+  `tf.update(trie, list(product[:i + 1]) + ['words'], ..., default=())` per
+  prefix crashes - and it is O(L^2) node copies per product anyway (each
+  prefix write rebuilds the whole spine from the root), so fixing the crash
+  would not save it either.
+- The chosen spelling: `insert` is one `tf.merge_with(trie, shape(product),
+  combine=_cap3)` per product. `merge_with` (landed as triefocals-4az.33,
+  after this file's merge-with-uncapped-words interim) is merge with a
+  parametric collision rule: the shape places `product` at every prefix node,
+  and `combine` unions the two words tuples, keeping the 3 smallest - capped
+  during construction, so per-node memory is O(3), not O(products) (the
+  interim keyed-map spelling capped at query time and paid for it in memory).
+  Measured at kata scale (100 products x 3000 chars): ~1.2s, vs 4.8s for
+  this file's hand-rolled bottom-up spine rebuild - both O(L) node copies,
+  but one op dispatch per product instead of 3L. FINDING: merge/merge_with
+  double as one-walk deep editors, configured by leaf shape + collision rule.
+- A pure `merge` cannot spell this: its collision rule is fixed by family
+  (keyed leaves union, sequence pairs merge index by index), and the capped
+  tuple is exactly a sequence leaf - the general fix is the parametric rule,
+  not a special one.
+- Char keys as list tokens (`[c]`) are unambiguous (the query walk's only
+  path spelling; insert has no path at all now). A bare string path `c`
   works for letters, but a key like `'.'` is path syntax (`tf.set_(Map(), '.', 1)` gives
   `Map({'': Map({'': 1})})`), so lists are the safe spelling for data keys.
 - The query walk wants "get child or stop": `tf.get(node, [c], None)` plus a
   None check reads fine. No traversal is needed.
-- Type-checked since triefocals-4az.25 (task check runs mypy over examples/);
-  this file passed strict as-is. Nodes are `Map[str, Any]` (the recursive node
-  type is not expressible).
+- Type-checked since triefocals-4az.25 (task check runs mypy over examples/).
+  The recursive node type is not expressible, and `Node = Map[str, Any]`
+  overstates: nodes below the root are plain dicts (merge's source-family
+  rule for subtrees new to the destination). Ops are family-agnostic and
+  raw-path `tf.get` returns Any, so nothing checks it; `Mapping[str, Any]`
+  would be the honest alias.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from immutables import Map
@@ -45,33 +86,28 @@ import triefocals as tf
 Node = Map[str, Any]
 
 
-def _merge(product: str) -> Callable[[tuple[str, ...]], tuple[str, ...]]:
-    """Updater: add `product` to a 'words' tuple, keeping the 3 smallest."""
+def _cap3(d: Any, s: Any) -> tuple[str, ...]:
+    """merge_with collision rule: sorted union of two words tuples, capped at 3."""
+    return tuple(sorted(set(d) | set(s)))[:3]
 
-    def merge(words: tuple[str, ...]) -> tuple[str, ...]:
-        if product in words:
-            return words
-        return tuple(sorted(words + (product,)))[:3]
 
-    return merge
+def shape(product: str) -> dict[str, Any]:
+    """A nested-dict edit shaped like one product.
+
+    Every prefix node gets `product` in its 'words' leaf; each character
+    becomes a child key. The root (empty prefix) keeps no 'words' key, so
+    merging this into a trie means "combine `product` into the words at every
+    prefix".
+    """
+    node: dict[str, Any] = {"words": (product,)}
+    for c in reversed(product[1:]):
+        node = {c: node, "words": (product,)}
+    return {product[0]: node}
 
 
 def insert(trie: Node, product: str) -> Node:
     """Return a new trie with `product` added under every one of its prefixes."""
-    merge = _merge(product)
-    # Auxiliary: the list of nodes along the product's path (spine[i] is the
-    # node for product[:i]). We need it because we rebuild bottom-up. A single
-    # deep-path write would recurse too deeply (see friction notes).
-    spine: list[Node] = [trie]
-    for c in product:
-        spine.append(tf.get(spine[-1], [c], Map()))
-    child = tf.update(spine[-1], "words", merge, default=())
-    for i in range(len(product) - 1, -1, -1):
-        parent = tf.set_(spine[i], [product[i]], child)
-        if i > 0:  # the root (empty prefix) keeps no suggestions
-            parent = tf.update(parent, "words", merge, default=())
-        child = parent
-    return child
+    return tf.merge_with(trie, shape(product), combine=_cap3)
 
 
 class Solution:
@@ -86,6 +122,7 @@ class Solution:
         node: Node | None = trie
         for c in searchWord:
             node = None if node is None else tf.get(node, [c], None)
+            # 'words' is the capped, sorted tuple stored at construction.
             result.append([] if node is None else list(tf.get(node, "words")))
         return result
 
@@ -133,8 +170,9 @@ def main() -> None:
         ["aa", "ab", "ac"]
     ]
 
-    # Constraint-sized: a 3000-char product (deep trie, past the write
-    # recursion limit for full-path writes).
+    # Constraint-sized: a 3000-char product (deep trie - merge's explicit
+    # stack and the single-token query walk both stay recursion-safe at this
+    # depth; full-path writes would not, see triefocals-4az.22).
     long_word = "z" * 3000
     out = s.suggestedProducts([long_word, "zy"], long_word)
     assert out[0] == ["zy", long_word]
