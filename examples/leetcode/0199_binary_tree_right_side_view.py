@@ -21,9 +21,11 @@ Trees are nested immutable nodes: Map(val=int, left=node | None, right=node | No
   spine by hand. Paths are lists of 'left'/'right' kept alongside the queue.
 - Collecting the result needs a range over the counter and a list
   comprehension of `tf.get`s - no "values of a Map in key order" op; fine.
-- mypy does not check examples/, so typing friction was not exercised; the
-  node type is just `Map[str, Any] | None` (recursive node type not expressible
-  without a TypedDict-like Map schema).
+- Now type-checked: task check runs mypy over examples/ since triefocals-4az.25.
+  The node type is just `Map[str, Any] | None` (recursive node type not
+  expressible without a TypedDict-like Map schema). The only friction found was
+  one narrowing gap: mypy can't narrow the subscript `values[i]` through
+  `is not None`, so build() binds it to a local first.
 """
 
 from __future__ import annotations
@@ -57,9 +59,12 @@ def build(values: list[int | None]) -> Node:
     while open_paths and i < len(values):
         parent = open_paths.popleft()
         for side in ("left", "right"):
-            if i < len(values) and values[i] is not None:
+            # Bind a local first: mypy narrows a name through `is not None`,
+            # not the subscript values[i] (it can't rule out list mutation).
+            v = values[i] if i < len(values) else None
+            if v is not None:
                 child_path = [*parent, side]
-                root = tf.set_(root, child_path, node(values[i]))
+                root = tf.set_(root, child_path, node(v))
                 open_paths.append(child_path)
             i += 1
     return root

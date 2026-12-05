@@ -13,7 +13,7 @@ tasks:
 
   typecheck:
     cmds:
-      - uv run mypy src tests
+      - uv run mypy src tests examples
 
   fuzz:
     cmds:

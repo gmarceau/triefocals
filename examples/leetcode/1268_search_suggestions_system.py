@@ -28,8 +28,9 @@ single-character child keys.
   `Map({'': Map({'': 1})})`), so lists are the safe spelling for data keys.
 - The query walk wants "get child or stop": `tf.get(node, [c], None)` plus a
   None check reads fine. No traversal is needed.
-- mypy does not check examples/, so typing friction was not exercised; nodes
-  are `Map[str, Any]` (the recursive node type is not expressible).
+- Type-checked since triefocals-4az.25 (task check runs mypy over examples/);
+  this file passed strict as-is. Nodes are `Map[str, Any]` (the recursive node
+  type is not expressible).
 """
 
 from __future__ import annotations

@@ -57,9 +57,10 @@ two must always agree (checked in ``_consistent``).
 6. Lens repr is the dataclass form ``Lens(steps=(Prop(key=...),...))``, not
    pydash notation; mildly noisy when debugging (design says pydash notation
    where possible - presumably later work).
-7. mypy: none of examples/ is type-checked by task check; the free functions
-   kept this file's types simple (get returns Any for raw paths, so the
-   ``int(...)``/``str(...)`` casts below are for readers, not the checker).
+7. mypy: examples/ is type-checked by task check since triefocals-4az.25; this
+   file passes strict as-is. The free functions kept the types simple (get
+   returns Any for raw paths, so the ``int(...)``/``str(...)`` casts below are
+   for readers, not the checker).
 """
 
 from __future__ import annotations
