@@ -156,8 +156,10 @@ What it merely moves (still true underneath, **OPEN**):
 6. Lens repr is the dataclass form `Lens(steps=(Prop(key='a', seq=False), ...),
    root=None)`, not pydash notation; noisy when debugging. **OPEN** (still the
    repr on 2026-12-05).
-7. Typing: passes mypy strict (`triefocals-4az.25`); `int(...)`/`str(...)`
-   casts are for readers (raw-path get returns Any).
+7. Typing: passes mypy strict (`triefocals-4az.25`). Raw-path get returns
+   Any; the reference parses the untyped LeetCode args in `run` (a `match` per
+   op) and annotates the reads (`start: str = tf.get(...)`) instead of
+   `str(...)`/`int(...)` casts inside the class.
 8. **Map-source rule** (`triefocals-8q8.4`, commit 499adba): checkOut's four
    `update` calls became two `merge_with(..., combine=_add)` calls. Missing
    start/end places the source subtree (merge does not "create intermediates"),
@@ -166,7 +168,8 @@ What it merely moves (still true underneath, **OPEN**):
    value is placed *untouched*, so a dict-literal source leaves plain dicts in
    the Map tree (then `get(trips, [s, e]) == Map(...)` is False and Map
    annotations lie). Spell sources with `Map(...)` at every level (mypy needs
-   an annotated local for a tuple-keyed literal). **OPEN:** a merge option to
+   an annotated local for a tuple-keyed literal; the reference keeps it inside
+   the `_add_trip_by_pair` helper). **OPEN:** a merge option to
    coerce placed values into the destination's family would remove it.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /

@@ -50,15 +50,24 @@ class UndergroundSystem:
         self.checked_in = tf.set_(self.checked_in, [id], Map(station=stationName, t=t))
 
     def checkOut(self, id: int, stationName: str, t: int) -> None:
-        start = str(tf.get(self.checked_in, [id, "station"]))
-        t0 = int(tf.get(self.checked_in, [id, "t"]))
+        # Raw-path get returns Any; run() parsed the inputs, so these hold.
+        start: str = tf.get(self.checked_in, [id, "station"])
+        t0: int = tf.get(self.checked_in, [id, "t"])
         self.checked_in = tf.unset(self.checked_in, [id])
 
         trip = Map(total=t - t0, count=1)
         self.trips = tf.merge_with(self.trips, Map({start: Map({stationName: trip})}), combine=_add)
+        self._add_trip_by_pair(start, stationName, trip)
+
+    def _add_trip_by_pair(self, start: str, end: str, trip: Map[str, int]) -> None:
+        """Add ``trip``'s total and count into the ``(start, end)`` counters.
+
+        Creates the counters on the pair's first trip (merge places the missing
+        source subtree as-is) and sums them field by field afterwards.
+        """
         # mypy needs the annotation to infer a tuple-keyed Map literal.
-        by_pair: Map[tuple[str, str], Map[str, int]] = Map({(start, stationName): trip})
-        self.trips_by_pair = tf.merge_with(self.trips_by_pair, by_pair, combine=_add)
+        source: Map[tuple[str, str], Map[str, int]] = Map({(start, end): trip})
+        self.trips_by_pair = tf.merge_with(self.trips_by_pair, source, combine=_add)
 
     def getAverageTime(self, startStation: str, endStation: str) -> float:
         leaf = tf.get(self.trips, tf.at().key(startStation).key(endStation))
@@ -67,12 +76,26 @@ class UndergroundSystem:
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:
-    """Replay a LeetCode-style op list; the first op is the constructor."""
+    """Replay a LeetCode-style op list; the first op is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the class only ever
+    stores well-typed values.
+    """
     assert ops[0] == "UndergroundSystem"
     obj = UndergroundSystem()
     out: list[object] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(obj, op)(*a))
+        result: object = None
+        match op, a:
+            case "checkIn", [int() as id, str() as station, int() as t]:
+                obj.checkIn(id, station, t)
+            case "checkOut", [int() as id, str() as station, int() as t]:
+                obj.checkOut(id, station, t)
+            case "getAverageTime", [str() as start, str() as end]:
+                result = obj.getAverageTime(start, end)
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
     return out
 
 
