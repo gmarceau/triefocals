@@ -12,18 +12,42 @@ Every PArray op returns a new PArray and leaves the old one untouched. The
 size counter lives inside PArray and is only touched by append/pop, so callers
 never hand-sync it.
 
-``MinStack`` is two PArrays: ``slots`` (the stack, bottom at index 0) and
-``mins`` (mins[i] = min(slots[0..i])). getMin is mins[n-1], so popping needs
-no rescan. Every operation is a constant number of Map accesses (the
-library's unit of access); nothing scans.
+``MinStack`` is ONE ``PArray[Entry]`` (bottom at index 0), where ``Entry``
+is a frozen dataclass bundling the pushed value with the minimum of the
+stack up to and including it (entries[i].min_so_far = min of vals 0..i).
+getMin is entries[n-1].min_so_far, so popping needs no rescan. Every
+operation is a constant number of Map accesses (the library's unit of
+access); nothing scans.
 
 ## Friction notes
 
 What PArray now HIDES (was friction in the first version of this file):
 - Size bookkeeping. The first version kept "size" beside "slots"/"mins" and
   chained three set_/update calls per push (two slots writes + one counter
-  write) that could drift. Now append/pop own the counter; MinStack.push is
-  two PArray.append calls and cannot desynchronise a count.
+  write) that could drift. Now append/pop own the counter.
+- Parallel-array drift. The second version kept two PArrays (slots, mins)
+  that every push/pop had to touch in lockstep - append to one and forget
+  the other and they silently disagree. Now each stack depth is ONE
+  ``Entry(val, min_so_far)`` in ONE PArray: push is one append, pop one pop,
+  top/getMin read the same .last() entry. The pairing can no longer drift
+  because there is nothing to pair. This dataclass-items idiom sidesteps the
+  missing multi-path write (no tf op writes two paths atomically) with a
+  composite VALUE instead of a library feature: related fields that change
+  together live in one slot, so one write updates both. Cost: one extra
+  (small, frozen) object per element, and the fields sit inside an opaque
+  leaf - tf paths stop at the Entry (no ["items", 3, "val"] read; dataclass
+  attributes are not path tokens), which is fine here because the entry is
+  always read and written whole.
+- "Last element" spelling. top/getMin used to read
+  ``arr.get(len(arr) - 1)``; ``PArray.last()`` names it. Chosen as a bare
+  ``last()`` raising IndexError on empty (like ``lst[-1]``), not
+  ``last(*, default=...)``: push's only empty-case read is
+  ``... if self._stack else val``, which a bare last() serves in one line,
+  and a default= would need a sentinel plus typing overloads for no caller.
+  FINDING: .last is an example-level convenience; whether the library
+  wants a last()/negative-index spelling for sequence paths (tf.get(m,
+  ["items", -1]) today is just a missing int key) is an open question - not
+  built in src/.
 - Append-through-a-path. Tuples/lists still have no "push" write in the
   library, so "append" is spelled `set_(["items", n])` + `update("size", +1)`
   - but it is spelled once, inside PArray.append.
@@ -59,6 +83,7 @@ What PArray merely MOVES (still true underneath):
 
 import random
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any, Generic, TypeVar, cast
 
 import triefocals as tf
@@ -125,6 +150,13 @@ class PArray(Generic[T]):
         m = tf.update(tf.unset(self._m, _slot(n - 1)), SIZE, lambda k: k - 1)
         return v, self._wrap(m)
 
+    def last(self) -> T:
+        """The last element. Empty: IndexError (like lst[-1])."""
+        n = len(self)
+        if n == 0:
+            raise IndexError("last of empty PArray")
+        return cast(T, tf.get(self._m, _slot(n - 1)))
+
     def __iter__(self) -> Iterator[T]:
         for i in range(len(self)):
             yield cast(T, tf.get(self._m, _slot(i)))
@@ -139,26 +171,30 @@ class PArray(Generic[T]):
         return f"PArray({list(self)!r})"
 
 
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """One stack depth: the pushed value and the min of the stack through it."""
+
+    val: int
+    min_so_far: int
+
+
 class MinStack:
     def __init__(self) -> None:
-        self._slots: PArray[int] = PArray()
-        self._mins: PArray[int] = PArray()  # mins[i] = min(slots[0..i])
+        self._stack: PArray[Entry] = PArray()
 
     def push(self, val: int) -> None:
-        n = len(self._mins)
-        prev_min = self._mins.get(n - 1) if n else val
-        self._slots = self._slots.append(val)
-        self._mins = self._mins.append(min(prev_min, val))
+        low = min(self._stack.last().min_so_far, val) if self._stack else val
+        self._stack = self._stack.append(Entry(val, low))
 
     def pop(self) -> None:
-        _, self._slots = self._slots.pop()
-        _, self._mins = self._mins.pop()
+        _, self._stack = self._stack.pop()
 
     def top(self) -> int:
-        return self._slots.get(len(self._slots) - 1)
+        return self._stack.last().val
 
     def getMin(self) -> int:  # noqa: N802 - LeetCode's official name
-        return self._mins.get(len(self._mins) - 1)
+        return self._stack.last().min_so_far
 
 
 def run(ops: list[str], args: list[list[int]]) -> list[int | None]:
@@ -185,12 +221,15 @@ def check_parray() -> None:
     assert len(e) == 0 and list(e) == [] and not e
     assert raises(IndexError, e.get, 0) and raises(IndexError, e.set, 0, 1)
     assert raises(IndexError, e.pop)  # chosen behaviour: raise, like list.pop
+    assert raises(IndexError, e.last)  # bare last(): raise, like lst[-1]
     assert e == PArray() and len(e) == 0  # failed ops left it untouched
 
     # append / get / set / len / iter, and the 0 <= i < n boundaries.
     a = e.append(10).append(20).append(30)
     assert len(a) == 3 and list(a) == [10, 20, 30]
     assert a.get(0) == 10 and a.get(2) == 30
+    assert PArray([7]).last() == 7 and a.last() == 30  # length 1, length n
+    assert a.set(2, 31).last() == 31 and a.last() == 30  # set on last, persistent
     for bad in (-1, 3, 100):
         assert raises(IndexError, a.get, bad) and raises(IndexError, a.set, bad, 0)
     b = a.set(1, 99)
@@ -251,6 +290,7 @@ def check_parray() -> None:
             else:
                 assert raises(IndexError, arr.get, i)
         assert len(arr) == len(ref)
+        assert arr.last() == ref[-1] if ref else raises(IndexError, arr.last)
         history.append((arr, ref))
     assert list(arr) == ref
     for old, snap in history[::50]:
@@ -268,8 +308,9 @@ def check_min_stack() -> None:
     st = MinStack()
     st.push(5)
     assert st.top() == 5 and st.getMin() == 5
+    assert st._stack == PArray([Entry(5, 5)])
     st.pop()
-    assert st._slots == PArray() and st._mins == PArray()
+    assert st._stack == PArray()
     st.push(7)
     assert st.top() == 7 and st.getMin() == 7
 
@@ -300,12 +341,25 @@ def check_min_stack() -> None:
     # Immutability: an earlier state snapshot is untouched by later ops.
     st = MinStack()
     st.push(1)
-    snap = (st._slots, st._mins)
+    snap = st._stack
     st.push(-1)
+    assert st._stack.last() == Entry(-1, -1)
     st.pop()
     st.pop()
-    assert snap == (PArray([1]), PArray([1]))
-    assert snap[0]._m == Map(size=1, items=Map({0: 1}))
+    assert snap == PArray([Entry(1, 1)])
+    assert snap._m == Map(size=1, items=Map({0: Entry(1, 1)}))
+
+    # Entry-level replace: overwriting the last entry via .set updates both
+    # the top and getMin views at once (one write, no second array to sync).
+    st = MinStack()
+    for v in (4, 2, 6):
+        st.push(v)
+    before = st._stack
+    st._stack = st._stack.set(len(st._stack) - 1, Entry(-9, -9))
+    assert st.top() == -9 and st.getMin() == -9
+    st.pop()
+    assert st.top() == 2 and st.getMin() == 2
+    assert before.last() == Entry(6, 2)  # the old version is untouched
 
     # Pop on empty: LC never does it; PArray makes it loud instead of corrupting.
     assert raises(IndexError, MinStack().pop)
@@ -324,7 +378,8 @@ def check_min_stack() -> None:
             ref.append(v)
         if ref:
             assert st.top() == ref[-1] and st.getMin() == min(ref)
-    assert len(st._slots) == len(ref) and list(st._slots) == ref
+    assert [e.val for e in st._stack] == ref
+    assert all(e.min_so_far == min(ref[: i + 1]) for i, e in enumerate(st._stack))
 
 
 def main() -> None:
