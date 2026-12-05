@@ -36,16 +36,17 @@ Concretely, for the product "mo" (its prefixes: "m" and "mo"):
 
 ## Friction notes
 
-- FINDING (blocker for the natural spelling, still open as triefocals-4az.22):
-  writes recurse once per path token (~3 Python frames per token), so
-  `tf.set_`/`tf.update` on a path longer than ~330 tokens raises RecursionError
-  under the default recursion limit (verified: depth 300 ok, depth 400 fails;
-  `tf.get` at depth 1000 is fine). The problem allows 3000-character products,
-  so the obvious
+- FINDING (the crash half fixed by triefocals-4az.22): writes used to recurse
+  once per path token (~3 Python frames per token), so `tf.set_`/`tf.update`
+  on a path longer than ~330 tokens raised RecursionError under the default
+  recursion limit (verified: depth 300 ok, depth 400 failed). The problem
+  allows 3000-character products, so the obvious
   `tf.update(trie, list(product[:i + 1]) + ['words'], ..., default=())` per
-  prefix crashes - and it is O(L^2) node copies per product anyway (each
-  prefix write rebuilds the whole spine from the root), so fixing the crash
-  would not save it either.
+  prefix used to crash. That half is fixed: the engine's reads and writes are
+  explicit-stack now, so the natural spelling no longer RecursionErrors and
+  pydash-parity holds at depth 400+. It is still O(L^2) node copies per
+  product (each prefix write rebuilds the whole spine from the root), so the
+  idiom stays out of this solution either way.
 - The chosen spelling: `insert` is one `tf.merge_with(trie, shape(product),
   combine=_cap3)` per product. `merge_with` (landed as triefocals-4az.33,
   after this file's merge-with-uncapped-words interim) is merge with a
@@ -170,9 +171,11 @@ def main() -> None:
         ["aa", "ab", "ac"]
     ]
 
-    # Constraint-sized: a 3000-char product (deep trie - merge's explicit
-    # stack and the single-token query walk both stay recursion-safe at this
-    # depth; full-path writes would not, see triefocals-4az.22).
+    # Constraint-sized: a 3000-char product (a 3000-node trie; merge's
+    # explicit stack and the single-token query walk both stay recursion-safe
+    # at this depth, and since triefocals-4az.22 raw full-path writes are
+    # explicit-stack too - though still O(L^2) node copies per product, see
+    # friction notes).
     long_word = "z" * 3000
     out = s.suggestedProducts([long_word, "zy"], long_word)
     assert out[0] == ["zy", long_word]
