@@ -151,11 +151,10 @@ class MinStack:
         return self._stack.last().min_so_far
 
 
-def run(ops: list[str], args: list[list[object]]) -> list[int | None]:
+def run(ops: list[str], args: list[list[int]]) -> list[int | None]:
     """LeetCode-style driver: ops[0] is the constructor.
 
-    The untyped args are parsed here, at the boundary, so the stack only ever
-    stores well-typed values.
+    Each op's arg list is destructured by a ``match`` into a direct method call.
     """
     assert ops[0] == "MinStack" and args[0] == []
     stack = MinStack()
@@ -163,7 +162,7 @@ def run(ops: list[str], args: list[list[object]]) -> list[int | None]:
     for op, a in zip(ops[1:], args[1:], strict=True):
         result: int | None = None
         match op, a:
-            case "push", [int() as val]:
+            case "push", [val]:
                 stack.push(val)
             case "pop", []:
                 stack.pop()

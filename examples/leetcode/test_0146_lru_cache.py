@@ -210,15 +210,14 @@ def order(c: AnyLRU) -> list[int]:
     return fwd
 
 
-def run(cls: type[AnyLRU], ops: list[str], args: list[list[object]]) -> list[int | None]:
+def run(cls: type[AnyLRU], ops: list[str], args: list[list[int]]) -> list[int | None]:
     """Replay a LeetCode-style op list; the first op is the constructor.
 
-    The untyped args are parsed here, at the boundary, so the cache only ever
-    stores well-typed values.
+    Each op's arg list is destructured by a ``match`` into a direct method call.
     """
     assert ops[0] == "LRUCache"
     match args[0]:
-        case [int() as capacity]:
+        case [capacity]:
             c = cls(capacity)
         case _:
             raise ValueError(f"bad constructor args: {tuple(args[0])}")
@@ -226,9 +225,9 @@ def run(cls: type[AnyLRU], ops: list[str], args: list[list[object]]) -> list[int
     for op, a in zip(ops[1:], args[1:], strict=True):
         result: int | None = None
         match op, a:
-            case "get", [int() as key]:
+            case "get", [key]:
                 result = c.get(key)
-            case "put", [int() as key, int() as value]:
+            case "put", [key, value]:
                 c.put(key, value)
             case _:
                 raise ValueError(f"bad op or args: {op}{tuple(a)}")
