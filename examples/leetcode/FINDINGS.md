@@ -1,13 +1,18 @@
-# LeetCode wave-1 findings log
+# LeetCode findings log
 
-Friction notes and findings from wave 1 (epic `triefocals-8q8`: five LeetCode
-mediums solved with the API as implemented on 2026-12-04). They used to live in
-each solution's module docstring; the solutions are now reference test modules
-(`test_<nnnn>_<slug>.py`) and the log lives here.
+Friction notes and findings from the LeetCode waves: wave 1 (epic
+`triefocals-8q8`: five mediums solved with the API as implemented on
+2026-12-04) and wave 2 (epic `triefocals-4az.38`: six more, 2026-12-05). They
+used to live in each solution's module docstring; the solutions are now
+reference test modules (`test_<nnnn>_<slug>.py`) and the log lives here.
 
 Status tags: **FIXED** (with the fixing bead/commit), **SETTLED** (decided,
-not a bug), **OPEN** (still true; checked on branch `pt/triefocals-4az.39`,
-2026-12-05), **NEW** (found while converting the files, `triefocals-4az.39`).
+not a bug), **OPEN** (still true; wave 1 checked on branch
+`pt/triefocals-4az.39`, wave 2 on `pt/triefocals-4az.41`, 2026-12-05),
+**NEW** (found while converting the files: `triefocals-4az.39` for wave 1,
+`triefocals-4az.41` for wave 2).
+
+# Wave 1
 
 ## Cross-cutting
 
@@ -195,3 +200,269 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   on plain `import triefocals`; they need `import triefocals.patch`
   (`Map().get_path` -> AttributeError otherwise). Doc/epic mismatch. **OPEN**
   (re-checked 2026-12-05).
+
+# Wave 2
+
+## Cross-cutting (wave 2)
+
+- **merge as a one-walk editor** generalises from wave 1's 1268: 146 relinks
+  a linked list with one `merge` of two sources, 432 moves a key between
+  count buckets with one `merge`, 355/1146 create-or-append with one
+  `merge_with`. Sources state the after-state of the touched entries.
+- **merge cannot delete** (146 eviction, 432 key leaving a bucket and the
+  emptied bucket): always `unset(merge(...), path)`. A merge-source delete
+  marker or a multi-path `unset` would make each op one edit; joins wave 1's
+  multi-path-set / `pop` requests. **OPEN**.
+- **Variadic sources are a batch against ONE snapshot**: any source that
+  depends on another source's effect is derived by hand (146's
+  `_first_after_unlink`); and keys that may coincide must go in separate
+  sources, not one literal (432). Usual batched-write price; worth a docs
+  line. **OPEN** (docs).
+- **Dict-literal merge sources land verbatim** for a missing subtree, mypy
+  green (wave-1 1396 item 8 again in 355 case B, 1146, 432). Whether a source
+  is safe depends on the CURRENT state, not the call site. **OPEN**; the
+  checked-merge spike `triefocals-4az.35` would catch it.
+- **merge_with's combine is untyped and values-only**: `Callable[[Any, Any],
+  Any]`, so a wrong-shaped result type-checks (355 case A); it cannot tell a
+  counter from a pointer (432); on sequences it is ONE call for the whole
+  pair (341, 1146, 1476). **OPEN**.
+- **No per-key value types for a record-shaped Map** (355 `User`, 1146 and
+  432 `Map[str, Any]` roots): every read needs narrowing, every typed write
+  admits any union member at any key. A TypedDict-like Map record type /
+  V5 schema. **OPEN**.
+- **`tf.at` footgun** (1476 item 6): `tf.at("grid")` is accepted at runtime
+  as the identity lens. Filed as `triefocals-4az.40` (in progress when this
+  was written; not claimed fixed here).
+- New structures that look **library-worthy**: a persistent ordered map
+  (LinkedMap, 146) and a zipper / cursor (341), joining wave 1's PArray.
+
+## 0146 LRU Cache (`test_0146_lru_cache.py`, `triefocals-4az.38.2`)
+
+1. merge as a relinker reads well: move-to-front is `tf.merge(nodes,
+   _unlink(nodes, k), _to_front(k, v, first))`, two sources applied left to
+   right; when both touch one node (k second: its old prev gets `next=` from
+   the unlink and `prev=k` from the push) the deep merge combines the two
+   field writes. Insert and move are the same expression; `value=` in the
+   front source makes put-update and put-insert one path.
+2. Batch subtlety: both sources are computed from the OLD nodes, so when k
+   (or the evicted key) is itself first the post-unlink first is `k.next`
+   (`_first_after_unlink`). No "already at front" branch remains.
+3. Set-chain comparison (`LRUCacheSetChain`, kept as the secondary class): a
+   move is 5 `set_` calls (6 for insert), each re-walking from the root, and
+   ORDER matters (read-after-write constraint across six lines instead of
+   rule 2). Verdict: merge reads better (declarative, one Map per node);
+   speed a wash on 2-deep paths — 20k put+get at capacity 3000: 2.1 s merge
+   vs 2.4 s set_ chain. The set_ chain is easier to step through.
+   **FINDING (OPEN):** a multi-path set (`set_many(m, {path: v})`) would be
+   the set_-side equivalent.
+4. Eviction is `tf.unset(tf.merge(...), [lru])`: merge cannot delete (see
+   cross-cutting). Logged, not a finding (pydash has no delete marker).
+5. `None` pointers would have merged fine, but `Map[str, int]` would lie;
+   sentinels' outward pointers are `NIL = -3`. `merge_with` would hand every
+   pointer collision to combine — wrong tool; plain merge's "source scalar
+   replaces" is pointer assignment.
+6. Typing: raw-path `tf.get` returns Any (hence `int(...)` helpers); a
+   wrong-typed `put(k, "7")` or dict source slips in silently. V5
+   `.check(T)` or checked merge (`triefocals-4az.35`) would catch both;
+   the tests' `order()` walk asserts every node is a Map. **OPEN**.
+7. Complexity: merge walks only the source's entries, so every op is O(1)
+   HAMT accesses.
+8. **FINDING (OPEN): LinkedMap** — a persistent ordered map (O(1)-ish
+   move_to_end / popitem(last=False)) is library-worthy like PArray: this is
+   ~60 lines of pointer plumbing every LRU/LFU/ordered-dict problem rewrites,
+   and the sentinel / NIL / `len - 2` conventions are easy to get wrong. A
+   structure (later vertical), not a path op. Not built.
+
+## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
+
+1. Index paths into tuples read well: `tf.get(t, [2, 0, 1])` is `t[2][0][1]`,
+   `tf.has` answers "in range?", a path through an int is False, not a crash.
+   `tf.get(5, [0])` raises KeyError (consistent with Maps).
+2. Negative indexes work on tuples (pydash parity): `update(["cursor", -1],
+   inc)` bumps the last token, `unset(["cursor", -1])` pops it (unset on a
+   sequence removes and shifts; `set_` past the end pads with None, so a push
+   is `set_(["cursor", len], 0)` — no append op, as in wave 1). The same `-1`
+   on an int-keyed Map is key -1: meaning depends on the container family.
+   Negative indexes are documented on `Lens.index` and in `_containers.py`,
+   not in the raw-path/README docs. **OPEN** (docs).
+3. Deep paths: `tf.get`/`tf.has` at depth 2000 work under the default
+   recursion limit (~5 ms per call; `triefocals-4az.22` holds for tuples).
+   The path-cursor iterator is quadratic: 0.59 / 2.3 / 9.6 s at depth 500 /
+   1000 / 2000. The Frame-stack iterator is linear: ~0.17 s per 2000-deep
+   chain (~85 us per step, dispatch cost). The test suite runs the path
+   cursor at depth 300 only (`triefocals-4az.41`). **FINDING (OPEN):** a
+   persistent cursor into a deep structure wants a *zipper* (focus + path
+   back, O(1) moves); triefocals only has absolute paths from a root, so a
+   deep walker caches the containers itself. A `tf.zoom`/zipper or a `get`
+   returning the parent chain would close it.
+4. The cursor is naturally a tuple, but a tuple is not a path: every lookup
+   converts (`["root", *cursor]`). A bare tuple path is ONE key (wave-1
+   `triefocals-4az.23`).
+5. Dataclass attributes in paths: `tf.update(s, "top.i", inc)` rebuilds the
+   frozen Frame; `["top", "items", i]` goes Map -> dataclass -> tuple. Reads
+   well. The index read and the item read are still two calls: a path cannot
+   use a value read from the same structure (relative/computed tokens).
+   **OPEN**.
+6. merge/merge_with did not fit (one-token edits). **FINDING (OPEN):**
+   `merge_with` on two tuples calls combine ONCE on the pair —
+   `merge_with(Map(cursor=(2, 0)), Map(cursor=(0, 1)), combine=add)`
+   concatenates to `(2, 0, 0, 1)`, while plain merge IS index-wise. Documented,
+   but the two disagree on sequences.
+7. Typing: `type NestedTuple = tuple[int | NestedTuple, ...]` passes mypy
+   strict. `isinstance(v, int)` doubles as dispatch. The slip-in risk is the
+   input (a list would iterate fine, a str would be walked char by char);
+   `_settle` raises TypeError on anything not int/tuple. A `.check(Frame)`
+   on `"top"` writes would add little.
+
+## 0355 Design Twitter (`test_0355_design_twitter.py`, `triefocals-4az.38.3`)
+
+1. **FINDING (OPEN):** a Map cannot carry per-key value types: `User` can
+   only be `Map[str, Tweets | Following]`; reads need `isinstance`
+   narrowing and typed writes admit either member at either key (test
+   `..._union_member_at_the_wrong_key`, case C). A dataclass record types it
+   exactly but breaks the one-call merge create-or-append. V5 `.check(T)` /
+   pydantic inherit the blind spot.
+2. **FINDING (OPEN):** `merge_with`'s combine is `Callable[[Any, Any], Any]`;
+   `_append` is annotated by hand, but a combine returning a list or a
+   flattened tuple type-checks and lands in state (case A). A
+   `merge_with[A]`-style typed variant or checked merge (`triefocals-4az.35`).
+3. `merge`/`merge_with` take `*sources: object`: a dict source for a new uid
+   lands as a dict, mypy green (case B; wave-1 1396 item 8). `Map(...)` at
+   every level is mandatory and noisy; a typed `sources: S` would catch it.
+4. Raw-path `set_`/`get` are Any-valued (case E). The typed lens rejects a
+   value outside the union statically (case D, pinned by a required
+   `# type: ignore[misc]`) but still lets a `Following` land under "tweets".
+5. Post reads beautifully with merge_with (create and append in one call).
+   Wart: combine is global to the call — it fires on ANY colliding leaf, a
+   trap in a richer source. Follow as `merge`, unfollow as `unset` (missing
+   path = no-op, LC semantics); a `set_` would have been as short for follow.
+6. Int uids need token lists; `f"{uid}.following"` writes str keys on a fresh
+   Map (known 4az.23 contract).
+7. Strict pydantic `TypeAdapter(State)` catches A, B and E but not C (same
+   union as the mypy type). Run as a whole-state assertion after each random
+   sequence, O(size). **FINDING (OPEN):** a per-write check (checked merge,
+   4az.35) would localise the bad write.
+8. **FINDING (OPEN):** `tf.at(State)` with a PEP 695 alias fails mypy (No
+   overload variant ... TypeAliasType), so the root is `ROOT: Lens[State,
+   State] = tf.at()`; a wrong value through a typed lens is reported as
+   "Cannot infer value of type parameter A of set_" [misc], not naming the
+   focus type. `at` could unwrap `__value__`, or docs should show the
+   annotated-root spelling.
+
+## 0432 All O'one Data Structure (`test_0432_all_oone_data_structure.py`, `triefocals-4az.38.4`)
+
+1. **FINDING (OPEN):** merge_with cannot do a move in one call — combine gets
+   values only, but a move wants counts ADD, key sets UNION, pointers
+   REPLACE, and counts and pointers are both ints. `combine=operator.add`
+   sums a re-linked pointer (pinned:
+   `test_merge_with_add_would_sum_pointers_like_counters`). A path-aware
+   `combine(dest, src, key)` or per-subtree rule (`combine={"counts": add}`)
+   would make the counter half expressible.
+2. ...and plain `tf.merge` is the right tool: the move knows the old count, so
+   REPLACE is right for counts and pointers; Map key sets union by merge's
+   mapping rule. One merge reads as the after-state, clearer than the 4-6
+   `set_` calls it replaces. Frozenset key sets + merge_with(union) hit the
+   item-1 wall.
+3. **GOTCHA (OPEN, docs):** duplicate keys in one merge-source literal —
+   `Map({c: Map(next=n), nxt: Map(prev=n)})` with `c == nxt == 0` silently
+   keeps one write. Variadic sources fix it (`_link`; pinned by
+   `test_a_combined_literal_would_drop_a_pointer_write`). Docs line: "several
+   sources, not one combined literal, when keys may coincide."
+4. **FINDING (OPEN):** merge cannot delete: a move is 1 merge + up to 2
+   unsets with a bucket-empty `get` between. A delete marker or a
+   multi-path `unset`; dec-to-zero wants `pop(counts, key)`.
+5. Paths: LC keys are lowercase, but reads/unsets of key-derived paths use
+   `.key()` lenses and writes use exact-key merge sources, so any key text
+   is safe (tested with `.`, `[0]`, `\`). Int bucket counts use raw int
+   tokens.
+6. Typing: `Map[str, Any]` root (heterogeneous values), `int(...)` casts for
+   readers. Slip-in risk: a dict literal for a NEW bucket lands verbatim;
+   checked merge (`triefocals-4az.35`) would catch it; the tests'
+   `check_invariants` walk asserts node types.
+7. No traversal wanted: `next(iter(tf.get(...)))` reads one key of a bucket.
+
+## 1146 Snapshot Array (`test_1146_snapshot_array.py`, `triefocals-4az.38.1`)
+
+1. Persistence makes it trivial: snap() keeps the Map you already have, no
+   history, no bisect. With a HAMT the "copy" is free, so the obvious-but-
+   slow solution becomes the right one. Verified (`snaps[0] is snaps[1]`,
+   the snap stores the very `cur` object, later sets leave snapshots
+   untouched). Cost per set: O(log32 n) path copy; per snap: one insert.
+2. The classic solution (kept as secondary `SnapshotArrayHistory`) reads well
+   with merge_with: one call covers first write (source placed) and
+   append-or-overwrite (combine on the whole tuple). `update(state, ["hist",
+   i], f, default=())` is equally short and arguably clearer. A dict-literal
+   source happens to be harmless HERE ("hist" always exists) — but that
+   depends on state shape. **FINDING (OPEN):** whether a merge source is
+   safe is a property of the CURRENT state, not of the call site; for a
+   single-leaf write `update(default=)` is the safer idiom.
+3. **FINDING (OPEN):** `get(..., default=0)` is too forgiving: it answers 0
+   for a never-taken snap_id too (default covers ANY missing segment, pydash
+   parity; pinned by `test_why_the_bounds_check_comes_first`). No
+   "default only for the last segment" spelling (`strict_prefix=True`, or
+   `get(get(m, prefix), [i], default=0)` today). Both classes check bounds
+   first.
+4. `set_(state, ["cur", 10**9], v)` happily creates an index past `length` —
+   no bounded int-keyed Map (same as 0155's PArray finding). Bounds checked
+   in the class.
+5. Int keys are token lists everywhere; one helper per path family (`_cur`,
+   `_snap`, `_hist`), as 0155's `_slot`.
+6. `set_` of an unchanged value and `unset` of a missing key return the SAME
+   Map, so sharing survives no-op writes between snaps.
+7. Typing: every read is Any; wrong-typed values (str val, list-returning
+   combine, dict source) slip in mypy green. Strict pydantic per sub-Map
+   (`validate`) catches all three as a whole-state assertion; the root is
+   `Map[str, Any]` (same no-record-type finding as 0355 item 1).
+
+## 1476 Subrectangle Queries (`test_1476_subrectangle_queries.py`, `triefocals-4az.38.6`)
+
+1. Index paths into tuples just work: `["grid", r, c]`, `"grid[1][2]"`,
+   `"grid.1.2"` read the same cell; `set_` shares untouched rows (`is`);
+   `set_` of an unchanged value / a no-op merge return the same Map.
+2. Cost at max constraints (500 full-grid updates on 100x100, each + a read):
+   per-cell `set_` ~93 ms/update (~46 s total; rebuilds the row AND grid
+   tuple per cell); one `tf.merge` ~11 ms (~5.6 s; dispatches per CELL,
+   ~1 us); per-row `set_` (kept) ~0.8 ms (~0.39 s); `tf.update(state, "grid",
+   splice_rows)` ~0.04 ms (but the library does nothing); lazy ~5 us.
+   **FINDING (OPEN, range write):** no slice/range write — a `set_` over
+   slice segments or a V6 traversal set would say "fill this rectangle" in one
+   call. **FINDING (OPEN, merge speed):** index-wise merge of a scalar run is
+   ~14x the per-row set_; a "source scalar run replaces this slice" fast path
+   would close most of it. The per-cell class was dropped from the reference
+   (`triefocals-4az.41`; the cell lens spelling is kept as a test); merge
+   runs 20 updates in the suite.
+3. merge as a sub-grid editor (pinned by `test_merge_on_sequences_is_index_wise`):
+   sequences merge index-wise; a shorter source keeps the tail, a longer one
+   appends; `None` at index 0 REPLACES row 0, only an EMPTY tuple skips
+   (undocumented as a "skip"; reads like a puzzle); inside a row there is no
+   skip, so the source repeats `row[:col1]`. **FINDING (OPEN):** a hole
+   sentinel (`tf.SKIP` / `tf.KEEP`) would make index-wise merge a true sparse
+   sequence editor. A Map source is no alternative (`Map(grid=Map({1: ...}))`
+   REPLACES the grid — family mismatch; a dict lands verbatim). A list source
+   merges into a tuple fine (destination family wins).
+4. merge_with on sequences is all-or-nothing (one combine call for the pair;
+   pinned by `test_merge_with_on_sequences_is_one_combine_call`), so combine
+   cannot be a per-cell "skip None". Exactly right for the lazy history
+   (`combine=operator.add` appends). `tf.update(... lambda h: h + (rect,))`
+   or `set_(["history", len(h)], rect)` work too; merge_with wins only if
+   other fields are edited in the same walk.
+5. Out-of-range index writes are silent: `["grid", 5, 0]` on 3 rows pads with
+   None rows, `["grid", 3, 0]` appends, negatives index from the end (pydash
+   parity; pinned). An off-by-one corrupts shape instead of raising; V5
+   `.check(tuple[tuple[int, ...], ...])` catches the None padding but not a
+   ragged row. The tests assert shape after every op. **OPEN**.
+6. **FINDING (Lens footgun, silent corruption):** `tf.at` takes a TYPE, but
+   `tf.at("grid")` is accepted at runtime as the identity lens (root="grid"),
+   so `tf.at("grid").index(1).index(2)` addresses `state[1][2]` and `set_`
+   returns `Map({1: (None, None, 9), 'grid': ...})`, no error. mypy strict
+   rejects it; untyped/REPL code is not safe. Correct spellings:
+   `tf.path("grid").index(r).index(c)` or `tf.at().key("grid")...`. Filed as
+   `triefocals-4az.40` (`at()` should raise TypeError for a non-type) — in
+   progress when this was written, status to be updated after merge.
+7. Typing: `State = Map[str, Any]` (the lazy variant mixes grid and
+   history); nothing stops a str `newValue` landing in a cell. V5 check or
+   checked merge (`triefocals-4az.35`). **OPEN**.
+8. Lazy verdict: the scan is plain Python; the library only stores and
+   appends. Fastest at these bounds, but not a matrix. Per-row `set_` is the
+   solution class: one index path per read, one index write per row, rows
+   shared, 14x faster than merge.
