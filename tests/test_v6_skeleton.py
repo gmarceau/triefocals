@@ -76,6 +76,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(teams.each().index(0), Traversal[Org, User])
     assert_type(at(Map[str, Map[str, int]]).each().key("a"), Traversal[Map[str, Map[str, int]], int])
     assert_type(users.each() // "name", Traversal[Org, Any])
+    assert_type(users.each() / "name", Traversal[Org, Any])  # `/` also converts a raw path
 
     # composition
     each_user = at(tuple[User, ...]).each()

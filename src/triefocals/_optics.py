@@ -299,15 +299,38 @@ class Lens[S, A](_Optic):
     def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
     @overload
     def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    @overload
+    def __truediv__(self, p: PathLike) -> Lens[S, Any]: ...
     def __truediv__(
-        self, other: Lens[A, Any] | Traversal[A, Any]
+        self, other: Lens[A, Any] | Traversal[A, Any] | PathLike
     ) -> Lens[S, Any] | Traversal[S, Any]:
-        """``lens / other`` is ``lens.then(other)`` (joins like ``plumbum.local.path``)."""
-        return self.then(other)
+        """``lens / other`` is ``lens.then(other)`` for a lens or traversal, and
+        ``lens.path(p)`` for a raw path ``p`` (``str``/``int``/``list``), the same
+        conversion ``//`` does - both spellings of an attribute spell the same lens.
+        The optic spelling keeps its focus types; the path spelling focuses ``Any``.
+
+        Anything else -> ``TypeError`` naming the operators (key types from raw paths
+        stay reachable through the free functions, not these operators).
+        """
+        if isinstance(other, Lens | Traversal):
+            return self.then(other)
+        if isinstance(other, str | int | list):  # PathLike
+            return self.path(other)
+        raise TypeError(
+            f"lens / needs a Lens or Traversal to compose, or a raw path (str/int/list); got {other!r}"
+        )
 
     def __floordiv__(self, p: PathLike) -> Lens[S, Any]:
-        """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")`` (untyped focus)."""
-        return self.path(p)
+        """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")`` (untyped focus).
+
+        ``//`` appends a raw path only: a lens or traversal composes with ``/``, and
+        anything else (a tuple is not a path) -> ``TypeError``.
+        """
+        if isinstance(p, str | int | list):  # PathLike
+            return self.path(p)
+        raise TypeError(
+            f"lens // needs a raw path (str/int/list); got {p!r}; a Lens or Traversal composes with /"
+        )
 
     # ---- typed builders (self-typed: only on Map / tuple foci)
 
@@ -619,8 +642,13 @@ class Traversal[S, A](_Optic):
     def __truediv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
     @overload
     def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
-    def __truediv__(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
-        """``t / other`` is ``t.then(other)``."""
+    @overload
+    def __truediv__(self, p: PathLike) -> Traversal[S, Any]: ...
+    def __truediv__(
+        self, other: Lens[A, Any] | Traversal[A, Any] | PathLike
+    ) -> Traversal[S, Any]:
+        """``t / other`` is ``t.then(other)`` for a lens or traversal, and ``t.path(p)``
+        for a raw path ``p``, like :meth:`Lens.__truediv__` (V6 stub)."""
         raise NotImplementedError
 
     def __floordiv__(self, p: PathLike) -> Traversal[S, Any]:

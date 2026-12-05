@@ -67,6 +67,31 @@ def test_then_concatenates_and_keeps_left_root() -> None:
     assert a.then(b).then(c) == a.then(b.then(c))
 
 
+def test_truediv_takes_a_raw_path_like_floordiv() -> None:
+    """``/`` joins optics and converts a raw path the way ``//`` does
+    (triefocals-4az.24 option b), so both spellings of an attribute spell the same
+    lens; anything else is a TypeError naming the operators, never the bare
+    AttributeError from reading a non-optic's ``.steps``."""
+    inv = Inventory(Map(apples=3))
+    a, b, c = path("a"), path("b"), path("c[0]")
+    assert a / "b.c" == a // "b.c" == a.path("b.c")
+    assert a / 3 == a // 3 == a.path(3)
+    assert a / ["b", 0] == a // ["b", 0] == a.path(["b", 0])
+    assert (at(Inventory) / "counts" / "apples").get(inv) == 3
+    assert (b / c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
+
+    counts = at(Inventory).attr("counts")
+    apples = at(Map[str, int]).key("apples")
+    with pytest.raises(TypeError, match=r"lens / needs a Lens or Traversal"):
+        counts / ("a", "b")  # type: ignore[operator]  # a tuple is not a path
+    with pytest.raises(TypeError, match=r"lens / needs a Lens or Traversal"):
+        counts / None  # type: ignore[operator]
+    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
+        counts // apples  # type: ignore[operator]  # a lens composes with /
+    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
+        counts // ("a", "b")  # type: ignore[operator]  # a tuple is not a path
+
+
 def test_optics_are_hashable_values() -> None:
     assert len({path("a.b"), at(M).key("a").key("b"), at().path(["a", "b"])}) == 1
     assert isinstance(path("a"), Lens)

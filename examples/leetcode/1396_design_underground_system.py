@@ -51,7 +51,8 @@ two must always agree (checked in ``_consistent``).
    ``pair / "total"`` (plumbum-style, as ``/``'s docstring suggests), crashes
    with ``AttributeError: 'str' object has no attribute 'steps'`` - ``/``
    takes only a Lens; strings need ``//``. Either ``/`` should accept
-   PathLike or reject it with a TypeError naming ``//``. update's
+   PathLike or reject it with a TypeError naming ``//``. (Fixed since:
+   ``/`` accepts PathLike - triefocals-4az.24.) update's
    ``default=`` handled the "first trip of this pair" case cleanly,
    including creating the missing intermediate Maps.
 6. Lens repr is the dataclass form ``Lens(steps=(Prop(key=...),...))``, not
