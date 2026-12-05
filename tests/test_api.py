@@ -296,3 +296,50 @@ def _plain(v: Any) -> Any:
     if isinstance(v, (tuple, list)):
         return [_plain(x) for x in v]
     return v
+
+
+# --- deep paths (triefocals-4az.22) ----------------------------------------------
+#
+# Up to triefocals-4az.22 the write ops recursed ~3 frames per path token and the
+# reads ~1, so set_/update/unset RecursionError'd just above ~330 tokens and get
+# by ~988 (at the default recursion limit, caller-dependent). pydash 8.1.0 set_
+# handles depth 400, so this was a pydash-parity break on deep paths. The
+# engine's read/write loops are explicit-stack now; the reproducer below is the
+# one from the bead.
+
+
+def _deep_keys(n: int) -> list[str]:
+    return [f"k{i}" for i in range(n)]
+
+
+def _walk(node: Any, keys: list[str]) -> Any:
+    for k in keys:
+        node = node[k]
+    return node
+
+
+def test_reproducer_set_depth_400() -> None:
+    assert _walk(set_(Map(), _deep_keys(400), 1), _deep_keys(400)) == 1
+
+
+def test_set_update_unset_get_depth_1000() -> None:
+    keys = _deep_keys(1000)
+    m: Map[Any, Any] = set_(Map(), keys, 1)
+    assert _walk(m, keys) == 1
+    assert get(m, keys) == 1
+    assert _walk(update(m, keys, lambda n: n + 1), keys) == 2
+    # unset removes the leaf key only; every level above keeps its (now emptied)
+    # child chain under the same key
+    u = unset(m, keys)
+    expected: object = Map()
+    for i in range(998, -1, -1):
+        expected = Map({f"k{i}": expected})
+    assert u == expected
+    assert get(u, keys, "d") == "d"
+
+
+def test_set_unchanged_depth_1000_is_identity() -> None:
+    keys = _deep_keys(1000)
+    m: Map[Any, Any] = set_(Map(), keys, 1)
+    assert set_(m, keys, 1) is m  # same value -> the very object
+    assert update(m, keys, lambda n: n) is m

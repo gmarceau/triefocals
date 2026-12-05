@@ -304,3 +304,93 @@ def test_transparent_only_rest_is_a_leaf_position() -> None:
     assert out == Map(a=5)
     # None before only-transparent steps is a real leaf value on reads
     assert list(collect((Prop("a"), Transparent()), Map(a=None))) == [None]
+
+
+# --- deep paths (iterative engine: depth bounded by memory, not the limit) ------
+#
+# tf.set_/update/unset recurse per path token and RecursionError'd above ~330
+# tokens; tf.get above ~988. pydash 8.1.0 set_ handles depth 400, so deep paths
+# must keep working: the engine walks an explicit stack/spine instead of the
+# Python call stack (triefocals-4az.22). The depth-400 cases here fail on the
+# recursive engine at the default recursion limit even under pytest; depth 1000
+# is the acceptance depth.
+
+
+def _keys(n: int) -> list[str]:
+    return [f"k{i}" for i in range(n)]
+
+
+def _walk_deep_ref(ref: dict[str, Any], keys: list[str]) -> Any:
+    node: Any = ref
+    for k in keys:
+        assert isinstance(node, dict)
+        node = node[k]
+    return node
+
+
+def _walk_deep_ours(ours: object, keys: list[str]) -> Any:
+    node = ours
+    for k in keys:
+        assert isinstance(node, Map)
+        node = node[k]
+    return node
+
+
+def _unset_deep_expected(n: int) -> object:
+    """What ``unset`` of an n-token all-``Map`` chain leaves: copy-on-write keeps
+    every level above the removed leaf, so n-1 nested single-key Maps ending in an
+    empty ``Map`` (cf. ``test_unset_removes_and_shifts``)."""
+    node: object = Map()
+    for i in range(n - 2, -1, -1):
+        node = Map({f"k{i}": node})
+    return node
+
+
+def test_set_get_update_unset_at_depth_1000() -> None:
+    keys = _keys(1000)
+    m = set_(Map(), keys, 1)
+    assert get(m, keys) == 1
+    assert update(m, keys, lambda n: n + 1) == set_(Map(), keys, 2)
+    assert unset(m, keys) == _unset_deep_expected(1000)
+
+
+def test_get_missing_leaf_below_deep_path_returns_default() -> None:
+    keys = _keys(1000)
+    m = set_(Map(), keys, 1)
+    assert get(m, keys + ["x"], "d") == "d"  # missing leaf under a 1000-deep chain
+    assert get(m, keys[:-1], None) is not None
+    assert get(Map(), keys, "d") == "d"  # missing from the first level
+
+
+def test_set_depth_400_matches_pydash_shape() -> None:
+    keys: list[Any] = _keys(400)
+    ours = set_(Map(), keys, 1)
+    ref: Any = pydash.set_({}, keys, 1)  # pydash 8.1.0 handles depth 400 (parity reference)
+    assert _walk_deep_ours(ours, keys) == 1
+    assert _walk_deep_ref(ref, keys) == 1
+
+
+def test_set_deep_identity_short_circuit() -> None:
+    keys = _keys(300)
+    m = set_(Map(), keys, 1)
+    assert set_(m, keys, 1) is m  # same value: the very object comes back
+    assert update(m, keys, lambda n: n) is m  # updater returns the old value
+
+
+def test_set_deep_replaces_none_intermediate_and_unset_short_circuits() -> None:
+    keys = ["a", *_keys(199)]
+    assert set_(Map(a=None), keys, 1) == set_(Map(), keys, 1)
+    assert unset(Map(a=None), keys) == Map(a=None)  # None intermediate: nothing to remove
+
+
+def test_unset_deep_missing_path_is_unchanged() -> None:
+    keys = _keys(300)
+    m = set_(Map(), keys, 1)
+    assert unset(m, keys + ["x"]) is m
+    assert unset(Map(a=None), keys) == Map(a=None)
+
+
+def test_seq_tokens_deep() -> None:
+    path: PathLike = ["a", 0, "b", 1, "c"]  # key, index, key, index, key
+    assert set_(Map(), path, 7) == Map(a=(Map(b=(None, Map(c=7))),))
+    assert get(set_(Map(), path, 7), path) == 7

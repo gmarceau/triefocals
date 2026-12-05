@@ -1,7 +1,11 @@
 """The read and write engine every op runs through.
 
-Two recursions over a flat ``tuple[Step, ...]``: :func:`collect` for reads and
-:func:`over` for writes. Lenses, traversals, the pydash-style functions and the Map patch
+Reads (:func:`collect`) and writes (:func:`over`) run over a flat ``tuple[Step, ...]``.
+A read is an explicit stack of ``focus`` iterators; a write is an explicit spine walk
+when every step is a :class:`Prop` (every raw path and every ``.key``/``.index``/
+``.attr``/``.field`` chain — the deep-path cases), and the recursive continuation
+engine otherwise. So path depth is bounded by memory, not the recursion limit.
+Lenses, traversals, the pydash-style functions and the Map patch
 are thin adapters that only choose a *policy*: a :class:`Ctx` plus a leaf
 callback (what to do at each focus, including a missing one).
 
@@ -30,9 +34,11 @@ Write semantics, all ops:
 
 from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
+from typing import cast
 
-from triefocals._sentinel import MISSING
-from triefocals._steps import Step
+from triefocals import _containers
+from triefocals._sentinel import DELETE, MISSING
+from triefocals._steps import Prop, Step
 
 type Customizer = Callable[..., object]
 """pydash customizer, called by arity via ``callit``: ``customizer(value, key, obj)``."""
@@ -70,57 +76,171 @@ def collect(steps: tuple[Step, ...], obj: object) -> Iterator[object]:
     No steps -> ``obj`` itself. A missing key or a missing/``None`` intermediate
     yields nothing for that branch (pydash ``get`` semantics). A ``None`` *leaf* is a
     real value and is yielded. Never yields ``MISSING``.
+
+    Iterative (an explicit stack of suspended ``focus`` iterators, no traversal
+    recursion), so a deep path reads without a ``RecursionError``; yields same
+    values in the same order as the recursive formulation it replaces.
     """
     if not steps:
         yield obj
         return
-    if obj is None and first_structural(steps) is not None:
+    n = len(steps)
+    structural = _structural_below(steps)
+    if obj is None and structural[0]:
         return  # None intermediate: nothing below it
-    rest = steps[1:]
-    for child in steps[0].focus(obj):
-        yield from collect(rest, child)
+
+    # stack[l] is the iterator of steps[l]'s foci; the children it yields are
+    # expanded at level len(stack) after the (possible) push.
+    stack: list[Iterator[object]] = [steps[0].focus(obj)]
+    while stack:
+        try:
+            child = next(stack[-1])
+        except StopIteration:
+            stack.pop()
+            continue
+        level = len(stack)
+        if level == n:
+            yield child  # leaf: no frame needed, the parent's iterator stays on top
+            continue
+        if child is None and structural[level]:
+            continue  # None intermediate: nothing below it
+        stack.append(steps[level].focus(child))
+
+
+def _structural_below(steps: tuple[Step, ...]) -> list[bool]:
+    """``flags[l]`` == (``first_structural(steps[l:])`` is not ``None``), precomputed.
+
+    One backward scan per :func:`collect` call, so the read loop can tell a ``None``
+    intermediate (dead branch) from a ``None`` leaf (real value) in O(1) per level.
+    """
+    flags = [False] * len(steps)
+    seen = False
+    for i in range(len(steps) - 1, -1, -1):
+        if not steps[i].transparent:
+            seen = True
+        flags[i] = seen
+    return flags
 
 
 def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
     """Write: rebuild ``obj`` with ``leaf`` applied at every focus of ``steps``.
 
-    No steps -> ``leaf(obj, None, None)``. Otherwise ``steps[0].over(obj, k, ctx)``
-    with a continuation ``k(child, key)`` that, when more steps follow and ``child``
-    is ``MISSING``/``None``, creates it per the module rules (or, without
-    ``ctx.create``, returns it untouched), then recurses on the rest with ``leaf``
-    receiving ``(old, key, parent)``. If the rest holds only transparent steps the
-    child is a leaf position, not an intermediate, and is passed through as ``MISSING``.
+    No steps -> ``leaf(obj, None, None)``. Otherwise :func:`over` dispatches:
+
+    * All steps ``Prop`` (every raw path, every ``.key``/``.index``/``.attr``/
+      ``.field`` lens step): :func:`_over_props` walks down the existing containers
+      with ``_containers.lookup``, creating missing/``None`` intermediates per the
+      module rules, applies ``leaf`` at the focus, then rebuilds upward with
+      ``_containers.store``/``delete``. Iterative: succeeds at any depth.
+    * Otherwise (a ``Custom`` or ``Check`` step on the path): :func:`_over` recurses
+      through ``step.over(obj, k, ctx)`` with the continuation ``k(child, key)``
+      described below. Behavior for the ``Prop``s around the step is identical to
+      the fast path; these chains are short in practice (nobody builds a
+      400-deep custom chain).
+
+    In both engines ``k`` (or the up-walk) runs the rest of the path: when more
+    steps follow and ``child`` is ``MISSING``/``None``, it creates it per the module
+    rules (or, without ``ctx.create``, leaves it untouched); ``leaf`` receives
+    ``(old, key, parent)``. If the rest holds only transparent steps the child is a
+    leaf position, not an intermediate, and is passed through as ``MISSING``.
 
     Errors: ``KeyError`` when an intermediate must be created but can't;
     ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
-    unremovable field).
+    unremovable field). Both engines fail at the same level first.
     """
-    return _over(steps, obj, None, None, leaf, ctx)
+    if not steps:
+        return leaf(obj, None, None)
+    if all(type(s) is Prop for s in steps):
+        return _over_props(cast("tuple[Prop, ...]", steps), obj, leaf, ctx)
+    return _over(steps, 0, obj, None, None, leaf, ctx)
 
 
 def _over(
-    steps: tuple[Step, ...], obj: object, key: Hashable | None, parent: object, leaf: Leaf, ctx: Ctx
+    steps: tuple[Step, ...],
+    i: int,
+    obj: object,
+    key: Hashable | None,
+    parent: object,
+    leaf: Leaf,
+    ctx: Ctx,
 ) -> object:
-    """:func:`over` carrying the ``key``/``parent`` the leaf will receive."""
-    if not steps:
+    """The recursive write engine: :func:`over` for step types with custom logic.
+
+    ``i`` indexes the next step to run (no per-token slice of ``steps``); ``key``/
+    ``parent`` are what the leaf will receive.
+    """
+    if i == len(steps):
         return leaf(obj, key, parent)
-    step, rest = steps[0], steps[1:]
+    step = steps[i]
 
     def k(child: object, ckey: Hashable) -> object:
         # A transparent step doesn't move the focus: the leaf still sees the
         # position's own key and parent.
         nkey, nparent = (key, parent) if step.transparent else (ckey, obj)
         if child is MISSING or child is None:
-            nxt = first_structural(rest)
+            nxt = first_structural(steps[i + 1 :])
             if nxt is not None:  # an intermediate, not a leaf position
                 if not ctx.create:
                     return child  # unset: nothing below to remove
                 created = _create(nxt, nkey, nparent, ctx)
-                new = _over(rest, created, nkey, nparent, leaf, ctx)
+                new = _over(steps, i + 1, created, nkey, nparent, leaf, ctx)
                 return child if new is created else new
-        return _over(rest, child, nkey, nparent, leaf, ctx)
+        return _over(steps, i + 1, child, nkey, nparent, leaf, ctx)
 
     return step.over(obj, k, ctx)
+
+
+def _over_props(steps: tuple[Prop, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
+    """The single-focus write over an all-:class:`Prop` path, without recursion.
+
+    Rebuilds what :func:`_over`'s ``step.over(obj, k, ctx)`` chain rebuilds, in one
+    down-walk and one up-walk (pydash-parity, shallow and deep):
+
+    * Down: each step looks up its child with ``_containers.lookup`` and records a
+      spine entry ``(container, key, v, entered)`` — the container it writes into,
+      the resolved key it writes at, the value it found, and the value the walk
+      steps into (``v`` itself when present; the container built for a missing/
+      ``None`` intermediate per the module rules; ``v`` when there are no steps
+      after, i.e. a leaf position). Then ``leaf`` runs at the focus.
+    * Up: each level acts on what the level below it returned, per
+      :meth:`Prop.over`: the child itself -> keep ``container`` as is (identity
+      short-circuit, untouched subtrees shared); ``DELETE`` -> remove the child
+      (nothing to remove if it was ``MISSING``); otherwise store the new child.
+
+    Errors: ``KeyError`` when an intermediate must be created but can't;
+    ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
+    unremovable field). The same error from the same level comes out first, as in
+    the recursion.
+    """
+    spine: list[tuple[object, Hashable, object, object]] = []
+    parent = obj
+    last = len(steps) - 1
+    for i, step in enumerate(steps):
+        v = _containers.lookup(parent, step.key)
+        key = _containers.resolve_key(parent, step.key)
+        child = v
+        if (v is MISSING or v is None) and i < last:
+            # An intermediate: create it per the module rules. (Without
+            # ctx.create nothing below can be removed, so the whole write is a
+            # no-op — the recursive engine reaches the same conclusion.)
+            if not ctx.create:
+                return obj
+            child = _create(steps[i + 1], key, parent, ctx)
+        spine.append((parent, key, v, child))
+        parent = child
+
+    result = leaf(spine[-1][2], spine[-1][1], spine[-1][0])
+    for container, key, v, child in reversed(spine):
+        if result is child and child is not v:
+            result = v  # the container created for a missing/None came back unchanged
+        if result is v:
+            result = container  # unchanged: hand this container up as is (identity short-circuit)
+            continue
+        if result is DELETE:
+            result = container if v is MISSING else _containers.delete(container, key)
+        else:
+            result = _containers.store(container, key, result)
+    return result
 
 
 def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx) -> object:
