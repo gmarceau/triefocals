@@ -52,14 +52,29 @@ class AuthenticationManager:
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:
-    """Replay a LeetCode-style op/arg transcript; ops[0] is the constructor."""
-    assert ops[0] == "AuthenticationManager"
-    ttl = args[0][0]
-    assert isinstance(ttl, int)
-    obj = AuthenticationManager(ttl)
+    """Replay a LeetCode-style op/arg transcript; ops[0] is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the class only ever
+    stores well-typed values.
+    """
+    match ops[0], args[0]:
+        case "AuthenticationManager", [int() as ttl]:
+            obj = AuthenticationManager(ttl)
+        case _:
+            raise ValueError(f"bad constructor or args: {ops[0]}{tuple(args[0])}")
     out: list[object] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(obj, op)(*a))
+        result: object = None
+        match op, a:
+            case "generate", [str() as token_id, int() as t]:
+                obj.generate(token_id, t)
+            case "renew", [str() as token_id, int() as t]:
+                obj.renew(token_id, t)
+            case "countUnexpiredTokens", [int() as t]:
+                result = obj.countUnexpiredTokens(t)
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
     return out
 
 
