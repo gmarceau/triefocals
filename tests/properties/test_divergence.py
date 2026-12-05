@@ -96,7 +96,7 @@ DOCUMENTED: list[tuple[str, Any, list[Token], Op, set[str]]] = [
     ("doc7", Map(a=1), [], "update", {EP}),
     ("doc7", Map(a=1), [], "get", set()),
     ("doc7", Map(a=1), [], "has", set()),
-    ("doc7", Map(a=1), [], "unset", {UR}),
+    ("doc7", Map(a=1), [], "unset", {EP, UR}),  # present but unremovable: TypeError
     # 8. missing values raise, unless you pass a default
     ("doc8", Map(), ["a"], "get", {MK}),
     ("doc8", Map(), ["n"], "update", {MK}),

@@ -36,11 +36,11 @@ documented rather than skipped:
   that can render the tokens is compared, the others are absent
   (``strategies.paths.spellings``).
 
-Finding: ``unset`` on the empty path disagrees (raw ``[]`` returns the input,
-``at().unset(s)`` / ``unset(s, at())`` raise ``TypeError``) - bug
-triefocals-4az.29 (found by PT-L5), pinned and xfailed in
-``test_empty_path_unset_lens_equals_raw``; the two main properties skip only
-that case, labelled with ``event``.
+The empty path (triefocals-4az.29, the ``empty-path`` divergence of
+``docs/differences-from-pydash.md`` section 7) is part of the property now:
+``unset`` of the whole object raises ``TypeError`` under every spelling, so the
+lens == raw property holds there like everywhere else.
+``test_empty_path_unset_lens_equals_raw`` pins it.
 
 The pydash divergences (PT-F4 ``classify``) apply to lens and raw path alike, so
 they are not skipped here; they are only labelled with ``hypothesis.event`` so
@@ -51,7 +51,6 @@ each lens/raw difference class above.
 from collections.abc import Callable
 from typing import Any
 
-import pytest
 from hypothesis import event, example, given
 from hypothesis import strategies as st
 from immutables import Map
@@ -223,9 +222,6 @@ def test_lens_for_has_the_raw_steps(data: st.DataObject) -> None:
 def test_lens_equals_raw_path(data: st.DataObject, op: str) -> None:
     """For every op, the lens (method and free function) = every raw spelling of the same tokens."""
     s, toks = data.draw(cases())
-    if op == "unset" and not toks:  # triefocals-4az.29: test_empty_path_unset_lens_equals_raw
-        event("skipped: empty-path unset (bug triefocals-4az.29)")
-        return
     sp = spellings(toks, s)
     lens = sp["lens"]
     assert isinstance(lens, Lens)
@@ -289,9 +285,6 @@ def test_key_int_lens_vs_raw(data: st.DataObject, op: str) -> None:
     outside the created subtree.
     """
     s, toks = data.draw(cases())
-    if op == "unset" and not toks:  # triefocals-4az.29: test_empty_path_unset_lens_equals_raw
-        event("skipped: empty-path unset (bug triefocals-4az.29)")
-        return
     raw: PathLike = list(toks)
     lens = key_lens_for(toks)
     has_int = any(isinstance(t, int) for t in toks)
@@ -363,10 +356,9 @@ def test_tuple_key(v: Any, family: str, present: bool, op: str) -> None:
     assert lens_free_op(op, s, at().key(TUPLE_KEY)) == via_raw
 
 
-# triefocals-4az.29: raw unset(s, []) returns s; the identity lens (lens_for([]),
-# key_lens_for([])) raises TypeError. Remove the xfail, and the empty-path skips in
-# test_lens_equals_raw_path / test_key_int_lens_vs_raw, when that bug is fixed.
-@pytest.mark.xfail(strict=True, reason="triefocals-4az.29")
+# triefocals-4az.29, settled: unset of the empty path raises TypeError under every
+# spelling (docs/differences-from-pydash.md section 7) - raw [] as much as the
+# identity lens (lens_for([], s), key_lens_for([]) = at()).
 @example(s=Map())
 @given(st.one_of(frozen_containers(), plain_containers(), containers()))
 def test_empty_path_unset_lens_equals_raw(s: Any) -> None:

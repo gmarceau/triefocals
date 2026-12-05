@@ -46,7 +46,12 @@ name                   doc   applies when
 ``unset-field``        6     ``unset`` of an existing record field:
                              triefocals raises ``TypeError``, pydash
                              returns False.
-``empty-path``         7     ``set``/``update`` with ``tokens == []``.
+``empty-path``         7     ``set``/``update``/``unset`` with
+                             ``tokens == []``: the empty path is the
+                             whole object, which ``set`` replaces
+                             (pydash writes under a ``None`` key) and
+                             ``unset`` can't remove: ``TypeError``
+                             (pydash no-ops, returning ``False``).
 ``missing-keyerror``   8     ``get`` on a missing path, ``update`` on a
                              missing leaf: ``KeyError`` (pydash returns
                              ``None`` / calls the updater with ``None``);
@@ -400,7 +405,8 @@ def _classify_write(data: object, toks: list[Token], op: Op) -> frozenset[str]:
 
 def _classify_unset(data: object, toks: list[Token]) -> frozenset[str]:
     if not toks:
-        return frozenset()
+        # The root is present but unremovable (raises); pydash no-ops (empty-path, doc 7).
+        return frozenset({EMPTY_PATH})
     tf_raises, ours = _tf_unset(data, toks)
     if tf_raises:
         return frozenset({tf_raises})

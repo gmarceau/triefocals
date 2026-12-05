@@ -27,7 +27,8 @@ What each class asserts (doc section in brackets):
   also across records.
 - ``unset-return`` [6]: ``unset`` returns ``obj`` itself for a missing path and a
   new object of ``obj``'s type (never a ``bool``) otherwise.
-- ``empty-path`` [7]: ``set_`` returns the value, ``update`` the updater's result.
+- ``empty-path`` [7]: ``set_`` returns the value, ``update`` the updater's result,
+  and ``unset`` raises ``TypeError`` (the root is present but unremovable).
 - ``missing-keyerror`` [8]: ``get`` without a default and ``update`` without
   ``default=`` raise ``KeyError``; with one (``None`` included) ``get`` returns it
   and ``update``'s updater receives it.
@@ -399,11 +400,13 @@ def check_unset(data: Any, toks: list[Token], p: Any) -> None:
     labels = classify(data, toks, "unset")
     record_events(labels, "unset", data, toks)
     assert UNSET_RETURN in labels  # every unset
-    if not toks:
-        return  # doc 7 is about set_/get; unset([]) isn't documented
     before = copy.deepcopy(data)
     outcome = run(lambda: tf.unset(data, p))
     assert strict_eq(data, before), "obj was mutated"
+    if not toks:  # doc 7: present (the whole object) but no parent to remove it from
+        assert labels == {EMPTY_PATH, UNSET_RETURN}, labels
+        assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
+        return
     if UNSET_FIELD in labels or LEAF_WRITE in labels:  # doc 6 (record field), doc 3 (str)
         assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
         return
@@ -484,6 +487,7 @@ def test_update_default_divergences(case: tuple[Any, list[Token], Any]) -> None:
 @example((Map(a=Map(b=1, c=2)), ["a", "zzz"], "a.zzz"))  # doc 6: obj itself
 @example((Map(a=FrozenRec(1, 2)), ["a", "a"], "a.a"))  # doc 6: TypeError
 @example((Map(a=Map({0: "x"})), ["a", "0"], "a.0"))  # doc 5
+@example((Map(a=1), [], []))  # doc 7: present but unremovable, TypeError
 @example((Map(a=(1, 2, 3)), ["a", 1], "a[1]"))  # doc 3: removed from a tuple
 @example((Map(a=MutRec(Map({0: "x"}), 2)), ["a", "a", "0"], "a.a.0"))  # doc 5: across a record
 def test_unset_divergences(case: tuple[Any, list[Token], Any]) -> None:
@@ -597,6 +601,13 @@ def test_doc7_empty_path_is_the_whole_object() -> None:
     assert tf.set_(m, [], 2) == 2
     assert tf.get(m, []) is m
     assert tf.update(m, [], _upd) == ("U", m)
+    # unset removes a focus from its parent; the root has none: TypeError, all spellings
+    with pytest.raises(TypeError):
+        tf.unset(m, [])
+    with pytest.raises(TypeError):
+        tf.unset(m, tf.path([]))
+    with pytest.raises(TypeError):
+        tf.unset(m, tf.at())
 
 
 def test_doc8_missing_values_raise_without_a_default() -> None:

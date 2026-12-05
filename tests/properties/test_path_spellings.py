@@ -21,15 +21,15 @@ Each op (``get``, ``get`` with a default, ``has``, ``set_``, ``update``,
 Paths mix existing paths, near paths (existing prefix plus absent segments) and
 arbitrary token lists (crossing leaves, ``None``, records or nothing).
 
-Finding: ``unset`` on the empty path disagrees (raw ``[]`` returns the input, the
-lens spellings raise ``TypeError``) - bug triefocals-4az.29, pinned and xfailed
-in ``test_unset_empty_path_agrees``.
+The empty path is covered separately (``test_unset_empty_path_agrees``):
+``unset`` of the whole object raises ``TypeError`` under every spelling,
+including the raw ``[]`` (docs/differences-from-pydash.md section 7,
+triefocals-4az.29).
 """
 
 from collections.abc import Callable
 from typing import Any
 
-import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from immutables import Map
@@ -141,9 +141,8 @@ def test_unset_agrees(data: st.DataObject, s: Any) -> None:
     assert_agree(s, toks, lambda p: unset(s, p))
 
 
-# triefocals-4az.29: raw unset(s, []) returns s; path([]) / at().path([]) / at() // []
-# raise TypeError (identity lens). Remove the xfail when that bug is fixed.
-@pytest.mark.xfail(strict=True, reason="triefocals-4az.29")
+# triefocals-4az.29: the empty path is the whole object, present but unremovable:
+# TypeError under every spelling, raw [] as much as the lens ones (docs section 7).
 @example(s=Map())
 @given(containers())
 def test_unset_empty_path_agrees(s: Any) -> None:
