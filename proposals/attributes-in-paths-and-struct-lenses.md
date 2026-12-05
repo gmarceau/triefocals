@@ -18,7 +18,7 @@ below are revised to match. Only the builder names are still open (§5), and
 | # | question | decision |
 |---|----------|----------|
 | D1 | `StructLens` class, or a plain lens? | **DECIDED: no class.** Builders return `Lens[S, tuple[*Ts]]`. "StructLens" was gmarceau's alias for exactly that type. (§2.3) |
-| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) |
+| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) **IMPLEMENTED by `55eb6df` (`triefocals-4az.24`), independent of C1.** |
 | D3 | the three-spelling plan (typed lambda builder reusing the record proxy, free function with arity overloads, raw-path tier) | **DECIDED: accepted as the basis.** Names still open (§5). (§4) |
 | D4 | `set(s, (a, b))` with a tuple, or variadic `set(s, a, b)`? | **DECIDED: tuple**, plain `Lens`. (§2.3) |
 | D5 | G2: write through a `None`/missing record field | **DECIDED: `TypeError`.** V8 `customizer=` is the escape hatch. (§1.1) |
@@ -219,8 +219,8 @@ With attributes already reachable, redefining either operator has no payoff.
 
 | option | `/` | `//` | cost | verdict |
 |--------|-----|------|------|---------|
-| status quo | lens ∘ lens/traversal | append raw path (str/int/list) | the `lens / "str"` bare `AttributeError` (4az.24); 2 of 5 LC solutions reached for `/ "str"` | keep `//`, fix `/` |
-| **`/` also accepts `PathLike`** (4az.24 option b) | `lens / "a.b"` == `lens // "a.b"`; `lens / other_lens` unchanged | unchanged, now redundant but harmless | none: additive; matches plumbum's `path / "str"` expectation the docstring invites | **DECIDED (D2)** |
+| status quo | lens ∘ lens/traversal | append raw path (str/int/list) | the `lens / "str"` bare `AttributeError` (4az.24); 2 of 5 LC solutions reached for `/ "str"` | keep `//`, fix `/` (fixed: `55eb6df`) |
+| **`/` also accepts `PathLike`** (4az.24 option b) | `lens / "a.b"` == `lens // "a.b"`; `lens / other_lens` unchanged | unchanged, now redundant but harmless | none: additive; matches plumbum's `path / "str"` expectation the docstring invites | **DECIDED (D2)**; IMPLEMENTED by `55eb6df` |
 | `/` accepts a record proxy / lambda | `lens / (lambda e: e.val)` == `.field(...)` | — | overload resolution between `Callable` and `Lens` is fine, but it reads poorly and duplicates `.field` | no |
 | redefine `//` as product (`la // lb` → tuple) | — | product | breaks every `// "path"` in docs, README and tests; the flattening ambiguity of §2.2 | no |
 | new `&` / `+` for product | — | — | the flattening ambiguity (verified); `+` suggests concatenation of paths | no; use the method/function |
@@ -249,7 +249,10 @@ is no unsafe-overlap error (verified on a mock class: `l / "a.b"` → `L[int, An
    * The homogeneous `adjoin` case is `.fields(...).each()` once V6 lands. No
      new Traversal primitive.
 2. **`/` accepts `PathLike`** (D2). This resolves `triefocals-4az.24` as
-   option (b). `//` stays as it is.
+   option (b). `//` stays as it is. **IMPLEMENTED** independently of C1 by
+   `55eb6df` (`triefocals-4az.24`, closed): `/` routes str/int/list to
+   `.path(p)` and optics to `.then`; `//` now raises a useful `TypeError` on
+   anything but a raw path.
 3. **G2: creating a missing or `None` record field raises `TypeError`** (D5).
    V8 `customizer=` / `set_with` is the escape hatch. This goes in the
    implementation bead (§6).
@@ -354,7 +357,7 @@ set: swap them if gmarceau picks others.
 
 ```text
 Title: Product lenses (Lens[S, tuple[*Ts]]): .fields / .paths / tf.product,
-       `/` accepts PathLike, TypeError creating under a record field
+       TypeError creating under a record field
 
 Design approved by gmarceau 2026-12-04 in spike triefocals-4az.26; read
 proposals/attributes-in-paths-and-struct-lenses.md (sections 2, 4, 5, 6) first.
@@ -385,11 +388,9 @@ No USER REVIEW gate. Pre-v0: public API additions are fine.
      check (decided: keep it simple; possible later hardening).
    - Optional optimisation, not required: group parts sharing a parent so a
      record gets one copy.replace (_containers.rebuild).
-2. `/` accepts PathLike (resolves triefocals-4az.24, option b): third overload
-   __truediv__(self, p: PathLike) -> Lens[S, Any] after the Lens/Traversal
-   overloads, same on Traversal (stub until V6). `//` unchanged. Update the
-   operator docstrings (README does not show the operators today).
-   Close triefocals-4az.24 when this lands.
+2. (`/` accepts PathLike, D2) landed independently in 55eb6df
+   (triefocals-4az.24, closed), overloads, Traversal stub, docstrings and
+   tests included. Nothing for C1 to do here.
 3. G2: creating a missing or None intermediate *under a record field*
    (dataclass / namedtuple / __replace__ parent) raises TypeError naming the
    field and suggesting set_with/customizer= (V8), instead of planting Map()
@@ -407,8 +408,8 @@ docs/differences-from-pydash.md (G2 under difference 2), README.md (short
 ## Acceptance
 - mypy --strict: reveal/assert_type tests for .fields (tuple[int, str]),
   tf.product at arities 2 and 6, .paths (tuple[Any, ...]), set with a
-  wrong-typed tuple rejected, lens / "a.b" -> Lens[S, Any], lens / lens
-  unchanged.
+  wrong-typed tuple rejected. (lens / "a.b" and lens / lens typing are
+  already covered by 55eb6df.)
 - Runtime: get/has/set/update/unset on products over Map keys, tuple indexes
   and dataclass/namedtuple fields; free functions agree with the methods;
   identity short-circuit (set(s, get(s)) is s); missing part -> KeyError /
@@ -419,7 +420,6 @@ docs/differences-from-pydash.md (G2 under difference 2), README.md (short
   (product(at().path("a"), at().path("a.b"))).
 - G2: set_(H(child=None), "child.val", 1) raises TypeError (also via .field);
   set_with/customizer escape hatch noted in the message.
-- `/` x {str, int, list, Lens} tests; no bare AttributeError.
 - uv run task check green.
 
 ## Not in scope
