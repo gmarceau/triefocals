@@ -13,10 +13,10 @@ Each property builds a deliberately broken lens with the public constructor
    - ignores the write and returns ``s`` -> ``set-get``;
    - returns a stale root (the focus written into a captured baseline, so the
      rest of ``s`` is lost) -> NOT caught (same gap as 3, triefocals-5l3.2);
-   - returns the inner node instead of the root -> ``check_laws`` leaks the
-     lens's ``KeyError`` (focus missing) instead of an ``AssertionError`` naming
-     set-get
-     (finding triefocals-5l3.3, xfail below).
+   - returns the inner node instead of the root -> ``set-get``: the post-set
+     read cannot run, and ``check_laws`` reports that as an ``AssertionError``
+     naming set-get, keeping the lens's exception as the cause instead of
+     leaking it (finding triefocals-5l3.3; fixed in testing.py, unmarked below).
 
 Why 3 and the stale root slip through: the engine's identity short-circuit
 (``Custom.over`` returns ``obj`` when the written value *is* the one read)
@@ -189,16 +189,13 @@ def _set_inner_returns_inner(s: Any, v: Any) -> Any:
     return _assoc(s["in"], FOCUS, v)  # BUG: the inner node, not the root
 
 
-# Finding triefocals-5l3.3: on the returned inner node the focus is missing, so
-# set-get's lens.get raises KeyError, which check_laws lets escape instead of
-# reporting set-get.
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="triefocals-5l3.3")
+# triefocals-5l3.3, fixed in testing.py: on the returned inner node the focus is
+# missing, which used to leak the lens's KeyError instead of naming set-get;
+# check_laws now reports the unreadable post-set source as a set-get failure
+# (cause kept as __cause__, never leaked).
 @example({"a": 0, FOCUS: 0}, [100, 101])
 @given(sources(), writes)
 def test_setter_returns_inner_node(s: Any, ab: list[int]) -> None:
     lens = Lens[Any, Any].of(lambda s: s["in"][FOCUS], _set_inner_returns_inner)
-    try:
-        _expect_caught(lens, _nested(s), ab[0], ab[1], "set-get")
-    except KeyError as e:
-        raise AssertionError(f"check_laws leaked {e!r} instead of naming set-get") from e
+    _expect_caught(lens, _nested(s), ab[0], ab[1], "set-get")
 
