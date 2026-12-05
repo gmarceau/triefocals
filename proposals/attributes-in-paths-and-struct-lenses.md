@@ -9,6 +9,21 @@ in the appendix.
 (§1). gmarceau chose *struct-lens focus*: a short note on the premise and the
 real gaps, then most of the proposal on the multi-focal / StructLens question.
 
+## Round 2: decisions (gmarceau, 2026-12-04)
+
+gmarceau reviewed round 1. All six open points are **DECIDED**. The sections
+below are revised to match. Only the builder names are still open (§5), and
+§6 drafts the implementation bead.
+
+| # | question | decision |
+|---|----------|----------|
+| D1 | `StructLens` class, or a plain lens? | **DECIDED: no class.** Builders return `Lens[S, tuple[*Ts]]`. "StructLens" was gmarceau's alias for exactly that type. (§2.3) |
+| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) |
+| D3 | the three-spelling plan (typed lambda builder reusing the record proxy, free function with arity overloads, raw-path tier) | **DECIDED: accepted as the basis.** Names still open (§5). (§4) |
+| D4 | `set(s, (a, b))` with a tuple, or variadic `set(s, a, b)`? | **DECIDED: tuple**, plain `Lens`. (§2.3) |
+| D5 | G2: write through a `None`/missing record field | **DECIDED: `TypeError`.** V8 `customizer=` is the escape hatch. (§1.1) |
+| D6 | refuse overlapping `Prop`-only components at build time? | **DECIDED: not now (keep it simple).** Document the disjointness precondition in the docstring, the `Control.Lens.Unsound` way. Build-time refusal stays a possible later hardening. (§2.5) |
+
 ---
 
 ## 1. The premise is false: raw paths already address record attributes
@@ -52,7 +67,7 @@ These are what a record-attributes bead should actually fix. Each was probed.
 | G3 | **record that is also a `Mapping`: read and write hit different slots** | a frozen dataclass registered as `Mapping` with `__getitem__`: `get(md, "val") == 100` (item), `set_(md, "val", 5)` writes the *field* | Breaks "writes go to the slot the read hit" (difference 5). Rare, but it's a law violation. |
 | G4 | unknown field name → raw `__init__`/`_replace` `TypeError` text | `set_(F(1), "zz", 9)` | Error quality only. |
 
-Recommended fixes, for a follow-up bead (no USER REVIEW needed except G2):
+Recommended fixes, for a follow-up bead (G2 is now decided, so no USER REVIEW gate):
 
 * **G1:** writes stay field-only. Reads stay pydash-parity (`getattr`). Make
   `store` raise a clear `TypeError("'double' is not a field of F (fields: val,
@@ -65,8 +80,8 @@ Recommended fixes, for a follow-up bead (no USER REVIEW needed except G2):
   annotation resolves to a single record type with all-default fields, create
   that type; otherwise `TypeError` instead of planting a `Map`; (c) always
   `TypeError` when creating under a record field (`set_with` / `customizer=`
-  from V8 is then the escape hatch). **Recommend (c).** It is the only one that
-  can't silently produce an ill-typed value, and V8 already gives the opt-in.
+  from V8 is then the escape hatch). **DECIDED (D5): (c).** It is the only one
+  that can't silently produce an ill-typed value, and V8 already gives the opt-in.
 * **G3:** make `store`/`delete` dispatch `Mapping` before `_replaceable`, the
   same order as `base_get`. One-line ordering change plus a regression test.
 * **LC 155 note:** correct the friction line. That is a separate one-file
@@ -124,7 +139,8 @@ What carries the types is the **construction spelling**, not the class:
 
 ### 2.3 Variadic `set(s, *values)` vs `set(s, (a, b))`: StructLens class or plain Lens?
 
-**Recommend no `StructLens` class.** Return `Lens[S, tuple[*Ts]]`:
+**DECIDED (D1, D4): no `StructLens` class; `set(s, (a, b))` takes a tuple.**
+Return `Lens[S, tuple[*Ts]]`:
 
 * `set(s, (a, b))` costs one pair of parentheses. In exchange, every existing
   piece works unchanged: `get`/`has`/`update`/`unset`, the free functions
@@ -181,12 +197,17 @@ What carries the types is the **construction spelling**, not the class:
     defaults are a possible later extension.
   * `unset`: `TypeError`. The product focus is a tuple and can't be removed as
     a unit. Use `unset` per component.
-  * **Disjointness:** refuse at build time when one component's step tuple is a
-    prefix of (or equal to) another's, for components made only of `Prop`
-    steps. Overlap demo (appendix): `product(path("a"), path("a.b")).set(m,
-    (Map(b=2), 9))` reads back `(Map(b=9), 9)`, so PutGet fails. It can't be
-    checked through `Custom`/`Select`. Document it as the law precondition,
-    the way `Control.Lens.Unsound` does.
+  * **Disjointness (DECIDED, D6: document only):** the builders' docstrings
+    state the precondition: the result is a lawful lens only if no component's
+    path is a prefix of (or equal to) another's. Overlapping components are
+    accepted and written left to right, so the last write wins. Overlap demo
+    (appendix): `product(path("a"), path("a.b")).set(m, (Map(b=2), 9))` reads
+    back `(Map(b=9), 9)`, so PutGet fails. This is the `Control.Lens.Unsound`
+    precedent: `lensProduct` is exported with the precondition documented, not
+    checked. *Possible later hardening* (not in the implementation bead):
+    refuse at build time when one `Prop`-only component's step tuple is a
+    prefix of another's. It can't see through `Custom`/`Select`, so it would
+    only ever be partial.
   * repr (V9): `.fields(lambda x: (x.val, x.note))` prints as
     `.paths('val', 'note')` when every component is raw-path-shaped.
 
@@ -199,7 +220,7 @@ With attributes already reachable, redefining either operator has no payoff.
 | option | `/` | `//` | cost | verdict |
 |--------|-----|------|------|---------|
 | status quo | lens ∘ lens/traversal | append raw path (str/int/list) | the `lens / "str"` bare `AttributeError` (4az.24); 2 of 5 LC solutions reached for `/ "str"` | keep `//`, fix `/` |
-| **`/` also accepts `PathLike`** (4az.24 option b) | `lens / "a.b"` == `lens // "a.b"`; `lens / other_lens` unchanged | unchanged, now redundant but harmless | none: additive; matches plumbum's `path / "str"` expectation the docstring invites | **recommended** |
+| **`/` also accepts `PathLike`** (4az.24 option b) | `lens / "a.b"` == `lens // "a.b"`; `lens / other_lens` unchanged | unchanged, now redundant but harmless | none: additive; matches plumbum's `path / "str"` expectation the docstring invites | **DECIDED (D2)** |
 | `/` accepts a record proxy / lambda | `lens / (lambda e: e.val)` == `.field(...)` | — | overload resolution between `Callable` and `Lens` is fine, but it reads poorly and duplicates `.field` | no |
 | redefine `//` as product (`la // lb` → tuple) | — | product | breaks every `// "path"` in docs, README and tests; the flattening ambiguity of §2.2 | no |
 | new `&` / `+` for product | — | — | the flattening ambiguity (verified); `+` suggests concatenation of paths | no; use the method/function |
@@ -212,63 +233,200 @@ is no unsafe-overlap error (verified on a mock class: `l / "a.b"` → `L[int, An
 
 ---
 
-## 4. Recommendation
+## 4. Recommendation (DECIDED by gmarceau, 2026-12-04, except names)
 
-1. **Product lenses as plain `Lens[S, tuple[...]]`, three spellings, no new class,
-   no operator:**
+1. **Product lenses are a plain `Lens[S, tuple[...]]`, built three ways, with no
+   new class and no operator** (D1, D3, D4). The working names are below; §5
+   ranks the alternatives.
    * typed: `Lens.fields(f: Callable[[A], tuple[*Ts]]) -> Lens[S, tuple[*Ts]]`,
      e.g. `at(Entry).fields(lambda e: (e.val, e.min_so_far))`. It reuses the
      `.field` recording proxy and is verified under mypy `--strict` on 3.13.
    * typed from lenses: `tf.product(la, lb, ...)` with arity overloads up to 6.
    * untyped: `Lens.paths(*ps: PathLike) -> Lens[S, tuple[Any, ...]]`, the
-     raw-path tier (pydash `at` analogue; `at` is taken).
-   * The homogeneous `adjoin` case is `.fields(...).each()` once V6 lands.
-     No new Traversal primitive.
-2. **`/` accepts `PathLike`** (resolves 4az.24 the ergonomic way); `//` unchanged.
-3. **Record-attribute follow-ups** (G1 error text, G2 create-under-record →
-   `TypeError`, G3 Mapping-first dispatch, LC 155 note fix). These are small.
-   Only G2 changes behaviour that users can observe.
+     raw-path tier (the pydash `at` analogue; the name `at` is taken).
+   * `set(s, (a, b))` takes a tuple (D4).
+   * Disjointness is documented in the docstrings, not checked (D6).
+   * The homogeneous `adjoin` case is `.fields(...).each()` once V6 lands. No
+     new Traversal primitive.
+2. **`/` accepts `PathLike`** (D2). This resolves `triefocals-4az.24` as
+   option (b). `//` stays as it is.
+3. **G2: creating a missing or `None` record field raises `TypeError`** (D5).
+   V8 `customizer=` / `set_with` is the escape hatch. This goes in the
+   implementation bead (§6).
+4. **Other record-attribute follow-ups** (G1 error text, G3 Mapping-first
+   dispatch, G4 messages, the LC 155 note fix) are small and stay out of the
+   §6 bead. They need their own small bead.
 
-**What NOT to do:** no `src/` changes in this bead. No `StructLens` class with
-variadic `set`. No product operator (`&`, `+`, redefined `//`). Don't narrow
-attribute *reads* to fields (breaks pydash `get`/`has` parity). Don't try to
-type literal field-name lists without a plugin. The decision gets its own
-implementation bead behind a **USER REVIEW** gate (new public API: `.fields`,
-`.paths`, `product`, the `/` overload, G2).
+**What NOT to do:**
+- No `StructLens` class with a variadic `set`.
+- No product operator (`&`, `+`, or a redefined `//`).
+- No build-time overlap refusal for now (D6, keep it simple).
+- Don't narrow attribute *reads* to fields: that breaks pydash `get`/`has` parity.
+- Don't try to type lists of literal field names without a mypy plugin.
+
+The design is approved, so the implementation bead (§6) needs **no USER
+REVIEW gate**.
 
 ### PT-epic impacts (`triefocals-5l3`)
 
 * **PT-L8 (records, `triefocals-d78`):** add raw-path record cases. Records are
-  already reachable from raw paths, so L8 should not only test `.attr`/`.field`.
-  If G2 → `TypeError` lands, the created-intermediate generator must not create
-  under record fields. Product lenses add a law property: GetPut/PutGet/PutPut
-  hold for disjoint components, and an *expected* PutGet failure for prefix
-  overlaps (the build-time refusal, once implemented).
-* **PT-F4 (divergence classifier, `triefocals-72j`):** record *reads* are
-  pydash parity. Record *writes* are difference 3. G3's fix (Mapping-first) moves
-  the "mapping-and-record" case onto the parity side for reads, and onto
-  difference 5 (slot the read hit) for writes. No new divergence class.
-* **PT-L5 (raw spellings agree, `triefocals-ct0`):** if `/` accepts `PathLike`,
-  add `at() / p` to the equivalence set alongside `at() // p`.
-* **PT-L6 (lens = raw path, `triefocals-83d`):** add `.paths(p1, p2)` ≡
-  `product(at().path(p1), at().path(p2))` and
-  `.fields(lambda x: (x.a, x.b))` ≡ `.paths("a", "b")` (same steps).
-
-### Open questions for gmarceau
-
-1. Product focus: `set(s, (a, b))` with a tuple (recommended, plain `Lens`), or do
-   you want the variadic `set(s, a, b)` enough to justify a separate class?
-2. Name of the typed builder: `.fields(lambda e: (e.val, e.note))`, or
-   `.focus(...)` / `.pick(...)`? And `.paths(...)` vs `.at_paths(...)` for the
-   raw tier?
-3. G2: a write through a `None` record field. Do you accept `TypeError`
-   (recommended, with V8 `customizer=` as the escape hatch), or try to build
-   the annotated record type?
-4. Disjointness: refuse overlapping `Prop`-only components at build time
-   (recommended), or only document it like `Control.Lens.Unsound`?
+  already reachable from raw paths, so L8 should not test only `.attr`/`.field`.
+  Once G2 → `TypeError` lands, the created-intermediate generator must not
+  create under record fields. Product lenses add a law property:
+  GetPut/PutGet/PutPut hold for disjoint components. A prefix overlap is
+  accepted (D6), and its PutGet failure is *expected* and pinned as a
+  documented counterexample.
+* **PT-F4 (divergence classifier, `triefocals-72j`):** record *reads* match
+  pydash. Record *writes* are difference 3. G2 adds a sub-case of difference 2
+  (created intermediates): under a record field, `TypeError` instead of
+  `Map()`. pydash silently no-ops on a `None` intermediate there (difference 4,
+  verified: `pydash.set_({'h': H()}, 'h.child.val', 1)` leaves `H(child=None)`),
+  so keep it out of parity tests. G3's fix (Mapping-first) moves the
+  mapping-and-record case onto difference 5. No new divergence class.
+* **PT-L5 (raw spellings agree, `triefocals-ct0`, now landed on main):** add
+  `at() / p` to the equivalence set alongside `at() // p`.
+* **PT-L6 (lens = raw path, `triefocals-83d`):** add these equivalences:
+  - `.paths(p1, p2)` ≡ `product(at().path(p1), at().path(p2))`
+  - `.fields(lambda x: (x.a, x.b))` ≡ `.paths("a", "b")` (same steps)
 
 ---
 
+## 5. Builder names: brainstorm (OPEN, gmarceau picks)
+
+These names are already taken or reserved, so the candidates must avoid them:
+`at` (entry point), `path`, `key`, `index`, `field`, `attr`, `check`, `then`,
+`of`, `leaf`, `merge`, `each`/`filter`/`reject` (V6), `find`/`find_last` (V7),
+`set_with`/`update_with` (V8).
+
+Related pydash names, checked on 8.1.0:
+- `pydash.at(obj, "a", "b.c") -> [1, 2]` is the read half of a product.
+- `pydash.properties("a", "b.c")(obj) -> [1, 2]` does the same, curried.
+- `pydash.juxtapose(len, str)("ab") -> [2, "ab"]` calls several functions on one value.
+- `pydash.pick(obj, "a", "c") -> {"a": 1, "c": 3}` returns a *sub-object*, not
+  a tuple.
+- `pydash.zip_` zips arrays together.
+
+Every typing claim below was checked with mypy 2.4.1 `--strict` (appendix,
+`names.py`).
+
+### 5a. The typed builder: `at(Entry).X(lambda e: (e.val, e.min_so_far))`
+
+| rank | candidate | pros | cons | mypy |
+|------|-----------|------|------|------|
+| **1** | **`.fields`** | Plural of `.field`, so the link is obvious: same proxy, same rules, several foci. Reads naturally: "the fields val and min_so_far". | "fields" undersells it: the lambda may also use keys and indexes (`e.items[0]`). `.field` already has the same issue. | `Callable[[A], tuple[*Ts]] -> Lens[S, tuple[*Ts]]` ✓ |
+| 2 | **reuse `.field`** (a lambda returning a tuple of accessed values means product) | No new name at all. **Already types correctly today**: `at(Entry).field(lambda e: (e.val, e.note))` is `Lens[Entry, tuple[int, str]]` with the current signature (verified). Only `record()` needs to accept a tuple of recorders. | Implicit: today that lambda raises `FieldRecordError`, and it would silently become a product with a disjointness precondition. `lambda e: e.coords` (a real tuple field) has the *same static type* as `lambda e: (e.x, e.y)` but a different runtime meaning (one focus vs two). Readers can't tell that a product is involved. | ✓ (no change) |
+| 3 | `.foci` | The exact optics term (plural of focus). Can't be confused with dataclass fields, pydash, or anything else. | Unfamiliar to pydash/lodash users. The Latin plural reads oddly in code. | ✓ |
+| 4 | `.tuple` / `.as_tuple` | Names the result type: the focus becomes a tuple. | Doesn't say where the values come from. `.tuple` shadows a builtin name (only as an attribute, harmless). `as_tuple` sounds like a conversion of the current focus. | ✓ |
+| ✗ | `.pick` | Short and familiar. | **Semantic clash:** lodash/pydash `pick` returns a sub-*object* with those keys (`{"a": 1, "c": 3}`), not a tuple. A pydash user would expect `set` to take a dict. | ✓, but misleading |
+
+### 5b. The raw-path tier: `at().X("val", "items[0].min")`
+
+| rank | candidate | pros | cons | mypy |
+|------|-----------|------|------|------|
+| **1** | **`.paths`** | Plural of `.path`, with the same `PathLike` parsing. Pairs with `.fields` the way `.path` pairs with `.field`. | Trap: a list is *one* path, so `.paths(["a", "b"])` is a 1-tuple of the path `a.b`, not two paths. The docstring must say so, and a runtime check could warn on a single list argument. | `*ps: PathLike -> Lens[S, tuple[Any, ...]]` ✓ |
+| 2 | **`.fields` overloaded on strings** (`.fields("val", "note")`) | One name for both tiers. The overloads `Callable` vs `*PathLike` resolve cleanly (verified: `tuple[int, str]` vs `tuple[Any, ...]`). | Blurs the typed/untyped split that `.field`/`.path` keep. Loses the "a dotted string is a path" cue that `.paths` gives. | ✓ |
+| 3 | `.properties` | The exact pydash name for "read many paths" (`pydash.properties`). | Obscure even to pydash users. Long. Hints at Python `property`. | ✓ |
+| ✗ | `.at(*ps)` | The exact pydash `at` semantics. | **Collides** with the `tf.at(T)` entry point, which means something entirely different (a root type, not paths). | ✓, but confusing |
+| ✗ | `.path(*ps)` with varargs | No new name. | **Collides** with the existing `.path(p, T)`, whose 2nd positional argument is a type. `.path("a", int)` would become ambiguous. | ✗ (overlapping overloads) |
+
+### 5c. The free function: `tf.X(la, lb, ...)`
+
+| rank | candidate | pros | cons | mypy |
+|------|-----------|------|------|------|
+| **1** | **`tf.product`** | The established optics name (`lensProduct` in `Control.Lens.Unsound`), so it is searchable and the docstring can cite the precedent. | `itertools.product` means the *Cartesian* product of iterables, a different idea. Sounds mathematical. | arity overloads up to 6 ✓; no `*Ts` unwrapping (§2.2) |
+| 2 | `tf.tupled` | Says what you get: one lens whose focus is the tuple of the parts. No collision. | Not a standard term. "tupled" also suggests uncurrying a function. | same ✓ |
+| 3 | `tf.fanout` | Accurate: `&&&` is "fanout" in `Control.Arrow` (one source, several outputs). | Obscure outside Haskell circles. | same ✓ |
+| 4 | `tf.zip_lenses` | Self-explanatory. | Verbose, and "zip" suggests pairing *sequences* element-wise. | same ✓ |
+| ✗ | `tf.zip` | Short. | Shadows the builtin on `from triefocals import *` / `import zip`. pydash already uses `zip_` for arrays. | ✓, but harmful |
+
+**Recommended set:** `.fields` + `.paths` + `tf.product`. Plural of the
+existing singular builders, plus the precedent's name.
+
+**Alternative set** (fewest new names): reuse `.field` with tuple lambdas, plus
+`.fields` overloaded on strings for the raw tier, plus `tf.tupled`.
+
+---
+
+## 6. Draft: implementation bead description
+
+The orchestrator files this bead as written. Names follow §5's recommended
+set: swap them if gmarceau picks others.
+
+```text
+Title: Product lenses (Lens[S, tuple[*Ts]]): .fields / .paths / tf.product,
+       `/` accepts PathLike, TypeError creating under a record field
+
+Design approved by gmarceau 2026-12-04 in spike triefocals-4az.26; read
+proposals/attributes-in-paths-and-struct-lenses.md (sections 2, 4, 5, 6) first.
+No USER REVIEW gate. Pre-v0: public API additions are fine.
+
+## Scope
+1. Product step + builders (Lens only; Traversal gets the same methods as
+   NotImplementedError skeleton stubs, implemented with V6):
+   - Lens.fields(f: Callable[[A], tuple[*Ts]]) -> Lens[S, tuple[*Ts]].
+     _record.record learns to accept a tuple of recorders (one step tuple per
+     element); a tuple containing a non-proxy, or an empty tuple ->
+     FieldRecordError.
+   - Lens.paths(*ps: PathLike) -> Lens[S, tuple[Any, ...]]. Each argument is
+     one path (a list is ONE path - say so in the docstring).
+   - tf.product(l1, l2[, ... l6]) with per-arity overloads ->
+     Lens[S, tuple[A1, ..., An]]; exported from triefocals.__init__.
+   - A native step (e.g. Product(parts: tuple[tuple[Step, ...], ...]) in
+     _steps.py): focus yields one tuple iff every part yields exactly one
+     focus (any missing part -> get KeyError / has False); over calls k on
+     the old tuple, returns obj itself when k returns it, otherwise writes
+     each part via the engine left to right (missing intermediates created
+     per part, as for single lenses); unset -> TypeError; update(default=)
+     takes a whole-tuple default.
+   - Docstrings of all three builders state the disjointness precondition
+     (lawful only if no part's path is a prefix of / equal to another's;
+     overlapping parts are accepted and the last write wins), citing
+     Haskell lens Control.Lens.Unsound.lensProduct. NO build-time overlap
+     check (decided: keep it simple; possible later hardening).
+   - Optional optimisation, not required: group parts sharing a parent so a
+     record gets one copy.replace (_containers.rebuild).
+2. `/` accepts PathLike (resolves triefocals-4az.24, option b): third overload
+   __truediv__(self, p: PathLike) -> Lens[S, Any] after the Lens/Traversal
+   overloads, same on Traversal (stub until V6). `//` unchanged. Update the
+   operator docstrings (README does not show the operators today).
+   Close triefocals-4az.24 when this lands.
+3. G2: creating a missing or None intermediate *under a record field*
+   (dataclass / namedtuple / __replace__ parent) raises TypeError naming the
+   field and suggesting set_with/customizer= (V8), instead of planting Map()
+   or (). Applies to raw paths, .attr and .field alike (the same Prop step).
+   Writing a whole value into the field (set_(h, "child", F(1))) is unaffected.
+
+## Files owned
+src/triefocals/_optics.py, _steps.py, _record.py, _engine.py and/or
+_containers.py (G2, wherever the create decision is cleanest), _api.py /
+__init__.py (export product), tests/ (new tests/test_product.py; additions to
+test_typing.py, test_record.py, test_lens.py, test_engine.py),
+docs/differences-from-pydash.md (G2 under difference 2), README.md (short
+"several fields at once" example; README blocks run as tests). No new dependencies.
+
+## Acceptance
+- mypy --strict: reveal/assert_type tests for .fields (tuple[int, str]),
+  tf.product at arities 2 and 6, .paths (tuple[Any, ...]), set with a
+  wrong-typed tuple rejected, lens / "a.b" -> Lens[S, Any], lens / lens
+  unchanged.
+- Runtime: get/has/set/update/unset on products over Map keys, tuple indexes
+  and dataclass/namedtuple fields; free functions agree with the methods;
+  identity short-circuit (set(s, get(s)) is s); missing part -> KeyError /
+  has False; creation of missing intermediates per part.
+- Laws: triefocals.testing.check_laws passes for disjoint products
+  (sibling fields, sibling keys, different depths); a test PINS the
+  documented PutGet failure on an overlapping product
+  (product(at().path("a"), at().path("a.b"))).
+- G2: set_(H(child=None), "child.val", 1) raises TypeError (also via .field);
+  set_with/customizer escape hatch noted in the message.
+- `/` x {str, int, list, Lens} tests; no bare AttributeError.
+- uv run task check green.
+
+## Not in scope
+G1/G3/G4 record-attribute fixes and the LC 155 friction-note correction
+(separate small bead); build-time overlap refusal; variadic set; product
+operators; Traversal implementations (V6); repr of products (V9).
+```
 ## Appendix: probes
 
 All run with `uv run python` on this branch.
@@ -289,6 +447,14 @@ MD(val=5)`.
 
 **mypy (§2.2):** `uv run mypy --strict sl.py`. Six expected errors, all on the
 lines marked `# E expected`, and the `reveal_type` notes quoted above.
+
+**Names (§5, round 2):** `uv run mypy --strict names.py`, with no errors:
+- `at(Entry).field(lambda e: (e.val, e.note))` → `Lens[Entry, tuple[int, str]]`
+  with today's signature.
+- `at(Entry).field(lambda e: e.coords)` → `Lens[Entry, tuple[int, int]]`: the
+  same static shape.
+- An overloaded `fields(Callable[[A], tuple[*Ts]])` / `fields(*PathLike)`
+  resolves to `tuple[int, str]` and `tuple[Any, ...]` respectively.
 
 **Prototype (§2.5):**
 
