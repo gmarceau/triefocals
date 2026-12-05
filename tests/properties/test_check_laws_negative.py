@@ -7,24 +7,24 @@ Each property builds a deliberately broken lens with the public constructor
 1. getter/setter disagree: the setter writes a different key (or an off-by-one
    value) than the getter reads -> ``set-get``;
 2. a setter that mutates ``s`` (returning ``s`` itself or a copy) -> ``mutated``;
-3. a setter that drops the sibling keys of the focus -> NOT caught (finding
-   triefocals-5l3.2, xfail below);
+3. a setter that drops the sibling keys of the focus -> ``set-set (restore)``;
 4. a setter that returns the wrong root:
    - ignores the write and returns ``s`` -> ``set-get``;
    - returns a stale root (the focus written into a captured baseline, so the
-     rest of ``s`` is lost) -> NOT caught (same gap as 3, triefocals-5l3.2);
+     rest of ``s`` is lost) -> ``set-set (restore)``, as 3;
    - returns the inner node instead of the root -> ``set-get``: the post-set
      read cannot run, and ``check_laws`` reports that as an ``AssertionError``
      naming set-get, keeping the lens's exception as the cause instead of
      leaking it (finding triefocals-5l3.3; fixed in testing.py, unmarked below).
 
-Why 3 and the stale root slip through: the engine's identity short-circuit
-(``Custom.over`` returns ``obj`` when the written value *is* the one read)
-means ``set(s, get(s))`` never calls the broken setter, so get-set holds; and
-set-get / set-set only compare foci or two outputs of the same broken setter,
-which agree. The law that exposes them, ``set(set(s, a), get(s)) == s`` (a
-consequence of set-set + get-set), is not checked when ``b`` differs from the
-current focus - which the ``check_laws`` docstring tells callers to ensure.
+Why 3 and the stale root need the restore round-trip: the engine's identity
+short-circuit (``Custom.over`` returns ``obj`` when the written value *is* the
+one read) means ``set(s, get(s))`` never calls the broken setter, so get-set
+holds; and set-get / set-set only compare foci or two outputs of the same broken
+setter, which agree. ``check_laws`` therefore also runs the restore round-trip,
+``set(set(s, v), get(s)) == s`` with ``v`` = ``a`` then ``b`` (derived from
+set-set + get-set; finding triefocals-5l3.2, fixed in testing.py): only a setter
+that keeps the whole source can put it back together.
 
 Sources are a dict or a Map holding the focus under ``"k"`` (outside the PT-F2
 key alphabet, so siblings never collide with it) plus at least one sibling.
@@ -35,7 +35,6 @@ other and from every PT-F2 value (leaves are -9..9, bools, short strings, None).
 from collections.abc import Mapping
 from typing import Any
 
-import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from immutables import Map
@@ -150,14 +149,14 @@ def test_setter_mutates_a_sibling(s: dict[Any, Any], ab: list[int]) -> None:
 # ---- 3. setter drops sibling keys
 
 
-# Finding triefocals-5l3.2: the identity short-circuit hides a sibling-dropping
-# setter from get-set, and set-get/set-set cannot see it.
-@pytest.mark.xfail(strict=True, reason="triefocals-5l3.2")
+# Finding triefocals-5l3.2, fixed in testing.py: the restore round-trip
+# (set(set(s, v), get(s)) == s) runs last, after the primary laws and the
+# mutation check, so a sibling-dropping setter is named set-set (restore).
 @example({"a": 0, FOCUS: 0}, [100, 101])
 @given(sources(), writes)
 def test_setter_drops_siblings(s: Any, ab: list[int]) -> None:
     lens = Lens[Any, Any].of(_get_k, lambda s, v: type(s)({FOCUS: v}))
-    _expect_caught(lens, s, ab[0], ab[1], "law")
+    _expect_caught(lens, s, ab[0], ab[1], "set-set (restore)")
 
 
 # ---- 4. setter returns the wrong root
@@ -169,15 +168,15 @@ def test_setter_ignores_write(s: Any, ab: list[int]) -> None:
     _expect_caught(lens, s, ab[0], ab[1], "set-get")
 
 
-# Finding triefocals-5l3.2 (same gap as dropped siblings): a setter writing into a
-# stale baseline instead of s loses the rest of s unnoticed.
-@pytest.mark.xfail(strict=True, reason="triefocals-5l3.2")
+# Finding triefocals-5l3.2 (same gap as dropped siblings), fixed in testing.py:
+# a setter writing into a stale baseline instead of s loses the rest of s,
+# which only the restore round-trip sees.
 @example({"a": 0, FOCUS: 0}, [100, 101])
 @given(sources(), writes)
 def test_setter_returns_stale_root(s: Any, ab: list[int]) -> None:
     baseline = _drop(s, next(k for k in s if k != FOCUS))
     lens = Lens[Any, Any].of(_get_k, lambda _s, v: _assoc(baseline, FOCUS, v))
-    _expect_caught(lens, s, ab[0], ab[1], "law")
+    _expect_caught(lens, s, ab[0], ab[1], "set-set (restore)")
 
 
 def _nested(s: Any) -> Any:

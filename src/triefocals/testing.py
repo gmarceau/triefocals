@@ -1,7 +1,8 @@
 """Law checks for user-built optics, for use in your own tests.
 
-``check_laws`` (V4) checks the three lens laws on concrete values;
-``check_traversal_laws`` (V6) the traversal laws.
+``check_laws`` (V4) checks the three lens laws plus the derived restore
+round-trip (which catches a setter that loses the rest of the source) on
+concrete values; ``check_traversal_laws`` (V6) the traversal laws.
 """
 
 import copy
@@ -27,18 +28,28 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
     * set-set: ``lens.set(lens.set(s, a), b) == lens.set(s, b)``. The same holds
       for a write that raises during set-set (the doubled write through a broken
       setter), reported as an ``AssertionError`` naming set-set.
+    * set-set (restore), when ``lens.has(s)``: after writing a foreign value
+      ``v`` (``a``, then ``b``), putting the current focus back must rebuild the
+      source exactly: ``lens.set(lens.set(s, v), lens.get(s)) == s``. This
+      round-trip follows from set-set + get-set, and it catches what the others
+      cannot: the identity short-circuit means get-set never calls a setter at
+      all for ``set(s, get(s))``, and set-get / set-set only compare foci or two
+      outputs of the same broken setter. It reports an ``AssertionError`` naming
+      set-set (restore) when the setter drops the siblings of its focus, or
+      writes the focus into a captured baseline instead of into ``s``.
 
     Raises ``AssertionError`` naming the failed law and the values involved; returns
     ``None`` when all hold. Also checks that ``s`` is not mutated (compared to a
     snapshot taken with ``==``-preserving ``copy.deepcopy``). Works for any lens:
     built-in steps, ``.field``, ``Lens.of`` (where it is the useful part: it catches
     a getter/setter pair that disagree), and ``.check`` lenses from V5. Pick ``a`` and
-    ``b`` distinct from each other and from the current focus, or set-set and set-get
-    can pass vacuously.
+    ``b`` distinct from each other and from the current focus, or set-get, set-set
+    and the restore round-trip can pass vacuously.
     """
     snapshot = copy.deepcopy(s)
 
-    if lens.has(s):
+    has = lens.has(s)
+    if has:
         cur = lens.get(s)
         back = lens.set(s, cur)
         assert back == s, f"get-set law failed for {lens!r}: set(s, get(s)) = {back!r} != s = {s!r}"
@@ -68,7 +79,8 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
         assert got == v, f"set-get law failed for {lens!r}: get(set(s, {v!r})) = {got!r}"
 
     try:
-        twice = lens.set(lens.set(s, a), b)
+        inner = lens.set(s, a)
+        twice = lens.set(inner, b)
         once = lens.set(s, b)
     except Exception as e:
         raise AssertionError(
@@ -81,6 +93,23 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
     )
 
     assert s == snapshot, f"{lens!r} mutated its source: {s!r} != snapshot {snapshot!r}"
+
+    if has:
+        # Restore round-trip, last: after these checks s is the snapshot, so it
+        # was not mutated and ``cur`` is still its focus. A write that raises
+        # here is reported like the set-set writes, never leaked.
+        for v, after in ((a, inner), (b, once)):
+            try:
+                restored = lens.set(after, cur)
+            except Exception as e:
+                raise AssertionError(
+                    f"set-set (restore) law failed for {lens!r}: set(set(s, {v!r}), "
+                    f"get(s) = {cur!r}) raised {type(e).__qualname__}: {e}"
+                ) from e
+            assert restored == s, (
+                f"set-set (restore) law failed for {lens!r}: set(set(s, {v!r}), "
+                f"get(s) = {cur!r}) = {restored!r} != s = {s!r}"
+            )
 
 
 def check_traversal_laws[S, A](t: Traversal[S, A], s: S, a: A, b: A) -> None:
