@@ -28,7 +28,7 @@ below are revised to match. Only the builder names are still open (§5), and
 
 ## 1. The premise is false: raw paths already address record attributes
 
-The LC 155 friction note (`examples/leetcode/0155_min_stack.py`, "dataclass
+The LC 155 friction note (`examples/leetcode/test_0155_min_stack.py`, "dataclass
 attributes are not path tokens... no `["items", 3, "val"]` read") is wrong.
 `Prop` steps dispatch through `pydash.helpers.base_get`, which falls back to
 `getattr`. Writes go through `_containers.store` → `copy.replace` /

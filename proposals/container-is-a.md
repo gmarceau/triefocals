@@ -3,7 +3,7 @@
 Spike `triefocals-4az.32`. This is a proposal only. Nothing in `src/` changes here.
 I probed every behaviour claim below on this branch (base `b61f99f`, Python
 3.13.14, immutables 0.21, pydash 8.1.0, pydantic 2.14.4, mypy `--strict`). The
-probes import `PArray` from `examples/leetcode/0155_min_stack.py` with
+probes import `PArray` from `examples/leetcode/test_0155_min_stack.py` with
 `importlib`. Any shims live only in the probe scripts, which the appendix
 summarizes.
 
@@ -547,7 +547,7 @@ So the line is not "opaque vs transparent". It is **who owns the write rule**:
 
 All run with `uv run python` (or `uv run mypy --strict`) from the worktree.
 Each script loads `PArray` / `Entry` with
-`importlib.util.spec_from_file_location("lc155", "examples/leetcode/0155_min_stack.py")`
+`importlib.util.spec_from_file_location("lc155", "examples/leetcode/test_0155_min_stack.py")`
 and defines `product(*ls)` as the `Lens.of` fold from
 `attributes-in-paths-and-struct-lenses.md` §2.5.
 

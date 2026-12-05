@@ -142,7 +142,7 @@ user `Lens.of` view, so the `Lens.of` docstring should say so (follow-up note).
 **What a Traversal cannot do:** change the number of foci. Push and pop go
 through the lens (`rows.update(...)`), which rebuilds every column in O(n)
 (ASSUMPTION A3). O(1)-amortised append through the view would need a
-persistent-sequence vertical; the `0155_min_stack.py` friction notes already
+persistent-sequence vertical; the `test_0155_min_stack.py` friction notes already
 flag one as library-worthy.
 
 **Natives:** each is one new step, with no change to `then` or the engine
