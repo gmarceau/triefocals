@@ -265,8 +265,10 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    sentinels' outward pointers are `NIL = -3`. `merge_with` would hand every
    pointer collision to combine — wrong tool; plain merge's "source scalar
    replaces" is pointer assignment.
-6. Typing: raw-path `tf.get` returns Any (hence `int(...)` helpers); a
-   wrong-typed `put(k, "7")` or dict source slips in silently. V5
+6. Typing: raw-path `tf.get` returns Any; the helpers annotate the read
+   (`prev: int = tf.get(...)`) and `run` parses the untyped LeetCode args (a
+   `match` per op), but a direct wrong-typed `put(k, "7")` or dict source
+   still slips in silently. V5
    `.check(T)` or checked merge (`triefocals-4az.35`) would catch both;
    the tests' `order()` walk asserts every node is a Map. **OPEN**.
 7. Complexity: merge walks only the source's entries, so every op is O(1)

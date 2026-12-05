@@ -21,7 +21,7 @@ Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar
 
 import pytest
 from hypothesis import given, settings
@@ -76,11 +76,13 @@ class PArray(Generic[T]):
             raise IndexError(f"PArray index {i} out of range for length {len(self)}")
 
     def __len__(self) -> int:
-        return int(tf.get(self._m, SIZE))
+        n: int = tf.get(self._m, SIZE)
+        return n
 
     def get(self, i: int) -> T:
         self._check(i)
-        return cast(T, tf.get(self._m, _slot(i)))
+        v: T = tf.get(self._m, _slot(i))
+        return v
 
     def set(self, i: int, v: T) -> "PArray[T]":
         self._check(i)
@@ -96,7 +98,7 @@ class PArray(Generic[T]):
             # Without this guard, update("size") goes negative and unset of a
             # missing key is a silent no-op (pydash semantics).
             raise IndexError("pop from empty PArray")
-        v = cast(T, tf.get(self._m, _slot(n - 1)))
+        v: T = tf.get(self._m, _slot(n - 1))
         m = tf.update(tf.unset(self._m, _slot(n - 1)), SIZE, lambda k: k - 1)
         return v, self._wrap(m)
 
@@ -105,11 +107,13 @@ class PArray(Generic[T]):
         n = len(self)
         if n == 0:
             raise IndexError("last of empty PArray")
-        return cast(T, tf.get(self._m, _slot(n - 1)))
+        v: T = tf.get(self._m, _slot(n - 1))
+        return v
 
     def __iter__(self) -> Iterator[T]:
         for i in range(len(self)):
-            yield cast(T, tf.get(self._m, _slot(i)))
+            v: T = tf.get(self._m, _slot(i))
+            yield v
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, PArray) and self._m == other._m
@@ -147,13 +151,29 @@ class MinStack:
         return self._stack.last().min_so_far
 
 
-def run(ops: list[str], args: list[list[int]]) -> list[int | None]:
-    """LeetCode-style driver: ops[0] is the constructor."""
-    assert ops[0] == "MinStack"
+def run(ops: list[str], args: list[list[object]]) -> list[int | None]:
+    """LeetCode-style driver: ops[0] is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the stack only ever
+    stores well-typed values.
+    """
+    assert ops[0] == "MinStack" and args[0] == []
     stack = MinStack()
     out: list[int | None] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(stack, op)(*a))
+        result: int | None = None
+        match op, a:
+            case "push", [int() as val]:
+                stack.push(val)
+            case "pop", []:
+                stack.pop()
+            case "top", []:
+                result = stack.top()
+            case "getMin", []:
+                result = stack.getMin()
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
     return out
 
 

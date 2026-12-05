@@ -54,15 +54,18 @@ EMPTY: Nodes = Map({HEAD: Map(prev=NIL, next=TAIL), TAIL: Map(prev=HEAD, next=NI
 
 
 def _prev(nodes: Nodes, k: int) -> int:
-    return int(tf.get(nodes, [k, "prev"]))
+    prev: int = tf.get(nodes, [k, "prev"])
+    return prev
 
 
 def _next(nodes: Nodes, k: int) -> int:
-    return int(tf.get(nodes, [k, "next"]))
+    next: int = tf.get(nodes, [k, "next"])
+    return next
 
 
 def _value(nodes: Nodes, k: int) -> int:
-    return int(tf.get(nodes, [k, "value"]))
+    value: int = tf.get(nodes, [k, "value"])
+    return value
 
 
 def _unlink(nodes: Nodes, k: int) -> Nodes:
@@ -207,13 +210,29 @@ def order(c: AnyLRU) -> list[int]:
     return fwd
 
 
-def run(cls: type[AnyLRU], ops: list[str], args: list[list[int]]) -> list[int | None]:
-    """Replay a LeetCode-style op list; the first op is the constructor."""
+def run(cls: type[AnyLRU], ops: list[str], args: list[list[object]]) -> list[int | None]:
+    """Replay a LeetCode-style op list; the first op is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the cache only ever
+    stores well-typed values.
+    """
     assert ops[0] == "LRUCache"
-    c = cls(*args[0])
+    match args[0]:
+        case [int() as capacity]:
+            c = cls(capacity)
+        case _:
+            raise ValueError(f"bad constructor args: {tuple(args[0])}")
     out: list[int | None] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(c, op)(*a))
+        result: int | None = None
+        match op, a:
+            case "get", [int() as key]:
+                result = c.get(key)
+            case "put", [int() as key, int() as value]:
+                c.put(key, value)
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
         order(c)
     return out
 
