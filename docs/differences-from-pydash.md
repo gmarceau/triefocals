@@ -243,3 +243,51 @@ assert m.update_path("a.b", lambda n: n + 1) == Map(a=Map(b=2))  # type: ignore[
 assert m.unset_path("a.b") == Map(a=Map())  # type: ignore[attr-defined]
 assert not hasattr(m, "has_all_path")
 ```
+
+## 11. `merge` is pure, and strict at the top level
+
+**pydash:** `merge(obj, *sources)` deep-merges into `obj` in place (nested
+dicts and lists too) and returns it. Only `dict` and `list` merge; a `tuple` on
+either side is replaced. At the top level it is lenient: a scalar source is
+ignored, a trailing callable becomes a `merge_with` customizer, and a source of
+the other family is written into `obj` key by key
+(`merge({"a": 1}, [9])` gives `{"a": 1, 0: 9}`).
+
+**triefocals:** `merge` returns a new object, sharing everything it didn't
+change; a merge that changes nothing returns `obj` itself. `Map` merges with
+`dict` and `tuple` with `list`, in any mix, and the destination's container
+type wins. A mapping merges field by field into a namedtuple or dataclass.
+A source that can't be merged into `obj` as a whole raises `TypeError`. Keys
+match exactly, so `'0'` and `0` stay separate keys. The rest is as in pydash:
+lists merge index by index, a `None` source value overwrites, `merge(None, ...)`
+is `None` and `None` sources are skipped. Merging is iterative, so very deep
+data doesn't hit the recursion limit.
+
+```python
+import dataclasses
+
+import pytest
+from immutables import Map
+
+from triefocals import merge
+
+d = {"a": {"b": 1}, "xs": [1, 2, 3]}
+assert merge(d, {"a": {"c": 2}, "xs": [9]}) == {"a": {"b": 1, "c": 2}, "xs": [9, 2, 3]}
+assert d == {"a": {"b": 1}, "xs": [1, 2, 3]}  # pydash would have changed d
+assert merge(d, {"a": {"b": 1}}) is d  # nothing changed
+
+m = Map(a=Map(b=1), xs=(1, 2, 3))
+assert merge(m, {"a": {"c": 2}, "xs": [9]}) == Map(a=Map(b=1, c=2), xs=(9, 2, 3))
+
+
+@dataclasses.dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+
+assert merge(Map(p=Point(1, 2)), Map(p=Map(y=5))) == Map(p=Point(1, 5))
+
+with pytest.raises(TypeError):
+    merge({"a": 1}, [9])
+```
