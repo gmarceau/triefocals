@@ -7,11 +7,12 @@ State is two immutables.Map values, read and written only through triefocals:
   token addresses a Map's int key directly, no lens needed.
 * ``trips``: Map[start -> Map[end -> Map('total': int, 'count': int)]].
   Station names are arbitrary user text, so they are spelled ONLY with lens
-  ``.key(name)`` steps - the one fully literal spelling (see friction 1);
-  the fixed field names are joined with ``// "total"``.
+  ``.key(name)`` steps when read (the one fully literal path spelling, see
+  friction 1) and as exact keys of a merge source when written (friction 8);
+  the fixed field names are plain keys.
 
 An alternative ``trips_by_pair`` Map keyed by a ``(start, end)`` tuple is kept
-in parallel via a ``.key((start, end))`` lens step, to exercise tuple keys; the
+in parallel (exact tuple keys of a merge source), to exercise tuple keys; the
 two must always agree (checked in ``_consistent``).
 
 ## Friction notes
@@ -48,13 +49,15 @@ two must always agree (checked in ``_consistent``).
 5. Incrementing two counters (total, count) at one leaf Map is two
    ``update`` calls, each re-walking start/end. Reusing a lens prefix
    ``pair = at().key((s, e))`` reads well, but the first try,
-   ``pair / "total"`` (plumbum-style, as ``/``'s docstring suggests), crashes
+   ``pair / "total"`` (plumbum-style, as ``/``'s docstring suggests), crashed
    with ``AttributeError: 'str' object has no attribute 'steps'`` - ``/``
-   takes only a Lens; strings need ``//``. Either ``/`` should accept
-   PathLike or reject it with a TypeError naming ``//``. (Fixed since:
-   ``/`` accepts PathLike - triefocals-4az.24.) update's
-   ``default=`` handled the "first trip of this pair" case cleanly,
-   including creating the missing intermediate Maps.
+   took only a Lens; strings needed ``//``. update's ``default=`` handled the
+   "first trip of this pair" case cleanly, including creating the missing
+   intermediate Maps.
+   FIXED by triefocals-4az.24 (commit 55eb6df): ``lens / "a.b"`` now converts
+   the raw path like ``//`` does (``pair / "total" == pair // "total"``), and
+   both operators raise a TypeError naming the accepted kinds otherwise.
+   The two-update spelling itself is superseded by friction 8.
 6. Lens repr is the dataclass form ``Lens(steps=(Prop(key=...),...))``, not
    pydash notation; mildly noisy when debugging (design says pydash notation
    where possible - presumably later work).
@@ -62,6 +65,21 @@ two must always agree (checked in ``_consistent``).
    file passes strict as-is. The free functions kept the types simple (get
    returns Any for raw paths, so the ``int(...)``/``str(...)`` casts below are
    for readers, not the checker).
+8. (Follow-up, triefocals-8q8.4) checkOut's four ``update`` calls became two
+   ``merge_with(.., combine=_add)`` calls, one per spelling. Where start/end
+   is missing, merge places the source's own subtree (the bead text said it
+   "creates" intermediates; it does not), so ``default=0`` disappears;
+   the counters are scalar collisions, so ``combine`` sums them; and the
+   source is a Map with exact keys, so station text and tuple keys are never
+   parsed as paths - safer than friction 1's token lists and no lens needed.
+   Catch: merge places a missing source value *untouched*, so the obvious
+   dict-literal source (``{start: {end: {"total": d, "count": 1}}}``) leaves
+   plain ``dict`` nodes inside the Map tree on the first trip of a pair
+   (then ``get(trips, [s, e]) == Map(total=.., count=..)`` is False, and the
+   declared Map types lie). The sources must be spelled with ``Map(...)`` at
+   every level - noisier (and mypy needs an annotated local to infer a
+   tuple-keyed ``Map({...})`` literal); a merge option to coerce placed
+   values into the destination's family would remove it.
 """
 
 from __future__ import annotations
@@ -71,8 +89,8 @@ from immutables import Map
 import triefocals as tf
 
 
-def _inc(n: int) -> int:
-    return n + 1
+def _add(d: int, s: int) -> int:
+    return d + s
 
 
 class UndergroundSystem:
@@ -91,18 +109,16 @@ class UndergroundSystem:
         self.checked_in = tf.unset(self.checked_in, [id])
         duration = t - t0
 
-        # Nested spelling: a literal .key() lens per station, update with
-        # default= for the first trip of a pair (creates intermediate Maps).
-        leg = tf.at().key(start).key(stationName)
-        self.trips = tf.update(self.trips, leg // "total", lambda s: s + duration, default=0)
-        self.trips = tf.update(self.trips, leg // "count", _inc, default=0)
-
-        # Tuple-key spelling: a lens prefix reused for both counters.
-        pair = tf.at().key((start, stationName))
-        self.trips_by_pair = tf.update(
-            self.trips_by_pair, pair // "total", lambda s: s + duration, default=0
-        )
-        self.trips_by_pair = tf.update(self.trips_by_pair, pair // "count", _inc, default=0)
+        # One merge_with per spelling (friction 8): a missing start/end takes
+        # the source's subtree as-is, and the counters collide as scalars, so
+        # combine sums them - no default= bookkeeping. The source is a Map
+        # with exact keys, so station text never goes through path parsing.
+        # Map (not dict) sources: merge places a missing source value
+        # untouched, so a dict source would leave dict leaves in the Map tree.
+        trip = Map(total=duration, count=1)
+        self.trips = tf.merge_with(self.trips, Map({start: Map({stationName: trip})}), combine=_add)
+        by_pair: Map[tuple[str, str], Map[str, int]] = Map({(start, stationName): trip})
+        self.trips_by_pair = tf.merge_with(self.trips_by_pair, by_pair, combine=_add)
 
     def getAverageTime(self, startStation: str, endStation: str) -> float:
         leaf = tf.get(self.trips, tf.at().key(startStation).key(endStation))
