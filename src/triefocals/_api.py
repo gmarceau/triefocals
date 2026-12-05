@@ -47,7 +47,7 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 """
 
 from collections.abc import Callable, Hashable
-from typing import Any, cast, overload
+from typing import Any, TypeAliasType, cast, overload
 
 from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
@@ -67,6 +67,8 @@ __all__ = ["PathLike", "at", "get", "has", "has_all", "path", "set_", "unset", "
 def at() -> Lens[Any, Any]: ...
 @overload
 def at[T](tp: type[T], /) -> Lens[T, T]: ...
+@overload
+def at(tp: TypeAliasType, /) -> Lens[Any, Any]: ...
 def at(tp: object = None, /) -> Lens[Any, Any]:
     """The identity lens: the start of every builder chain.
 
@@ -75,10 +77,21 @@ def at(tp: object = None, /) -> Lens[Any, Any]:
     ``at(Inventory).field(lambda i: i.counts).key("apples")`` is
     ``Lens[Inventory, int]``. ``T`` is not checked at runtime; it is kept in
     ``Lens.root`` for repr only. ``at()`` is ``Lens[Any, Any]``, for untyped chains.
+    A PEP 695 alias (``type State = Map[int, User]``; ``at(State)``) is accepted but
+    untyped (``Lens[Any, Any]``): mypy cannot unwrap the alias to ``type[T]``.
+
+    ``at`` takes a type, never a path: a path-like value (``str``, ``int``, ``list``,
+    e.g. ``at("grid")``) raises ``TypeError``. Spell that ``path("grid")`` or
+    ``at().key("grid")``.
 
     The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
     ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
     """
+    if isinstance(tp, (str, int, list)):
+        raise TypeError(
+            f"at() takes a type, not a path: got {tp!r}. "
+            f"For a lens over a path use path({tp!r}), or at().key(k) for one exact key."
+        )
     return Lens((), root=tp)
 
 

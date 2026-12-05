@@ -248,3 +248,23 @@ def test_free_functions_typed_lens_end_to_end() -> None:
     with pytest.raises(TypeError):
         unset(inv, at(Inventory).attr("counts"))
     assert unset(inv, apples) == Inventory(Map())
+
+
+# triefocals-4az.40: at("grid") was the identity lens with root="grid" (writes landed at the root).
+type _State = Map[int, Inventory]
+
+
+@pytest.mark.parametrize("bad", ["grid", "a.b", 0, 3, True, ["grid", 0]])
+def test_at_rejects_path_like(bad: Any) -> None:
+    with pytest.raises(TypeError, match=r"at\(\) takes a type, not a path"):
+        at(bad)
+
+
+def test_at_accepts_type_forms() -> None:
+    assert at().root is None
+    assert at(int).root is int
+    assert at(Map[str, int]).root == Map[str, int]
+    assert at(type(None)).root is type(None)
+    lens = at(_State).key(1)
+    assert_type(at(_State), Lens[Any, Any])
+    assert lens.get(Map({1: Inventory(Map())})) == Inventory(Map())
