@@ -12,7 +12,7 @@ import pydash
 import pytest
 from immutables import Map
 
-from triefocals import get, has, has_all, set_, unset, update
+from triefocals import at, get, has, has_all, path, set_, unset, update
 
 
 @dataclasses.dataclass(frozen=True)
@@ -127,6 +127,14 @@ def test_empty_path_addresses_root() -> None:
     assert set_(NESTED, [], 5) == 5
 
 
+# triefocals-4az.29: the root is present but unremovable (the whole object is not
+# stored under anything), like a record field - TypeError under every spelling.
+@pytest.mark.parametrize("spelling", [[], path([]), at().path([]), at() // [], at()], ids=repr)
+def test_unset_empty_path_raises_type_error(spelling: Any) -> None:
+    with pytest.raises(TypeError):
+        unset(NESTED, spelling)
+
+
 # --- update --------------------------------------------------------------------
 
 
@@ -205,7 +213,6 @@ def test_unset_missing_path_is_identity() -> None:
     assert unset(m, "a.x") is m
     assert unset(m, "q.r") is m
     assert unset(m, "n.r") is m
-    assert unset(m, []) is m
 
 
 def test_unset_sequence_shifts() -> None:

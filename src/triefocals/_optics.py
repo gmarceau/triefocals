@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Hashable
-from typing import Any, cast, overload
+from typing import Any, Final, cast, overload
 
 from immutables import Map
 from pydantic import TypeAdapter
@@ -75,6 +75,15 @@ from triefocals._record import record
 from triefocals._steps import Check, Custom, Prop, Shorthand, Step
 
 __all__ = ["Lens", "Traversal"]
+
+_UNSET_EMPTY: Final = (
+    "cannot unset the empty path: it is the whole object, not a value stored under "
+    "anything, so there is nothing to remove"
+)
+"""The ``TypeError`` for ``unset`` of the root, shared by every spelling so they all
+agree: ``Lens.unset`` on the identity lens, and ``triefocals.unset`` on a raw ``[]``
+(which parses to the same empty steps, ``path([])`` / ``at().path([])`` / ``at() // []``
+included)."""
 
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 """pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
@@ -269,13 +278,16 @@ class Lens[S, A](_Optic):
         Missing focus (or missing/``None`` intermediate) -> ``s`` itself; nothing is
         created. Removing a sequence element shifts later ones down. A focus that
         can't be removed -> ``TypeError``: a dataclass/namedtuple/record field
-        (``.attr``/``.field`` on a record), or a ``Lens.of`` focus.
+        (``.attr``/``.field`` on a record), a ``Lens.of`` focus, or this identity lens —
+        zero steps focus the whole object, which nothing stores, so the root raises
+        the same ``TypeError`` as every other spelling of the empty path
+        (``unset(s, [])``, docs section 7).
 
         Checks don't validate anything on unset; a trailing ``.check`` is see-through
         (``at().path("a", int).unset(s)`` removes ``a`` whatever its value).
         """
         if not self.steps:
-            raise TypeError("cannot unset the identity lens: nothing to remove the source from")
+            raise TypeError(_UNSET_EMPTY)
         new = over(self.steps, s, lambda old, key, parent: DELETE, Ctx(create=False))
         return cast("S", new)
 

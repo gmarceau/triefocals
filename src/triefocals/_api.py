@@ -53,7 +53,7 @@ from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
-from triefocals._optics import Lens, Traversal
+from triefocals._optics import Lens, Traversal, _UNSET_EMPTY
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 
@@ -273,8 +273,16 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
     dataclass, namedtuple or other fixed-shape object can't be removed ->
     ``TypeError`` (so is a ``Lens.of`` focus). Keeps ``obj``'s static type. With a
     traversal, every focus is removed (``traversal.unset(obj)``).
+
+    The empty path is not a missing path: it is ``obj`` itself (section 7), which
+    nothing stores, so there is no slot to remove -> ``TypeError``, the same under
+    every spelling (raw ``[]`` as much as ``path([])`` / ``at()``, like the lens
+    methods always did). pydash's ``unset`` is a silent no-op there instead.
     """
     if isinstance(path, (Lens, Traversal)):
         return path.unset(obj)
-    new = over(parse(path), obj, lambda old, key, parent: DELETE, Ctx(create=False))
+    steps = parse(path)
+    if not steps:
+        raise TypeError(_UNSET_EMPTY)
+    new = over(steps, obj, lambda old, key, parent: DELETE, Ctx(create=False))
     return obj if new is DELETE else cast("S", new)

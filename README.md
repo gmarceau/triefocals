@@ -206,7 +206,8 @@ The operations behave like the functions on raw paths:
   `default=`, which `f` then receives. Like a pydash callback, `f` is called by
   arity: `f(value)`, `f(value, key)` or `f(value, key, parent)`.
 - `has(s)` tests whether the focus exists; `unset(s)` removes it, and returns
-  `s` itself when it is missing.
+  `s` itself when it is missing. The identity lens has nothing to remove:
+  `unset` is a `TypeError` there, like for the raw empty path.
 
 ```python
 import pytest
@@ -442,7 +443,7 @@ Paths parse exactly as in pydash (pydash's own parser is used). What a call
 4. An existing `None` intermediate is replaced, like a missing one.
 5. Writes go to the slot the read hit (`"a.0"` on an int key `0` writes key `0`).
 6. `unset` returns the new object, not a `bool`.
-7. `set_(obj, [], v)` returns `v`.
+7. The empty path is `obj` itself: `set_(obj, [], v)` returns `v`, and `unset` can't remove the root (`TypeError`).
 8. `get` and `update` raise `KeyError` on a missing path unless you pass a default; updaters must be callable.
 9. `[3]` is always an index; spell an int `Map` key with `at().key(3)`.
 10. `import triefocals.patch` adds `*_path` methods to `Map`.

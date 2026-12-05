@@ -81,7 +81,8 @@ def unset_path(self: Map[Any, Any], path: PathLike) -> Map[Any, Any]:
     """``m.unset_path(path)`` = ``triefocals.unset(m, path)``.
 
     The new ``Map`` without the value at ``path``; ``m`` itself if the path is
-    missing.
+    missing. The empty path can't be removed: ``TypeError``, exactly like every
+    other spelling of it.
     """
     return unset(self, path)
 

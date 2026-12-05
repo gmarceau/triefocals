@@ -161,17 +161,27 @@ with pytest.raises(TypeError):
 
 ## 7. The empty path is the whole object
 
-**pydash:** `set_(obj, [], v)` writes `v` under a `None` key.
+**pydash:** `set_(obj, [], v)` writes `v` under a `None` key, and `unset(obj, [])`
+is a silent no-op.
 
 **triefocals:** the empty path focuses on `obj` itself, so `set_` returns `v`.
+`unset` removes a focus *from its parent*, and the root has no parent, so the
+empty path is a focus that is present but unremovable, like a dataclass field
+(section 6): it raises `TypeError` — the same under every spelling, raw `[]` as
+much as `path([])` / `at()`.
 
 ```python
+import pytest
 from immutables import Map
 
-from triefocals import get, set_
+from triefocals import get, path, set_, unset
 
 assert set_(Map(a=1), [], 2) == 2
 assert get(Map(a=1), []) == Map(a=1)
+with pytest.raises(TypeError):
+    unset(Map(a=1), [])
+with pytest.raises(TypeError):
+    unset(Map(a=1), path([]))
 ```
 
 ## 8. Missing values raise, unless you pass a default
