@@ -229,7 +229,8 @@ def _over_props(steps: tuple[Prop, ...], obj: object, leaf: Leaf, ctx: Ctx) -> o
         spine.append((parent, key, v, child))
         parent = child
 
-    result = leaf(spine[-1][2], spine[-1][1], spine[-1][0])
+    leaf_parent, leaf_key, leaf_old, _entered = spine[-1]  # at the leaf, child is v
+    result = leaf(leaf_old, leaf_key, leaf_parent)
     for container, key, v, child in reversed(spine):
         if result is child and child is not v:
             result = v  # the container created for a missing/None came back unchanged
