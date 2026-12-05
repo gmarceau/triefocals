@@ -36,7 +36,7 @@ Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 import bisect
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -93,7 +93,8 @@ class SnapshotArray:
         _check_index(index, self._length)
         if not 0 <= snap_id < self._n_snaps():  # default=0 would hide this
             raise IndexError(f"snap_id {snap_id} not taken yet")
-        return int(tf.get(self._state, [*_snap(snap_id), index], default=0))
+        val: int = tf.get(self._state, [*_snap(snap_id), index], default=0)
+        return val
 
 
 def _push(old: History, new: History) -> History:
@@ -118,7 +119,7 @@ class SnapshotArrayHistory:
         self._state = tf.merge_with(self._state, src, combine=_push)
 
     def snap(self) -> int:
-        sid = int(tf.get(self._state, "snap_id"))
+        sid: int = tf.get(self._state, "snap_id")
         self._state = tf.update(self._state, "snap_id", lambda n: n + 1)
         return sid
 
@@ -126,7 +127,7 @@ class SnapshotArrayHistory:
         _check_index(index, self._length)
         if not 0 <= snap_id < tf.get(self._state, "snap_id"):
             raise IndexError(f"snap_id {snap_id} not taken yet")
-        hist = cast(History, tf.get(self._state, _hist(index), default=()))
+        hist: History = tf.get(self._state, _hist(index), default=())
         # Last entry with sid <= snap_id; (snap_id, inf) sorts after all of them.
         pos = bisect.bisect_right(hist, (snap_id, float("inf")))
         return hist[pos - 1][1] if pos else 0
@@ -156,12 +157,30 @@ def validate(sa: AnySnap) -> None:
 
 
 def run(impl: type[AnySnap], ops: list[str], args: list[list[int]]) -> list[int | None]:
-    """Replay a LeetCode-style op list; the first op is the constructor."""
+    """Replay a LeetCode-style op list; the first op is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the class only ever
+    stores well-typed values.
+    """
     assert ops[0] == "SnapshotArray"
-    sa = impl(*args[0])
+    match args[0]:
+        case [int() as length]:
+            sa = impl(length)
+        case _:
+            raise ValueError(f"bad constructor args: {tuple(args[0])}")
     out: list[int | None] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(sa, op)(*a))
+        result: int | None = None
+        match op, a:
+            case "set", [int() as index, int() as val]:
+                sa.set(index, val)
+            case "snap", []:
+                result = sa.snap()
+            case "get", [int() as index, int() as snap_id]:
+                result = sa.get(index, snap_id)
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
     return out
 
 

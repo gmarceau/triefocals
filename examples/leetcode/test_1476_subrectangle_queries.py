@@ -72,7 +72,8 @@ class SubrectangleQueries:
         self.state = s
 
     def getValue(self, row: int, col: int) -> int:
-        return int(tf.get(self.state, ["grid", row, col]))
+        val: int = tf.get(self.state, ["grid", row, col])
+        return val
 
 
 class SubrectangleQueriesMerge:
@@ -90,7 +91,8 @@ class SubrectangleQueriesMerge:
         self.state = tf.merge(self.state, Map(grid=source))
 
     def getValue(self, row: int, col: int) -> int:
-        return int(tf.get(self.state, ["grid", row, col]))
+        val: int = tf.get(self.state, ["grid", row, col])
+        return val
 
 
 class SubrectangleQueriesLazy:
@@ -109,7 +111,8 @@ class SubrectangleQueriesLazy:
         for r1, c1, r2, c2, v in reversed(history):
             if r1 <= row <= r2 and c1 <= col <= c2:
                 return v
-        return int(tf.get(self.state, ["grid", row, col]))
+        val: int = tf.get(self.state, ["grid", row, col])
+        return val
 
 
 # -- test helpers ----------------------------------------------------------------
@@ -142,13 +145,29 @@ def check_shape(q: AnySub, rows: int, cols: int) -> None:
 
 
 def run(cls: type[AnySub], ops: list[str], args: list[list[Any]]) -> list[int | None]:
-    """Replay a LeetCode-style op list; the first op is the constructor."""
+    """Replay a LeetCode-style op list; the first op is the constructor.
+
+    The untyped args are parsed here, at the boundary, so the class only ever
+    stores well-typed values.
+    """
     assert ops[0] == "SubrectangleQueries"
-    q = cls(*args[0])
-    rows, cols = len(args[0][0]), len(args[0][0][0])
+    match args[0]:
+        case [[*rectangle]]:
+            q = cls(rectangle)
+        case _:
+            raise ValueError(f"bad constructor args: {tuple(args[0])}")
+    rows, cols = len(rectangle), len(rectangle[0])
     out: list[int | None] = [None]
     for op, a in zip(ops[1:], args[1:], strict=True):
-        out.append(getattr(q, op)(*a))
+        result: int | None = None
+        match op, a:
+            case "updateSubrectangle", [int() as row1, int() as col1, int() as row2, int() as col2, int() as new]:
+                q.updateSubrectangle(row1, col1, row2, col2, new)
+            case "getValue", [int() as row, int() as col]:
+                result = q.getValue(row, col)
+            case _:
+                raise ValueError(f"bad op or args: {op}{tuple(a)}")
+        out.append(result)
         check_shape(q, rows, cols)
     return out
 
