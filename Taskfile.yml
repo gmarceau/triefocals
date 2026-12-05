@@ -14,3 +14,7 @@ tasks:
   typecheck:
     cmds:
       - uv run mypy src tests
+
+  fuzz:
+    cmds:
+      - HYPOTHESIS_PROFILE=deep uv run pytest tests/properties
