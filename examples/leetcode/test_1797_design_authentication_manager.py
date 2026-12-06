@@ -95,17 +95,18 @@ class AuthenticationManager:
         renew that made it.
         """
         q, tokens = self.queue.to_map(), self.tokens
-        start = self.queue.start
-        end = start + len(self.queue)
-        while start < end:
-            token_id: str | None = tf.get(q, [start], default=None)
-            if token_id is not None:  # None: a hole left by a renew
-                if tf.get(tokens, _token(token_id)).expiry > currentTime:
-                    break
-                tokens = tf.unset(tokens, _token(token_id))
-                q = tf.unset(q, [start])
-            start += 1
-        self.queue = PArray[str].from_map(q, start=start, size=end - start)
+        end = self.queue.start + len(self.queue)
+        for slot in range(self.queue.start, end):
+            token_id: str | None = tf.get(q, [slot], default=None)
+            if token_id is None:  # a hole left by a renew
+                continue
+            if tf.get(tokens, _token(token_id)).expiry > currentTime:
+                break  # slot is the first live entry
+            tokens = tf.unset(tokens, _token(token_id))
+            q = tf.unset(q, [slot])
+        else:  # no live entry (or an empty queue): the queue is now empty
+            slot = end
+        self.queue = PArray[str].from_map(q, start=slot, size=end - slot)
         self.tokens = tokens
 
 
