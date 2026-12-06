@@ -43,6 +43,8 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
 
 ## 0155 Min Stack (`test_0155_min_stack.py`)
 
+`PArray` now lives in `parray.py` (tests: `test_parray.py`), shared with 199.
+
 What the `PArray` wrapper hides (each was friction in an earlier version):
 
 - *Size bookkeeping* — v1 chained three writes per push (two slots + counter)
@@ -88,19 +90,26 @@ What it merely moves (still true underneath, **OPEN**):
 
 - No traversal (each/filter) yet: the DFS is hand-rolled recursion threading
   the state Map. Reads fine — one get/set_ per step. **OPEN** (V6).
-- "First value at depth d" is two writes (view + level counter) spelled
+- "First value at depth d" was two writes (view + level counter) spelled
   `tf.has` + `tf.set_`; a setdefault-style op (set-if-missing) would make it
-  one. `set_with`/`update_with` would not help. **OPEN**.
+  one. `set_with`/`update_with` would not help. **SUPERSEDED in the reference**:
+  the views state is now a `PArray[int]` (`parray.py`); a depth is new iff
+  `depth == len(views)`, one `append`. The set-if-missing gap itself is still
+  **OPEN** for Map state.
 - Mixed str/int token lists (`["views", d]`) read well; no `Lens.key` needed.
+  (Old Map state; no longer in the reference.)
 - Reading through a None child with a default works (`tf.get(node, ["left",
   "val"], None)` -> None); `tf.get(node, "left")` returning None is exactly
   the LC idiom.
 - Building from the LC array was the nicest part: `tf.set_(root, ["right",
-  "left"], node)` replaces a None slot, no hand-rebuilt spine.
-- Collecting the result is a range + `tf.get` comprehension: no
-  values-in-key-order op. Fine.
+  "left"], node)` replaces a None slot, no hand-rebuilt spine. (Superseded
+  in the reference: `build()` is now a bottom-up recursion - the node at
+  `values[i]`, the k-th non-None value, has children at `2k+1` / `2k+2` -
+  which needs no writes at all.)
+- Collecting the result was a range + `tf.get` comprehension: no
+  values-in-key-order op. Now `list(views)`.
 - Typing (since `triefocals-4az.25`): the node type is `Map[str, Any] | None`
-  (recursive node type needs a Map schema); mypy can't narrow `values[i]`
+  (recursive node type needs a Map schema). mypy can't narrow `values[i]`
   through `is not None`, so `build()` binds a local first.
 
 ## 1268 Search Suggestions System (`test_1268_search_suggestions_system.py`)
