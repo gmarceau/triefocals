@@ -165,7 +165,9 @@ What it merely moves (still true underneath, **OPEN**):
    (`triefocals-4az.23`).
 4. Two fields written together = one `set_` of a sub-Map. No multi-path set;
    check-out is get x2 + unset — no `pop` returning the removed value with the
-   new Map. **OPEN**.
+   new Map. **OPEN**. Since 2026-12-06 the record is a frozen
+   `CheckIn(station, t)` dataclass: check-in is one `set_` of a record and
+   check-out one typed `get` + `unset` (the missing `pop` is still OPEN).
 5. Two counter updates at one leaf re-walk the path. `pair / "total"`
    crashed with AttributeError. **FIXED** by `triefocals-4az.24` (commit
    55eb6df: `/` converts raw paths like `//`; both raise a useful TypeError).
@@ -185,8 +187,18 @@ What it merely moves (still true underneath, **OPEN**):
    value is placed *untouched*, so a dict-literal source leaves plain dicts in
    the Map tree (then `get(trips, [s, e]) == Map(...)` is False and Map
    annotations lie). Spell sources with `Map(...)` at every level (mypy needs
-   an annotated local for a tuple-keyed literal; the reference keeps it inside
-   the `_add_trip_by_pair` helper). **OPEN:** a merge option to
+   an annotated local for a tuple-keyed literal). **Since 2026-12-06** the
+   reference keeps only the nested `trips`: the duplicate tuple-keyed
+   `trips_by_pair` (and its `_add_trip_by_pair` helper) was dropped as
+   unneeded state; tuple keys stay covered by item 3 and the library's own
+   tests. The source is now a dict literal passed through a local recursive
+   `to_map` (`immutables.Map` is shallow; no deep converter exists in
+   immutables 0.21 or triefocals — cf. the explicit conversion helper in
+   `triefocals-4az.35`). Also since 2026-12-06 the leaf is a frozen
+   `Totals(total, count)` dataclass with `__add__`, merged with
+   `combine=operator.add`: a record SOURCE is a value (not deep-merged), so
+   combine gets the two records whole. That also retires the Map-leaf
+   catch for the leaf itself and gives `getAverageTime` typed fields. **OPEN:** a merge option to
    coerce placed values into the destination's family would remove it.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /

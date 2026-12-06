@@ -5,24 +5,31 @@ returns the mean duration of all completed trips from start to end.
 
 What this shows:
 
-- ``tf.merge_with(dest, source, combine=add)`` as a create-or-accumulate
-  update: where the path is missing the source subtree is placed as-is (no
-  ``default=``), where the counters collide ``combine`` sums them.
+- ``tf.merge_with(dest, source, combine=operator.add)`` as a
+  create-or-accumulate update: where the path is missing the source subtree
+  is placed as-is (no ``default=``); where two ``Totals`` records collide,
+  ``combine`` gets both whole (a record source is a value, not deep-merged)
+  and ``Totals.__add__`` sums them.
 - Exact-key ``Map(...)`` merge sources for user text: the keys are never
   parsed as paths, so station names like ``"St. Pancras"`` or ``"[0]"`` are
-  safe. Spell the source with ``Map`` at EVERY level - merge places a missing
-  source subtree untouched, so a dict literal would leave dicts in a Map tree.
+  safe. The source must be a Map at EVERY level - merge places a missing
+  source subtree untouched, so a bare dict literal would leave dicts in a Map
+  tree. The reference writes a dict literal and converts it with a small
+  recursive ``to_map`` (``immutables.Map(d)`` is shallow, and neither
+  immutables nor triefocals has a deep converter).
 - ``Lens.key(name)`` as the one fully literal way to READ data-derived keys
   (``tf.at().key(start).key(end)``); token lists still parse ``"[0]"`` -> 0.
-- Raw-path int tokens for int keys (``[id, "t"]``), and ``tf.unset`` to drop
-  a record.
-- Tuple keys: the same totals kept a second way, keyed by ``(start, end)``,
-  read with a one-token list ``[(start, end)]``.
+- Raw-path int tokens for int keys (``[id]``), and ``tf.unset`` to drop a
+  record; raw paths also reach a record's fields (``[id, "t"]``).
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
 
 from __future__ import annotations
+
+import operator
+from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -32,47 +39,55 @@ from immutables import Map
 import triefocals as tf
 
 
-def _add(d: int, s: int) -> int:
-    return d + s
+def to_map(d: dict[Any, Any]) -> Map[Any, Any]:
+    """``d`` with every nested dict turned into a Map, other values as is.
+
+    ``Map(d)`` is shallow, and merge places a missing source subtree as-is, so
+    a merge source must be a Map at every level.
+    """
+    return Map({k: to_map(v) if isinstance(v, dict) else v for k, v in d.items()})
+
+
+@dataclass(frozen=True, slots=True)
+class CheckIn:
+    """A customer still inside: where and when they checked in."""
+
+    station: str
+    t: int
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+    """Trips between two stations: summed duration and how many."""
+
+    total: int
+    count: int
+
+    def __add__(self, other: Totals) -> Totals:
+        return Totals(self.total + other.total, self.count + other.count)
 
 
 class UndergroundSystem:
     def __init__(self) -> None:
-        # id -> Map(station=str, t=int)
-        self.checked_in: Map[int, Map[str, object]] = Map()
-        # start -> end -> Map(total=int, count=int)
-        self.trips: Map[str, Map[str, Map[str, int]]] = Map()
-        # (start, end) -> Map(total=int, count=int); must always agree with trips
-        self.trips_by_pair: Map[tuple[str, str], Map[str, int]] = Map()
+        self.checked_in: Map[int, CheckIn] = Map()
+        # start -> end -> Totals
+        self.trips: Map[str, Map[str, Totals]] = Map()
 
     def checkIn(self, id: int, stationName: str, t: int) -> None:
-        # One set_ of a whole sub-Map: both fields land together.
-        self.checked_in = tf.set_(self.checked_in, [id], Map(station=stationName, t=t))
+        self.checked_in = tf.set_(self.checked_in, [id], CheckIn(stationName, t))
 
     def checkOut(self, id: int, stationName: str, t: int) -> None:
-        # Raw-path get returns Any; run() parsed the inputs, so these hold.
-        start: str = tf.get(self.checked_in, [id, "station"])
-        t0: int = tf.get(self.checked_in, [id, "t"])
+        # Raw-path get returns Any; run() parsed the inputs, so this holds.
+        entry: CheckIn = tf.get(self.checked_in, [id])
         self.checked_in = tf.unset(self.checked_in, [id])
 
-        trip = Map(total=t - t0, count=1)
-        self.trips = tf.merge_with(self.trips, Map({start: Map({stationName: trip})}), combine=_add)
-        self._add_trip_by_pair(start, stationName, trip)
-
-    def _add_trip_by_pair(self, start: str, end: str, trip: Map[str, int]) -> None:
-        """Add ``trip``'s total and count into the ``(start, end)`` counters.
-
-        Creates the counters on the pair's first trip (merge places the missing
-        source subtree as-is) and sums them field by field afterwards.
-        """
-        # mypy needs the annotation to infer a tuple-keyed Map literal.
-        source: Map[tuple[str, str], Map[str, int]] = Map({(start, end): trip})
-        self.trips_by_pair = tf.merge_with(self.trips_by_pair, source, combine=_add)
+        trip = Totals(total=t - entry.t, count=1)
+        source = to_map({entry.station: {stationName: trip}})
+        self.trips = tf.merge_with(self.trips, source, combine=operator.add)
 
     def getAverageTime(self, startStation: str, endStation: str) -> float:
-        leaf = tf.get(self.trips, tf.at().key(startStation).key(endStation))
-        assert leaf == tf.get(self.trips_by_pair, [(startStation, endStation)])
-        return float(tf.get(leaf, "total") / tf.get(leaf, "count"))
+        leaf: Totals = tf.get(self.trips, tf.at().key(startStation).key(endStation))
+        return leaf.total / leaf.count
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:
@@ -122,14 +137,14 @@ def test_official_example_1() -> None:
 
 
 def test_replay_a_different_ending_from_a_snapshot() -> None:
-    # Persistent state: save the three Maps, run on, restore, run differently.
+    # Persistent state: save the two Maps, run on, restore, run differently.
     u = example_1_up_to_first_queries()
-    snap = (u.checked_in, u.trips, u.trips_by_pair)
+    snap = (u.checked_in, u.trips)
     u.checkIn(10, "Leyton", 24)
     u.checkOut(10, "Waterloo", 38)
     assert u.getAverageTime("Leyton", "Waterloo") == pytest.approx(12.0)
 
-    u.checked_in, u.trips, u.trips_by_pair = snap
+    u.checked_in, u.trips = snap
     u.checkIn(45, "Leyton", 24)
     u.checkOut(45, "Waterloo", 32)
     assert u.getAverageTime("Leyton", "Waterloo") == pytest.approx(10.0)  # (12+10+8)/3
@@ -175,7 +190,6 @@ def test_station_names_that_look_like_path_syntax() -> None:
     # No accidental splitting or int-ification of station names.
     assert set(u.trips) == {"St. Pancras", "[0]", "42", "a\\.b"}
     assert set(tf.get(u.trips, tf.at().key("a\\.b"))) == {"[-1]"}
-    assert ("St. Pancras", "Kings.X") in u.trips_by_pair
 
 
 def test_why_token_lists_are_not_used_for_station_names() -> None:
@@ -196,8 +210,7 @@ def test_many_customers_large_ids_fractional_average_and_snapshots() -> None:
     u.checkOut(0, "Y", 12)
     assert u.getAverageTime("X", "Y") == pytest.approx(7 / 3)
     assert len(snapshot) == 2 and tf.get(snapshot, [10**6, "t"]) == 5
-    # The leaf is a real Map (Map-spelled merge sources), so == Map(...) holds.
-    assert tf.get(u.trips, ["X", "Y"]) == Map(total=7, count=3)
+    assert tf.get(u.trips, ["X", "Y"]) == Totals(total=7, count=3)
 
 
 def test_a_customer_still_inside_does_not_count() -> None:
@@ -233,4 +246,4 @@ def test_matches_a_dict_reference(events: list[tuple[int, str, int]]) -> None:
     assert set(u.checked_in) == set(inside)
     for (start, end), ds in durations.items():
         assert u.getAverageTime(start, end) == pytest.approx(sum(ds) / len(ds))
-    assert len(u.trips_by_pair) == len(durations)
+    assert sum(len(ends) for ends in u.trips.values()) == len(durations)
