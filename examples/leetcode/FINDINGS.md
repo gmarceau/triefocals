@@ -35,15 +35,23 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
 - **Dotted-path write trap** — `"items.3"` / `"45.t"` READS int key 3/45
   through the one-way str->int fallback, but on a fresh Map WRITES str key
   `"3"`/`"45"`. Token lists avoid the question. **OPEN** (pydash parity). See
-  155, 1396, 1797.
+  155, 1396, 1797. Switching the fallback off is planned in
+  `triefocals-4az.47`.
 - **Most-wanted missing ops**, in demand order across the five: conditional
-  update (set-if-missing, update-if), pop (get + unset in one op), multi-path
-  set, count/prune traversals (V6), typed paths (V5), append/push on index
-  paths, values-in-key-order. **OPEN**.
+  update (set-if-missing; update-if **REJECTED** 2026-12-06 — not in pydash,
+  and `update` already covers it, see 1797), pop (get + unset in one op),
+  multi-path set, count/prune traversals (V6; not for 1797, see there),
+  typed paths (V5), append/push on index paths, values-in-key-order.
+  **OPEN**.
 
 ## 0155 Min Stack (`test_0155_min_stack.py`)
 
-`PArray` now lives in `parray.py` (tests: `test_parray.py`), shared with 199.
+`PArray` now lives in `parray.py` (tests: `test_parray.py`), shared with 199
+and 1797. Its layout changed on 2026-12-06 to one flat Map: items at int
+keys `start..start+size-1`, `start`/`size` under private sentinel keys (so
+no item key can clash), with `to_map` / `from_map(m, *, start=, size=)` /
+`.start` for edits the interface can't express. The `["items", n]` /
+`"size"` spellings below describe the earlier nested layout.
 
 What the `PArray` wrapper hides (each was friction in an earlier version):
 
@@ -197,17 +205,39 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   the LC answer was right, but the reference now spells keys with
   `tf.at().key(token_id)`, and a test pins why. A numeric-looking id like
   `"7"` was safe only because the int fallback needs an existing int key.
+  **PLANNED** (`triefocals-4az.47`): a global setting + context manager to
+  switch the int fallback on (pydash/lodash parity) or off (discipline);
+  that bead reworks this solution to run with it off.
 - **renew**, two spellings tried: (a) `tf.get(tokens, key, default=0) > now`
   then `set_` — one read; the default doubles as "expired since forever".
   Kept. (b) `tf.has(...) and tf.get(...) > now` — two resolutions, longer.
-  `tf.update` doesn't fit (the new value ignores the old one and the guard is
-  conditional); a conditional update (update_if / a filter step) would make
-  renew one op. **OPEN**.
-- **countUnexpiredTokens** has no tf spelling: a fold over `tokens.values()`.
-  With V6 traversals it could read
-  `len(tf.get_all(tokens, at().each().filter(lambda e: e > now)))`. **OPEN**.
-- Expired entries are never pruned (would be `unset` per key in a loop — same
-  traversal gap). Memory grows with distinct ids, as in the naive LC solution.
+  **SETTLED (gmarceau, 2026-12-06): the two-step is fine; no `update_if`.**
+  `tf.update` can already be conditional: the updater gets the old value and
+  returning it unchanged returns the same Map. All an `update_if` would add is
+  "skip a missing key", which (a)'s guard already does (`update` without
+  `default=` raises KeyError; with `default=0` it writes the key). pydash has
+  no `update_if` (only `update` / `update_with`), so triefocals won't either.
+- **countUnexpiredTokens** is `len(tokens)` now that expired tokens are
+  collected (below). **SETTLED (gmarceau, 2026-12-06): no traversal lens
+  here** — it would look overengineered. Traversal lenses carry their weight
+  only when composed as first-class values; demos need harder problems
+  (`triefocals-4az.48`).
+- **Garbage collection** — implemented 2026-12-06, amortised O(1) per op. A
+  `PArray[str]` FIFO of token ids is sorted by expiry for free (times
+  strictly increase, ttl fixed). `tokens` maps id -> `Token(expiry, slot)`,
+  `slot` being the entry's absolute key in the PArray's Map; a renew deletes
+  the old entry **eagerly** (`unset([slot])` via
+  `PArray.to_map`/`from_map`), so the queue holds exactly one entry per live
+  token. Every op walks the front: steps over holes, unsets expired entries
+  and their tokens, stops at the first live one. Each slot is passed once;
+  each hole is paid for by the renew that made it. The Map holds only live
+  tokens; earlier it grew with every distinct id.
+  History: a first cut scanned all tokens per op (O(n)), rejected for its
+  big-O; a second kept stale entries and skipped them on pop with an
+  expiry-match guard, replaced by eager removal. `PArray` gained `popleft`
+  (items at keys `start..start+size-1`; content-based equality, since the
+  same elements can sit at different offsets) and `to_map`/`from_map`
+  (absolute keys never move, so they can be stored and edited directly).
 - **Patch install** — the epic's design says the `Map.*_path` methods install
   on plain `import triefocals`; they need `import triefocals.patch`
   (`Map().get_path` -> AttributeError otherwise). Doc/epic mismatch. **OPEN**

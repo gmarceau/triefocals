@@ -20,7 +20,6 @@ from dataclasses import dataclass
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from immutables import Map
 from parray import PArray
 
 
@@ -131,7 +130,7 @@ def test_earlier_state_is_a_free_snapshot() -> None:
     s.pop()
     s.pop()
     assert snap == PArray([Entry(1, 1)])
-    assert snap._m == Map(size=1, items=Map({0: Entry(1, 1)}))
+    assert snap.start == 0 and snap.to_map()[0] == Entry(1, 1)
 
 
 def test_replacing_an_entry_updates_top_and_min_together() -> None:

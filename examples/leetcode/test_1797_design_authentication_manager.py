@@ -10,21 +10,28 @@ What this shows:
   Raw paths are parsed: ``"a.b"`` splits on the dot, and even a one-token
   list re-parses bracket forms (``["[0]"]`` is int key ``0``, pydash parity).
 - ``tf.get(m, path, default)`` folding "missing" into an ordinary value:
-  ``default=0`` makes an unknown token behave like one that expired long ago,
-  so ``renew`` is one read and a guard.
-- Where triefocals stops today: a count over all values is a plain fold over
-  ``Map.values()`` (traversals are future work).
+  ``default=EXPIRED`` makes an unknown token behave like one that expired long
+  ago, so ``renew`` is one read and a guard.
+- Garbage collection in amortised O(1): a ``PArray`` (``parray.py``) FIFO of
+  token ids is sorted by expiry for free. Each token records its entry's
+  absolute key (``Token.slot``), so a renew deletes the old entry eagerly
+  through ``PArray.to_map`` / ``from_map`` - an edit the PArray interface
+  can't express. Every op walks the front, stepping over those holes,
+  ``tf.unset``ting expired tokens. The Map holds only live tokens and the
+  count is ``len``.
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from immutables import Map
+from parray import PArray
 
 import triefocals as tf
 
@@ -34,21 +41,72 @@ def _token(token_id: str) -> tf.Lens[Any, Any]:
     return tf.at().key(token_id)
 
 
+@dataclass(frozen=True, slots=True)
+class Token:
+    """A live token: when it expires, and the absolute key of its queue entry."""
+
+    expiry: int
+    slot: int
+
+
+# currentTime >= 1 per the constraints, so expiry 0 reads as "expired".
+EXPIRED = Token(expiry=0, slot=-1)
+
+
 class AuthenticationManager:
     def __init__(self, timeToLive: int) -> None:
         self.ttl = timeToLive
-        self.tokens: Map[str, int] = Map()  # tokenId -> expiry second
+        self.tokens: Map[str, Token] = Map()
+        # FIFO of token ids, oldest first. Times strictly increase and ttl is
+        # fixed, so entries arrive sorted by expiry. Each live token has exactly
+        # one entry, at its Token.slot; a renew deletes the old entry eagerly,
+        # leaving a hole that garbage collection steps over.
+        self.queue: PArray[str] = PArray()
 
     def generate(self, tokenId: str, currentTime: int) -> None:
-        self.tokens = tf.set_(self.tokens, _token(tokenId), currentTime + self.ttl)
+        self._collect_garbage(currentTime)
+        self._set_expiry(tokenId, currentTime + self.ttl)
 
     def renew(self, tokenId: str, currentTime: int) -> None:
-        # currentTime >= 1 per the constraints, so default=0 reads as "expired".
-        if tf.get(self.tokens, _token(tokenId), default=0) > currentTime:
-            self.tokens = tf.set_(self.tokens, _token(tokenId), currentTime + self.ttl)
+        if tf.get(self.tokens, _token(tokenId), default=EXPIRED).expiry > currentTime:
+            self._set_expiry(tokenId, currentTime + self.ttl)
+        self._collect_garbage(currentTime)
 
     def countUnexpiredTokens(self, currentTime: int) -> int:
-        return sum(1 for expiry in self.tokens.values() if expiry > currentTime)
+        self._collect_garbage(currentTime)
+        return len(self.tokens)
+
+    def _set_expiry(self, tokenId: str, expiry: int) -> None:
+        """Give the token a new expiry: drop its old queue entry, enqueue a new one."""
+        q = self.queue.to_map()
+        old: Token | None = tf.get(self.tokens, _token(tokenId), default=None)
+        if old is not None:
+            q = tf.unset(q, [old.slot])  # a hole; absolute keys never move
+        slot = self.queue.start + len(self.queue)
+        self.queue = PArray[str].from_map(q).append(tokenId)
+        self.tokens = tf.set_(self.tokens, _token(tokenId), Token(expiry, slot))
+
+    def _collect_garbage(self, currentTime: int) -> None:
+        """Drop every token expired by ``currentTime``, in amortised O(1).
+
+        Walks the queue's front: steps over holes left by renews, deletes
+        expired entries and their tokens, stops at the first live entry. Each
+        slot is passed once in its lifetime, and each hole was paid for by the
+        renew that made it.
+        """
+        q, tokens = self.queue.to_map(), self.tokens
+        start = self.queue.start
+        end = start + len(self.queue)
+        while start < end:
+            token_id: str | None = tf.get(q, [start], default=None)
+            if token_id is not None:  # None: a hole left by a renew
+                if tf.get(tokens, _token(token_id)).expiry > currentTime:
+                    break
+                tokens = tf.unset(tokens, _token(token_id))
+                q = tf.unset(q, [start])
+            start += 1
+        self.queue = PArray[str].from_map(q, start=start, size=end - start)
+        self.tokens = tokens
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:
@@ -78,6 +136,19 @@ def run(ops: list[str], args: list[list[object]]) -> list[object]:
     return out
 
 
+def expiries(am: AuthenticationManager) -> dict[str, int]:
+    return {tid: tok.expiry for tid, tok in am.tokens.items()}
+
+
+def check_queue(am: AuthenticationManager) -> None:
+    """Invariant: the queue holds exactly one entry per live token, at its slot."""
+    q = am.queue.to_map()
+    entries = {k: v for k, v in q.items() if isinstance(k, int)}  # counter keys are private
+    assert len(entries) == len(am.tokens)
+    for tid, tok in am.tokens.items():
+        assert entries[tok.slot] == tid
+
+
 def test_official_example() -> None:
     assert run(
         ["AuthenticationManager", "renew", "generate", "countUnexpiredTokens",
@@ -94,10 +165,10 @@ def test_renews_chain_and_expiries_are_stored() -> None:
     am.generate("bbb", 7)  # -> 12
     am.renew("aaa", 8)  # -> 13
     am.renew("bbb", 10)  # -> 15
-    am.generate("ccc", 14)  # -> 19
+    am.generate("ccc", 14)  # -> 19; "aaa" expired at 13 and is collected
+    assert expiries(am) == {"bbb": 15, "ccc": 19}
     assert am.countUnexpiredTokens(15) == 1
-    assert tf.get(am.tokens, ["aaa"]) == 13
-    assert tf.get(am.tokens, ["bbb"]) == 15
+    assert expiries(am) == {"ccc": 19}
 
 
 def test_expiry_is_exclusive_and_renew_at_expiry_is_a_no_op() -> None:
@@ -107,7 +178,7 @@ def test_expiry_is_exclusive_and_renew_at_expiry_is_a_no_op() -> None:
     assert am.countUnexpiredTokens(4) == 0
     am.renew("t", 4)
     assert am.countUnexpiredTokens(4) == 0
-    assert tf.get(am.tokens, ["t"]) == 4
+    assert not tf.has(am.tokens, ["t"])  # collected, not renewed
 
 
 def test_renew_just_before_expiry_extends_it() -> None:
@@ -141,7 +212,7 @@ def test_ids_that_look_like_path_syntax_are_literal_keys() -> None:
     am.generate("[0]", 1)
     assert set(am.tokens.keys()) == {"a.b", "7", "[0]"}  # no splitting, no int keys
     am.renew("a.b", 3)
-    assert tf.get(am.tokens, ["a.b"]) == 8
+    assert expiries(am)["a.b"] == 8
     assert am.countUnexpiredTokens(6) == 1
 
 
@@ -149,6 +220,26 @@ def test_why_not_a_token_list_path() -> None:
     # The obvious [token_id] spelling is parsed per token: "[0]" becomes int 0.
     assert tf.set_(Map(), ["[0]"], 1) == Map({0: 1})
     assert tf.set_(Map(), _token("[0]"), 1) == Map({"[0]": 1})
+
+
+def test_expired_tokens_are_collected_so_memory_stays_bounded() -> None:
+    am = AuthenticationManager(3)
+    for t in range(1, 1000):
+        am.generate(f"id{t}", t)  # a new id every second, never renewed
+        assert len(am.tokens) <= 3 and len(am.queue) <= 3
+    assert expiries(am) == {"id997": 1000, "id998": 1001, "id999": 1002}
+
+
+def test_renew_removes_the_old_queue_entry_eagerly() -> None:
+    am = AuthenticationManager(100)
+    am.generate("a", 1)
+    am.generate("b", 2)
+    for t in range(3, 50):
+        am.renew("a", t)
+        check_queue(am)  # one entry per token, never a stale one
+    assert expiries(am) == {"a": 149, "b": 102}
+    assert am.countUnexpiredTokens(102) == 1 and expiries(am) == {"a": 149}
+    check_queue(am)
 
 
 def test_writes_never_touch_earlier_snapshots() -> None:
@@ -186,4 +277,6 @@ def test_matches_a_dict_reference(ttl: int, ops: list[tuple[str, str, int]]) -> 
                 ref[tid] = t + ttl
         else:
             assert am.countUnexpiredTokens(t) == sum(e > t for e in ref.values())
-    assert dict(am.tokens) == ref
+        check_queue(am)
+    # After the last op (at time t) only the live tokens remain.
+    assert expiries(am) == {tid: e for tid, e in ref.items() if e > t}
