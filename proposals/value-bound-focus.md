@@ -29,7 +29,8 @@ proposals/probes/focus/probe_1396.py`, likewise for the others).
   695 alias root (`at(state) / uid` on `state: State` is `Focus[State, User]`, while
   `at[State]` is `Lens[Any, Any]`).
 * It is a thin wrapper (`obj`, `lens`), not a zipper: every op re-walks from the root,
-  exactly like the functions today. A zipper is a separate, later question.
+  exactly like the functions today. (Decided 2026-12-07: no zippers in triefocals;
+  `triefocals-4az.58` closed as won't-do.)
 * Merge sources on a `Focus` are typed as the focus type, so the "dict literal inside a
   Map tree" pitfall (memory `merge-with-collision-rule`) becomes a mypy error.
 
@@ -438,7 +439,8 @@ reference.
   survey the rest), after the 4az.50 ports.
 * **F5 EXPLORE `pop`** on `Lens` and `Focus` (`-> tuple[A, S]`), per the LC epic demand
   list.
-* **F6 EXPLORE zipper / edit session** (several edits, one rebuild; LC 341's deep walk),
+* ~~**F6 EXPLORE zipper / edit session**~~ (won't do: no zippers in triefocals,
+  gmarceau 2026-12-07; filed as `triefocals-4az.58` and closed) (several edits, one rebuild; LC 341's deep walk),
   joining cluster 6 of `triefocals-4az.42`.
 * With V6: **`FocusEach`** (section 6) and its name; with V5: `Focus.check` runtime
   tests (typing already pinned).
