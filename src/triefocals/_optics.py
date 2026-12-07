@@ -380,8 +380,9 @@ class Lens[S, A](_Optic):
         * ``lens / other`` for a ``Lens`` or ``Traversal`` is ``lens.then(other)``,
           keeping its focus types.
         * ``lens / k`` for anything else is ``lens.key(k)``: one exact-key step,
-          never parsed, so ``lens / "a.b"``, ``lens / "[0]"`` and
-          ``lens / "St. Pancras"`` are each a single literal key. Typed only on a
+          never parsed, so ``lens / "a.b"``, ``lens / "[0]"``,
+          ``lens / ("A", "B")`` and ``lens / "St. Pancras"`` are each a single
+          literal key. This is the spelling for data-driven keys. Typed only on a
           ``Map[K, V]`` focus (``k`` must be a ``K``; the focus becomes ``V``); an
           ``Any`` focus takes any key.
 
@@ -396,8 +397,10 @@ class Lens[S, A](_Optic):
         """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")``: the untyped operator.
 
         ``//`` appends a raw pydash path only (``str``/``int``/``list``, parsed) and
-        focuses ``Any``. An optic or a single exact key goes through ``/``; anything
-        else (a tuple is not a path) -> ``TypeError``.
+        focuses ``Any``. An optic or a single exact key goes through ``/``. Anything
+        else raises ``TypeError``, including a tuple: the free functions take a bare
+        tuple as one key (``get(m, ("A", "B"))``), and in a chain that key is spelled
+        ``lens / ("A", "B")``.
         """
         if isinstance(p, str | int | list):  # PathLike
             return self.path(p)

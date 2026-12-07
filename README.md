@@ -360,6 +360,64 @@ One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
 `set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
 `at[T].path(...)`.
 
+### Raw paths and data keys
+
+Raw paths use pydash's grammar, and it reinterprets some keys. Even list paths
+do this: a list element that is exactly a bracketed integer, like `"[0]"`, is
+read as an index, and backslash escapes are removed. So a key that comes from
+your data, such as a user name or a station ID, must never go into a raw path.
+Build the lens with `.key(k)` (or `at / k`) instead. Those take any hashable key
+literally:
+
+```python
+from immutables import Map
+
+from triefocals import at, get, set_
+
+stations = Map({"[0]": Map(checkins=3)})
+
+# Wrong: "[0]" becomes the index 0, which writes a second branch at the int key 0
+# and reads it back the same way, so a round-trip test won't catch it.
+bad = set_(stations, ["[0]", "checkins"], 99)
+assert bad == Map({0: Map(checkins=99), "[0]": Map(checkins=3)})
+assert get(bad, ["[0]", "checkins"]) == 99
+
+# Right: an exact-key lens.
+checkins = at / "[0]" / "checkins"
+assert checkins.set(stations, 99) == Map({"[0]": Map(checkins=99)})
+assert set_(stations, at().key("[0]").key("checkins"), 99) == checkins.set(stations, 99)
+
+# A key with a backslash in it, a-backslash-dot-b. In a list element, one or two
+# backslashes land on the key "a.b"; only four reach the literal key.
+BS = "\\"  # one backslash
+data = Map({f"a{BS}.b": "backslash", "a.b": "dot"})
+assert get(data, [f"a{BS}.b"]) == "dot"
+assert get(data, [f"a{BS * 2}.b"]) == "dot"
+assert get(data, [f"a{BS * 4}.b"]) == "backslash"
+assert get(data, at / f"a{BS}.b") == "backslash"  # exact, no counting
+```
+
+A bare tuple is one key, not a path, as in pydash. In a chain, use `/`. `//`
+takes only `str`/`int`/`list` raw paths, so it rejects a tuple:
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, get, set_
+
+m = set_(Map(), ("A", "B"), 1)
+assert m == Map({("A", "B"): 1})  # not Map(A=Map(B=1))
+assert get(m, ("A", "B")) == 1
+assert get(m, at / ("A", "B")) == 1
+assert get(m, [("A", "B")]) == 1  # a tuple element of a list path is one key
+with pytest.raises(TypeError):
+    at // ("A", "B")  # type: ignore[operator]
+```
+
+`.index(i)` spells a sequence index and `.attr(name)` a record attribute. The
+full token grammar is in the `PathLike` docstring.
+
 ### Methods on Map
 
 If you prefer method calls, `import triefocals.patch` once, anywhere in your

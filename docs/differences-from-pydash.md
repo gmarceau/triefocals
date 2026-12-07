@@ -129,6 +129,28 @@ assert set_(m, "a.0", "y") == Map(a=Map({0: "y"}))
 assert unset(m, "a.0") == Map(a=Map())
 ```
 
+The read fallback goes one way, from the string `'45'` to the int `45`, and only
+when `'45'` is absent. A missing slot is written as parsed. So the same path can
+address two different keys, depending on the data:
+
+```python
+from immutables import Map
+
+from triefocals import get, set_
+
+m = Map({45: Map(t="x")})
+assert get(m, "45.t") == "x"  # no '45' key, so it falls back to the int key 45
+assert set_(m, "45.t", 1) == Map({45: Map(t=1)})  # writes the int key the read hit
+assert set_(Map(), "45.t", 1) == Map({"45": Map(t=1)})  # nothing to hit: string key
+
+both = Map({"45": Map(t="s"), 45: Map(t="i")})
+assert get(both, "45.t") == "s"  # the string key wins when both exist
+assert set_(both, "45.t", 1) == Map({"45": Map(t=1), 45: Map(t="i")})
+```
+
+To reach the int key no matter what the data holds, use `at().key(45)`. To turn
+the fallback off, call `tf.set_int_key_fallback(False)`.
+
 ## 6. `unset` returns the new object
 
 **pydash:** `unset` returns a `bool` saying whether something was removed.

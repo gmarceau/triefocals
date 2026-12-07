@@ -43,10 +43,58 @@ type PathLike = str | int | list[Any]
   decides what container a *missing* parent becomes, and a one-segment path has
   no parent to create. So ``5`` reads and writes element ``5`` of a list/tuple
   or the int key ``5`` of a dict/Map, whichever ``obj`` is.
-* ``list``: one token per element, ``["a", 0, ("x", 1)]``; an ``int`` element is a
-  sequence index, anything else is a key (so a tuple element is one tuple key).
+* ``list``: one token per element, ``["a", 0, ("x", 1)]``. Dots are never split
+  in a list element, so ``["a.b"]`` is the one key ``'a.b'``. Elements are taken
+  verbatim except for three pydash rules:
 
-A ``tuple`` is *not* a path: pydash treats ``("a", "b")`` as one key, and so do we.
+  - An ``int`` element is a sequence *index* token, and that includes ``bool``:
+    ``[True]`` is the index token ``True``. It still stores the key ``True`` on an
+    existing Map, but a missing parent built from it is a tuple.
+  - A string element that is exactly one bracketed integer (``"[0]"``, ``"[-1]"``,
+    ``"[00]"``, ``"[-0]"``) becomes an int index token. This is a documented
+    pydash feature, so ``["a", "[0]"]``, ``["a", 0]`` and ``"a[0]"`` give the same
+    steps. Other elements with brackets stay literal keys: ``"[+5]"``, ``"[0 ]"``,
+    ``"[x]"``, ``"a[0]"``, ``"[0][1]"``.
+  - Backslash escapes are unescaped in list elements too (``\\\\`` becomes
+    ``\\``, then ``\\.`` becomes ``.``). The elements ``a\\.b`` (one
+    backslash) and ``a\\\\.b`` (two backslashes) both give the key ``a.b``.
+    The literal key ``a\\.b`` takes four backslashes as a list element and
+    three in the string form.
+
+  Any other element (``None``, ``3.5``, ``bytes``, a tuple) is one key, verbatim:
+  ``set_(Map(), [None], 1) == Map({None: 1})``.
+
+  A negative bracket can't create anything: ``set_(Map(), "a[-1]", 1)`` raises
+  ``IndexError``, because it indexes into a freshly built empty tuple. pydash
+  raises the same error.
+
+* A bare ``tuple`` path is *not split*. pydash treats it as one token, the tuple
+  itself, and so do we: ``get``/``set_``/``has``/``unset`` with ``("A", "B")``
+  address the single key ``("A", "B")``, never the path ``"A.B"``. In a chain,
+  ``lens / ("A", "B")`` is that same exact key. ``lens // ("A", "B")`` raises
+  ``TypeError``, because ``//`` takes only ``str``/``int``/``list``.
+
+The ``int(key)`` fallback in full, with ``m = Map({45: Map(t="x")})``. A read goes
+one way: ``get(m, "45.t") == "x"`` reaches the int key ``45`` only because there
+is no ``'45'`` key. A write goes to the slot the read hit, so ``set_(m, "45.t", 1)``
+changes the int key ``45``. A missing slot is written as parsed:
+``set_(Map(), "45.t", 1)`` creates the *string* key ``'45'``. So the same path
+string can address two different keys, depending on the data it runs on. When
+both ``'45'`` and ``45`` exist, the string key wins for reads and writes.
+
+Data keys: build the lens with ``.key(k)``, and never put a data key inside a raw
+path string. Bracketed integers, backslashes, dots and int Map keys all get
+reinterpreted by the grammar above. A station named ``"[0]"`` written via
+``["[0]", "checkins"]`` lands on the int key ``0``, a second branch, and reads
+back the same way, so a round-trip test won't catch it. The exact spellings are:
+
+* ``.key(k)`` (or ``lens / k``) takes *any* hashable key literally: ``"[0]"``,
+  ``a\\.b``, ``("A", "B")``, ``"St. Pancras"``. It is also the only way to spell an
+  int Map key whose Map doesn't exist yet: ``set_(Map(), ["a", 3], 1)`` creates
+  ``a`` as a tuple, ``at().key("a").key(3)`` creates ``Map({3: 1})``.
+* ``.index(i)`` is a sequence index.
+* ``.attr(name)`` is an attribute of a record (``.field`` on typed records).
+* In a raw list path, a tuple element ``[t]`` is one tuple key.
 """
 
 
