@@ -150,6 +150,9 @@ What it merely moves (still true underneath, **OPEN**):
   `tf.at // "left.right.val"` (the raw path as a lens); it was
   `tf.at().key("left").key("right").key("val")`. The DFS keeps raw
   `tf.get(n, "val")`: on a `Map[str, Any]` node a typed root gains nothing.
+- *2026-12-07, review (`triefocals-4az.50.6`):* the lens/raw-path spelling
+  test was a feature showcase, not a test of this solution; replaced by a
+  test of `build()`'s output (examples demonstrate clean code, not features).
 
 ## 1268 Search Suggestions System (`test_1268_search_suggestions_system.py`)
 
