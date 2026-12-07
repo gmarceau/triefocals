@@ -132,8 +132,8 @@ focus of the `Focus`. The private `Step.focus()` method (`_steps.py`) can keep i
 | `set` | `(v: A) -> S` | `lens.set(obj, v)` |
 | `update` | `(f: Callable[[A], A] \| [[A, Any], A] \| [[A, Any, Any], A], *, default: A = ...) -> S` | `lens.update(obj, f, default=)` |
 | `unset` | `() -> S` | `lens.unset(obj)` |
-| `merge` | `(*sources: A) -> S` | `lens.update(obj, lambda cur: tf.merge(cur, *sources))`, see below |
-| `merge_with` | `(*sources: A, combine: Combine) -> S` | same with `merge_with` |
+| `merge` | `(*sources: A) -> S` | `tf.merge(obj, *wrapped)`, each source wrapped in every level above the focus, see below |
+| `merge_with` | `(*sources: A, combine: Combine) -> S` | `tf.merge_with(obj, *wrapped, combine=combine)` |
 | `/`, `//` | section 4 | |
 | builders | `.field`, `.index`, `.check`, `.attr`, `.path`, `.each`, `.filter`, `.reject` | the `Lens` builder, rebound |
 
@@ -157,10 +157,29 @@ Rules:
   (runtime check in `probe_typing.py`).
 * **`merge` at a focus** is new capability: today `tf.merge` works only at the root, so
   a nested merge is spelled with a source wrapped in every level above it (LC 355:
-  `Map({uid: Map(tweets=...)})`). Semantics: present focus -> `tf.merge(focus,
-  *sources)`; missing focus -> the sources folded left to right with the first one
-  placed as is (exactly what `tf.merge` does for a missing key today), and missing
-  intermediates created as for `set`. **Sources are typed `A`**, which closes the
+  `Map({uid: Map(tweets=...)})`). Semantics (triefocals-4az.69): through key steps,
+  `focus.merge(*sources)` **is** `tf.merge(obj, *wrapped)` and `focus.merge_with(*sources,
+  combine=c)` **is** `tf.merge_with(obj, *wrapped, combine=c)`, each source wrapped in a
+  `Map` for every key above the focus, with no exceptions. Every `tf.merge` rule then
+  applies at the focus as at any key: a present focus is merged with the sources (or
+  replaced by, or combined with, a source it can't merge with), a missing focus takes
+  the first source as is, and a missing level above the focus takes the wrapped rest
+  of the path. `None` follows the same rules: `tf.merge` replaces a `None`, focus or
+  level above, and `tf.merge_with` hands it to `combine` (`combine(None,
+  first_source)` at the focus, `combine(None, <Map of the remaining levels>)` above
+  it). Key steps are `/ k`, `.key`, `.field`, `.attr` and non-index raw-path tokens,
+  through mappings and records (which the wrapping `Map` merges into key by key);
+  keys resolve as the lens resolves them, so the merge lands where `get` reads. Any
+  other lens (`.index`, `Lens.of`, `.check`, a key step into a tuple) merges at the
+  focus: `tf.merge*` of the focus value, a missing or `None` focus folded as at a
+  key, missing levels created as for `set`.
+
+  Soundness: `combine` is trusted to agree with its static type, and triefocals only
+  calls it with two values of the static type at its position (a wrapper standing
+  for the rest of the path is such a value). A combine written for the wrong
+  position type (`add(int, int)` where a `None` can collide) is the caller's
+  `TypeError`. A `None` level above the focus is reachable only through `//`
+  (`/` on `Map | None` is a type error). **Sources are typed `A`**, which closes the
   dict-literal pitfall statically:
 
   ```

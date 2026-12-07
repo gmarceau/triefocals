@@ -264,6 +264,46 @@ def test_merge_with_none_focus_goes_to_combine_like_tf_merge_with_at_a_key() -> 
     assert out == merge_with(m, Map(a=first), Map(a=second), combine=tag)
 
 
-def test_merge_unmergeable_source_raises_like_tf_merge() -> None:
+def test_merge_source_unmergeable_with_a_present_focus_replaces_it_as_at_a_key() -> None:
+    # The focus is at a key (triefocals-4az.69): tf.merge replaces, tf.merge_with combines.
+    # Sound: a union focus type makes the tuple an A, and the result is still an A.
+    mixed: Map[str, Map[str, int] | tuple[int, ...]] = Map({"a": Map(x=1)})
+    assert (at(mixed) / "a").merge((1, 2)) == Map(a=(1, 2))
+    assert (at(mixed) / "a").merge_with((1, 2), combine=lambda d, s: s) == Map(a=(1, 2))
+
+
+def test_merge_at_the_root_keeps_the_top_level_rule() -> None:
     with pytest.raises(TypeError, match="cannot merge"):
-        (at(FEED) / "u1" / "follows").merge((1, 2))  # type: ignore[arg-type]
+        at(FEED).merge((1, 2))  # type: ignore[arg-type]
+
+
+def test_merge_with_none_above_the_focus_goes_to_combine_like_tf_merge_with() -> None:
+    def tag(d: object, s: object) -> object:
+        return ("c", d, s)
+
+    m: Map[str, Map[str, Map[str, int]] | None] = Map({"u1": None})
+    src = Map({"u2": 1})
+    out = (at(m) // "u1.follows").merge_with(src, combine=tag)
+    assert out == Map(u1=("c", None, Map(follows=src)))
+    assert out == merge_with(m, Map(u1=Map(follows=src)), combine=tag)
+    assert (at(m) // "u1.follows").merge(src) == Map(u1=Map(follows=src))  # tf.merge replaces
+
+
+def test_merge_through_a_present_record_merges_field_by_field() -> None:
+    m: Map[str, Totals] = Map(a=Totals(1, 2))
+    assert (at(m) / "a").field(lambda t: t.count).merge_with(5, combine=lambda d, s: d + s) == Map(
+        a=Totals(1, 7)
+    )
+
+
+def test_merge_key_resolves_like_the_lens() -> None:
+    m = Map({0: Map(x=1)})
+    assert (at(m) // "0").merge(Map(y=2)) == Map({0: Map(x=1, y=2)})  # the int key get reads
+
+
+def test_merge_through_non_key_steps_merges_at_the_focus() -> None:
+    m: Map[str, tuple[Map[str, int], ...]] = Map(a=(Map(x=1),))
+    assert (at(m) / "a").index(0).merge(Map(y=2)) == Map(a=(Map(x=1, y=2),))
+    m2: Map[str, tuple[int, ...]] = Map(a=(1, 2))
+    assert (at(m2) / "a").index(1).merge_with(9, combine=lambda d, s: d + s) == Map(a=(1, 11))
+    assert (at(m2) / "a").index(2).merge_with(9, combine=lambda d, s: d + s) == Map(a=(1, 2, 9))
