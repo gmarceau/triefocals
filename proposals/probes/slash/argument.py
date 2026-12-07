@@ -224,7 +224,7 @@ assert (at[Map[type, str]] / int).get(registry) == "ints"  # today: `int` is a K
 # when the lambda doesn't type-check against the focus; the runtime would compose).
 #
 # Options:
-#   N. NO (my recommendation): `/` stays "optic, or one exact key". Records use .field.
+#   N. NO (DECIDED, gmarceau 2026-12-07): `/` stays "optic, or one exact key". Records use .field.
 #      `/ "name"` on an untyped focus keeps working at runtime (2.1), unchanged.
 #   Y. YES, FunctionType only: typed `/ (lambda ...)`; classes stay keys; function-keyed
 #      Maps change meaning.

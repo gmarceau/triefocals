@@ -36,7 +36,7 @@ Every claim is pinned under [`proposals/probes/slash/`](probes/slash/):
   `immutables.Map`; `update_with` / `merge_with` are the trapdoors for other shapes.
 * `//` raw paths are unchanged: pydash's `[0]` still creates a tuple (pydash parity is
   that operator's contract).
-* **Records (recommended, not yet confirmed):** `/` does not take attribute names or
+* **Records (decided, gmarceau 2026-12-07):** `/` does not take attribute names or
   lambdas; records keep `.field(lambda)`. Python typing has no `keyof`, and a lambda
   overload would make callable Map keys ambiguous at runtime.
 * **Traversals:** both answers carry over unchanged; the type walk passes through
@@ -161,7 +161,7 @@ key?". Callables are keys today: `at[Map[type, str]] / int` reads `registry[int]
 flips function-keyed Maps (dispatch tables), and mypy then disagrees with the runtime
 (on `Map[Callable[[int], int], str]` it falls through to the key overload, C2).
 
-**Recommendation (pending gmarceau):** no. `/` stays "optic, or one item"; records use
+**Decided (gmarceau, 2026-12-07):** no. `/` stays "optic, or one item"; records use
 `.field`. Python's data model agrees: records are `getattr`, not `[]`. Refusing
 `/ "name"` at runtime on records is not viable either: the same `Prop` serves raw paths
 (`"addr.city"`), which read attributes for pydash parity.
@@ -190,19 +190,19 @@ typing-only.
 * **Python `defaultdict`**: the factory, a type, decides what a missing entry becomes;
   plain `dict` raises `KeyError`.
 
-## Proposed follow-up beads (not filed)
+## Follow-up beads (filed under epic `triefocals-4az`)
 
-1. **IMPL type-driven creation.** Walk `Lens.root` down the steps (cache per lens) and
+1. `triefocals-4az.70` **IMPL type-driven creation.** Walk `Lens.root` down the steps (cache per lens) and
    create a missing parent from its declared type per §1.3; unknown → `Map()`. `//`
    raw paths keep their `seq` hint. Fixes R3, R4 and the R5 `.field` caveat. Tests
    for every row of the table, Optional, PEP 695 aliases, unresolvable hints.
-2. **IMPL item-step synonyms.** `.getitem` / `.key` / `.index` identical, both
+2. `triefocals-4az.71` (after .70) **IMPL item-step synonyms.** `.getitem` / `.key` / `.index` identical, both
    overloads each; `/` gains the tuple overload; update `__all__`-level docs and
    `test_public_exports` if names change. Port examples that parenthesise `.index`.
-3. **Value-bound `at(v)`** (design `triefocals-4az.52`, when it lands). Decide what
+3. `triefocals-4az.72` (after .70) **Value-bound `at(v)`** (design `triefocals-4az.52`, when it lands). Decide what
    declared type a `Focus` walks from (the static `S` is erased at runtime; `type(v)`
    is not a declaration), or document the `Map()` fallback.
-4. **Traversals (V6).** Apply the same walk through `each()`/`filter()` when the
+4. `triefocals-4az.73` (after .70) **Traversals (V6).** Apply the same walk through `each()`/`filter()` when the
    traversal ops land.
-5. **Records decision** (§2.3): confirm "no lambda / names on `/`" and document
-   `.field` as the record spelling.
+5. `triefocals-4az.74` **DOC records:** document `.field` as the record spelling
+   (§2.3, decided).
