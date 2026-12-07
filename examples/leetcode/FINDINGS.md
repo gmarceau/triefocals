@@ -241,6 +241,16 @@ What it merely moves (still true underneath, **OPEN**):
    the same type, and `/` only pays when the halves are reused or
    meaningful on their own. The merge_with demos live on in 1268, 1146, 355,
    432.
+9. **Typed `/` port (2026-12-07, `triefocals-4az.50.3`):** `/` is now the
+   typed operator (one exact Map key, never parsed, or an optic composed),
+   so the leg is `at[Trips] / start / end` (`Lens[Trips, Totals]`) instead
+   of chained `.key()`, and item 1's "only `Lens.key()`" becomes "`/` or
+   `.key()`" for data-derived keys. Check-in/out use `at[CheckedIn] / id`
+   (`CheckedIn = Map[int, CheckIn]`), so check-out's `get` is a typed
+   `CheckIn` and the `entry: CheckIn` annotation (item 7) is gone. Left as
+   raw token lists in tests: `[10**6, "t"]` (a record field below a key;
+   `/` has no field step) and short `["X", "Y"]` / `[2]` probes where
+   typing gains nothing.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /
 `checkOut(45, "Waterloo", 32)`, claimed 12.0) is wrong — that trip lasts 8, so
@@ -261,6 +271,12 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   **PLANNED** (`triefocals-4az.47`): a global setting + context manager to
   switch the int fallback on (pydash/lodash parity) or off (discipline);
   that bead reworks this solution to run with it off.
+  **Since 2026-12-07 (`triefocals-4az.50.3`):** `/` takes one exact key,
+  never parsed, so the `_token()` `Lens.key` helper is gone: keys are
+  spelled `at[Tokens] / token_id` (`Tokens = Map[str, Token]`), which also
+  types the reads (`old = tf.get(..., default=None)` needs no annotation).
+  The queue's int slots stay raw `[slot]` token lists (ints aren't parsed;
+  typing gains nothing on the PArray's private Map).
 - **renew**, two spellings tried: (a) `tf.get(tokens, key, default=0) > now`
   then `set_` — one read; the default doubles as "expired since forever".
   Kept. (b) `tf.has(...) and tf.get(...) > now` — two resolutions, longer.
@@ -461,6 +477,14 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    "Cannot infer value of type parameter A of set_" [misc], not naming the
    focus type. `at` could unwrap `__value__`, or docs should show the
    annotated-root spelling.
+9. **Typed `/` port (2026-12-07, `triefocals-4az.50.3`):** the lenses are
+   `ROOT / uid / "tweets"` instead of `ROOT.key(uid).key("tweets")`, same
+   type (`Lens[State, Tweets | Following]`). The aliases stay PEP 695, so
+   `at[State]` is still untyped and `ROOT` stays annotated (item 8). Item
+   1's union stops `/` one level down: below `ROOT / uid / "following"` the
+   focus is the union, not a `Map`, so unfollow keeps the raw path
+   `[followerId, "following", followeeId]`. Test probes keep raw paths on
+   purpose (case E is about raw paths).
 
 ## 0432 All O'one Data Structure (`test_0432_all_oone_data_structure.py`, `triefocals-4az.38.4`)
 

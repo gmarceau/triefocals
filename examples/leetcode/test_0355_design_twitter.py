@@ -19,8 +19,12 @@ What this shows:
 - ``tf.merge`` to follow (creates the follower and the ``"following"`` Map as
   needed) and ``tf.unset`` to unfollow (a missing path is a no-op - exactly
   LeetCode's semantics).
-- Typed lenses (``ROOT.key(uid).key("tweets")``) for reads, with the root lens
-  annotated because ``tf.at(State)`` on a PEP 695 ``type`` alias is untyped.
+- Typed lenses (``ROOT / uid / "tweets"``) for reads: ``/`` steps into one
+  exact Map key with a typed focus, here the value union ``Tweets |
+  Following`` (one value type for all of a User's keys, so reads narrow with
+  ``isinstance`` and the unfollow path below the union stays a raw path). The
+  root lens is annotated because ``tf.at(State)`` (or ``at[State]``) on a PEP
+  695 ``type`` alias is untyped.
 - How far static typing goes, as tests: which wrong-typed writes mypy catches
   (a value outside the lens's focus type), which slip through (a wrong
   ``combine``, a dict-literal merge source, raw-path writes, a union member
@@ -54,11 +58,11 @@ ROOT: tf.Lens[State, State] = tf.at()
 
 
 def lens_tweets(uid: int) -> tf.Lens[State, Tweets | Following]:
-    return ROOT.key(uid).key("tweets")
+    return ROOT / uid / "tweets"
 
 
 def lens_following(uid: int) -> tf.Lens[State, Tweets | Following]:
-    return ROOT.key(uid).key("following")
+    return ROOT / uid / "following"
 
 
 def _append(d: Tweets, s: Tweets) -> Tweets:
@@ -98,6 +102,8 @@ class Twitter:
         self.state = tf.merge(self.state, src)
 
     def unfollow(self, followerId: int, followeeId: int) -> None:
+        # A raw path: ROOT / uid / "following" focuses the union, which has no
+        # typed key step below it.
         self.state = tf.unset(self.state, [followerId, "following", followeeId])
 
 

@@ -6,7 +6,8 @@ the live ones. A token expiring at ``e`` is live at time ``t`` iff ``e > t``.
 
 What this shows:
 
-- ``tf.at().key(token_id)`` to address a user-supplied string key literally.
+- ``at[Tokens] / token_id`` to address a user-supplied string key literally,
+  with a typed ``Token`` focus: ``/`` takes one exact key and never parses it.
   Raw paths are parsed: ``"a.b"`` splits on the dot, and even a one-token
   list re-parses bracket forms (``["[0]"]`` is int key ``0``, pydash parity).
 - ``tf.get(m, path, default)`` folding "missing" into an ordinary value:
@@ -26,7 +27,6 @@ Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -34,11 +34,7 @@ from immutables import Map
 from parray import PArray
 
 import triefocals as tf
-
-
-def _token(token_id: str) -> tf.Lens[Any, Any]:
-    # Lens.key() is the one literal spelling for data-derived keys.
-    return tf.at().key(token_id)
+from triefocals import at
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,11 +48,13 @@ class Token:
 # currentTime >= 1 per the constraints, so expiry 0 reads as "expired".
 EXPIRED = Token(expiry=0, slot=-1)
 
+Tokens = Map[str, Token]  # token id -> its live Token
+
 
 class AuthenticationManager:
     def __init__(self, timeToLive: int) -> None:
         self.ttl = timeToLive
-        self.tokens: Map[str, Token] = Map()
+        self.tokens: Tokens = Map()
         # FIFO of token ids, oldest first. Times strictly increase and ttl is
         # fixed, so entries arrive sorted by expiry. Each live token has exactly
         # one entry, at its Token.slot; a renew deletes the old entry eagerly,
@@ -68,7 +66,7 @@ class AuthenticationManager:
         self._set_expiry(tokenId, currentTime + self.ttl)
 
     def renew(self, tokenId: str, currentTime: int) -> None:
-        if tf.get(self.tokens, _token(tokenId), default=EXPIRED).expiry > currentTime:
+        if tf.get(self.tokens, at[Tokens] / tokenId, default=EXPIRED).expiry > currentTime:
             self._set_expiry(tokenId, currentTime + self.ttl)
         self._collect_garbage(currentTime)
 
@@ -79,12 +77,13 @@ class AuthenticationManager:
     def _set_expiry(self, tokenId: str, expiry: int) -> None:
         """Give the token a new expiry: drop its old queue entry, enqueue a new one."""
         q = self.queue.to_map()
-        old: Token | None = tf.get(self.tokens, _token(tokenId), default=None)
+        token = at[Tokens] / tokenId
+        old = tf.get(self.tokens, token, default=None)
         if old is not None:
             q = tf.unset(q, [old.slot])  # a hole; absolute keys never move
         slot = self.queue.start + len(self.queue)
         self.queue = PArray[str].from_map(q).append(tokenId)
-        self.tokens = tf.set_(self.tokens, _token(tokenId), Token(expiry, slot))
+        self.tokens = tf.set_(self.tokens, token, Token(expiry, slot))
 
     def _collect_garbage(self, currentTime: int) -> None:
         """Drop every token expired by ``currentTime``, in amortised O(1).
@@ -100,9 +99,10 @@ class AuthenticationManager:
             token_id: str | None = tf.get(q, [slot], default=None)
             if token_id is None:  # a hole left by a renew
                 continue
-            if tf.get(tokens, _token(token_id)).expiry > currentTime:
+            token = at[Tokens] / token_id
+            if tf.get(tokens, token).expiry > currentTime:
                 break  # slot is the first live entry
-            tokens = tf.unset(tokens, _token(token_id))
+            tokens = tf.unset(tokens, token)
             q = tf.unset(q, [slot])
         else:  # no live entry (or an empty queue): the queue is now empty
             slot = end
@@ -220,7 +220,7 @@ def test_ids_that_look_like_path_syntax_are_literal_keys() -> None:
 def test_why_not_a_token_list_path() -> None:
     # The obvious [token_id] spelling is parsed per token: "[0]" becomes int 0.
     assert tf.set_(Map(), ["[0]"], 1) == Map({0: 1})
-    assert tf.set_(Map(), _token("[0]"), 1) == Map({"[0]": 1})
+    assert tf.set_(Map(), at / "[0]", 1) == Map({"[0]": 1})
 
 
 def test_expired_tokens_are_collected_so_memory_stays_bounded() -> None:

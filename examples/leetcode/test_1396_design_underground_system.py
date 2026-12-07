@@ -5,17 +5,18 @@ returns the mean duration of all completed trips from start to end.
 
 What this shows:
 
-- A typed lens from a typed root: ``tf.at(Trips).key(start).key(end)`` is a
+- A typed lens from a typed root: ``at[Trips] / start / end`` is a
   ``Lens[Trips, Totals]``, and the SAME lens does the read (``tf.get`` -
   typed ``Totals``, no annotation) and the create-or-accumulate write
   (``tf.update(..., default=Totals(0, 0))``; missing Map levels are created
   as ``Map()``).
-- ``Lens.key(name)`` as the one fully literal way to address data-derived
-  keys: station names like ``"St. Pancras"`` or ``"[0]"`` are never parsed
-  as paths (token lists would turn ``"[0]"`` into int 0).
-- ``/`` stepping into one exact key: ``at / id`` addresses int key ``id``
-  (never parsed; the focus is untyped), for ``set_``, ``get`` and
-  ``unset``; raw paths also reach a record's fields (``[id, "t"]``).
+- ``/`` keys are literal: data-derived station names like ``"St. Pancras"``
+  or ``"[0]"`` are each one exact key, never parsed as paths (token lists
+  would turn ``"[0]"`` into int 0).
+- ``at[CheckedIn] / id`` addresses int key ``id`` with a typed focus
+  (``CheckIn``), for ``set_``, ``get`` and ``unset``; raw paths (``//`` or
+  a token list passed to a free function) still reach a record's fields
+  (``[id, "t"]``), untyped.
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -53,27 +54,28 @@ class Totals:
 
 
 Trips = Map[str, Map[str, Totals]]  # start station -> end station -> Totals
+CheckedIn = Map[int, CheckIn]  # customer id -> where and when they checked in
 
 
 class UndergroundSystem:
     def __init__(self) -> None:
-        self.checked_in: Map[int, CheckIn] = Map()
+        self.checked_in: CheckedIn = Map()
         self.trips: Trips = Map()
 
     def checkIn(self, id: int, stationName: str, t: int) -> None:
-        self.checked_in = tf.set_(self.checked_in, at / id, CheckIn(stationName, t))
+        self.checked_in = tf.set_(self.checked_in, at[CheckedIn] / id, CheckIn(stationName, t))
 
     def checkOut(self, id: int, stationName: str, t: int) -> None:
-        # Raw-path get returns Any; run() parsed the inputs, so this holds.
-        entry: CheckIn = tf.get(self.checked_in, at / id)
-        self.checked_in = tf.unset(self.checked_in, at / id)
+        customer = at[CheckedIn] / id
+        entry = tf.get(self.checked_in, customer)  # a typed CheckIn
+        self.checked_in = tf.unset(self.checked_in, customer)
 
         trip = Totals(total=t - entry.t, count=1)
-        leg = tf.at(Trips).key(entry.station).key(stationName)
+        leg = at[Trips] / entry.station / stationName
         self.trips = tf.update(self.trips, leg, lambda totals: totals + trip, default=Totals(0, 0))
 
     def getAverageTime(self, startStation: str, endStation: str) -> float:
-        totals = tf.get(self.trips, tf.at(Trips).key(startStation).key(endStation))
+        totals = tf.get(self.trips, at[Trips] / startStation / endStation)
         return totals.total / totals.count
 
 
@@ -176,7 +178,7 @@ def test_station_names_that_look_like_path_syntax() -> None:
     assert u.getAverageTime("a\\.b", "[-1]") == pytest.approx(7.0)
     # No accidental splitting or int-ification of station names.
     assert set(u.trips) == {"St. Pancras", "[0]", "42", "a\\.b"}
-    assert set(tf.get(u.trips, tf.at().key("a\\.b"))) == {"[-1]"}
+    assert set(tf.get(u.trips, at[Trips] / "a\\.b").keys()) == {"[-1]"}
 
 
 def test_why_token_lists_are_not_used_for_station_names() -> None:
