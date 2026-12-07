@@ -13,6 +13,7 @@ from typing import Any, NamedTuple, assert_type
 from immutables import Map
 
 from triefocals import Focus, Lens, at, get, path, set_, update
+from triefocals._api import UseAtBracketsForAType
 from triefocals.testing import check_laws
 
 
@@ -43,16 +44,16 @@ class Point(NamedTuple):
 
 def _field_typing() -> None:  # pragma: no cover - mypy only
     inv = Inventory(Map())
-    apples = at(Inventory).field(lambda i: i.counts).key("apples")
+    apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert_type(apples, Lens[Inventory, int])
-    assert_type(at(Inventory).field(lambda i: i.counts), Lens[Inventory, Map[str, int]])
-    assert_type(at(Inventory).field(lambda i: i.tags[0]), Lens[Inventory, str])
-    assert_type(at(User).field(lambda u: u.addr.city), Lens[User, str])
-    assert_type(at(User).field(lambda u: u.addr.zips).index(0), Lens[User, int])
-    assert_type(at(User).field(lambda u: u.friends["bob"].addr), Lens[User, Addr])
-    assert_type(at(Point).field(lambda p: p.y), Lens[Point, float])
+    assert_type(at[Inventory].field(lambda i: i.counts), Lens[Inventory, Map[str, int]])
+    assert_type(at[Inventory].field(lambda i: i.tags[0]), Lens[Inventory, str])
+    assert_type(at[User].field(lambda u: u.addr.city), Lens[User, str])
+    assert_type(at[User].field(lambda u: u.addr.zips).index(0), Lens[User, int])
+    assert_type(at[User].field(lambda u: u.friends["bob"].addr), Lens[User, Addr])
+    assert_type(at[Point].field(lambda p: p.y), Lens[Point, float])
     # .field keeps typing through chains and from an untyped start
-    assert_type(at(User).field(lambda u: u.addr).field(lambda a: a.city), Lens[User, str])
+    assert_type(at[User].field(lambda u: u.addr).field(lambda a: a.city), Lens[User, str])
     assert_type(at().field(lambda x: x.anything), Lens[Any, Any])
 
     assert_type(apples.set(inv, 3), Inventory)
@@ -67,24 +68,24 @@ def _field_typing() -> None:  # pragma: no cover - mypy only
     apples.update(inv, lambda n: n.upper())  # type: ignore[attr-defined]
     set_(inv, apples, 1.5)  # type: ignore[misc]
     update(inv, apples, lambda n: [n])  # type: ignore[arg-type, return-value]
-    at(User).field(lambda u: u.nmae)  # type: ignore[attr-defined]
-    at(User).field(lambda u: u.addr.city).set(User("a", 1, Addr("x")), 3)  # type: ignore[arg-type]
-    at(User).field(lambda u: u.age).get(inv)  # type: ignore[call-overload]
-    at(Point).field(lambda p: p.x).set(Point(1, 2.0), 1.5)  # type: ignore[arg-type]
+    at[User].field(lambda u: u.nmae)  # type: ignore[attr-defined]
+    at[User].field(lambda u: u.addr.city).set(User("a", 1, Addr("x")), 3)  # type: ignore[arg-type]
+    at[User].field(lambda u: u.age).get(inv)  # type: ignore[call-overload]
+    at[Point].field(lambda p: p.x).set(Point(1, 2.0), 1.5)  # type: ignore[arg-type]
 
 
 def _then_typing() -> None:  # pragma: no cover - mypy only
-    addr = at(User).field(lambda u: u.addr)
-    city = at(Addr).field(lambda a: a.city)
+    addr = at[User].field(lambda u: u.addr)
+    city = at[Addr].field(lambda a: a.city)
     assert_type(addr.then(city), Lens[User, str])
     assert_type(addr / city, Lens[User, str])
-    assert_type(addr.then(at(Addr)), Lens[User, Addr])  # at(T) is the identity
+    assert_type(addr.then(at[Addr]), Lens[User, Addr])  # at[T] is the identity
     assert_type(at().then(city), Lens[Any, str])
     assert_type(addr.then(path("city")), Lens[User, Any])
     assert_type(addr // "city", Lens[User, Any])
-    assert_type(addr.then(city).then(at(str)), Lens[User, str])
+    assert_type(addr.then(city).then(at[str]), Lens[User, str])
 
-    addr.then(at(Inventory).field(lambda i: i.tags))  # type: ignore[arg-type]
+    addr.then(at[Inventory].field(lambda i: i.tags))  # type: ignore[arg-type]
     city.then(addr)  # type: ignore[arg-type]
     inv = at[Inventory]  # a variable: inline, the / context would re-infer the root
     addr / inv  # type: ignore[operator]
@@ -94,7 +95,7 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
 
 def _slash_key_typing() -> None:  # pragma: no cover - mypy only
     """``/`` with a key is ``.key``: typed on a ``Map[K, V]`` focus (triefocals-4az.50)."""
-    mm = at(Map[str, Map[str, int]])
+    mm = at[Map[str, Map[str, int]]]
     assert_type(mm / "a", Lens[Map[str, Map[str, int]], Map[str, int]])
     assert_type(mm / "a" / "b", Lens[Map[str, Map[str, int]], int])
     assert_type(at[Map[str, Map[str, int]]] / "a" / "b", Lens[Map[str, Map[str, int]], int])
@@ -105,7 +106,7 @@ def _slash_key_typing() -> None:  # pragma: no cover - mypy only
     assert_type(mm // "a.b", Lens[Map[str, Map[str, int]], Any])
     mm / 1  # type: ignore[operator]  # wrong key type
     at[Map[int, str]] / "a"  # type: ignore[operator]  # wrong key type
-    at(Inventory) / "counts"  # type: ignore[operator]  # not a Map focus
+    at[Inventory] / "counts"  # type: ignore[operator]  # not a Map focus
     at[tuple[int, ...]] / 0  # type: ignore[operator]  # not a Map focus (index tuples with .index)
 
 
@@ -125,8 +126,8 @@ def _of_typing() -> None:  # pragma: no cover - mypy only
     assert_type(age.get(u), int)
     assert_type(age.set(u, 2), User)
     assert_type(age.update(u, lambda n: n + 1), User)
-    assert_type(at(Map[str, User]).key("bob").then(age), Lens[Map[str, User], int])
-    assert_type(age.then(at(int)), Lens[User, int])
+    assert_type(at[Map[str, User]].key("bob").then(age), Lens[Map[str, User], int])
+    assert_type(age.then(at[int]), Lens[User, int])
 
     Lens[User, int].of(lambda u: u.name, set_age)  # type: ignore[arg-type, return-value]
     Lens[User, int].of(get_age, lambda u, n: n)  # type: ignore[arg-type, return-value]
@@ -139,7 +140,7 @@ def _of_typing() -> None:  # pragma: no cover - mypy only
 
 def _check_laws_typing() -> None:  # pragma: no cover - mypy only
     inv = Inventory(Map())
-    apples = at(Inventory).field(lambda i: i.counts).key("apples")
+    apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert_type(check_laws(apples, inv, 1, 2), None)
     assert_type(check_laws(path("a"), Map(), 1, "x"), None)  # untyped lens: anything goes
 
@@ -176,8 +177,10 @@ def _at_forms_typing(trips: Trips, state: _AliasState, cls: type[Map[str, int]],
     assert_type(at(), Lens[Any, Any])
     # a value of type Any matches the type and value overloads: plain Any
     assert_type(at(anything), Any)
-    # at(T) with a type: deprecated alias of at[T] until triefocals-4az.54 makes it an error
-    assert_type(at(Trips), Lens[Trips, Trips])
+    # a type in parens: any use is a static error (and a TypeError at runtime)
+    assert_type(at(Trips), UseAtBracketsForAType)
+    at(Trips) / "a"  # type: ignore[operator]
+    at(Trips).get(trips)  # type: ignore[attr-defined]
 
 
 def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy only

@@ -19,7 +19,7 @@ sees an ``A``, never ``None`` for "missing". ``update`` takes only callables: us
 Typing with a lens: ``set_(obj, lens, v)`` checks ``v`` against the focus type and
 keeps ``obj``'s type. An untyped lens is ``Lens[Any, Any]``, so
 ``set_(m, path("a.b"), 1)`` returns ``Any`` (an accepted gap): build it from
-``at(T).path("a.b")`` to keep ``S``. ``update`` with a lens takes an updater typed
+``at[T].path("a.b")`` to keep ``S``. ``update`` with a lens takes an updater typed
 ``Callable[[A], A]`` (or with 2 or 3 arguments) and ``default: A``.
 
 Semantics shared by every write (``set_``, ``update``, ``unset``):
@@ -80,6 +80,14 @@ def _is_type_form(v: object) -> bool:
     return isinstance(v, type | GenericAlias | TypeAliasType) or get_origin(v) is not None
 
 
+class UseAtBracketsForAType:
+    """What mypy infers for ``at(T)`` with a type: no operations, so ``at(T) / k`` or
+    ``at(T).get(s)`` is a static error naming this class. The runtime raises
+    ``TypeError`` before one could exist; spell a lens over a type ``at[T]``."""
+
+    __slots__ = ()
+
+
 class _At:
     """The start of every chain. Three forms:
 
@@ -97,8 +105,10 @@ class _At:
       ``state: State``). ``v`` of type ``Any`` gives ``Any`` (untyped).
     * ``at()`` (no argument) is the untyped identity ``Lens[Any, Any]``.
 
-    ``at(T)`` with a *type* is deprecated: it still returns ``at[T]`` until
-    triefocals-4az.54 makes it an error. ``at`` never takes a path: a path-like value
+    ``at(T)`` with a *type* is an error: statically (mypy infers
+    :class:`UseAtBracketsForAType`, which has no operations) and at runtime
+    (``TypeError`` naming ``at[T]``). So a class stored as data can't be a focus
+    root. ``at`` never takes a path: a path-like value
     (``str``, ``int``, ``list``, e.g. ``at("grid")`` or ``at["grid"]``) raises
     ``TypeError``. Spell that ``at // "grid"``, ``path("grid")``, or ``at / "grid"``
     for one exact key.
@@ -128,18 +138,19 @@ class _At:
     @overload
     def __call__(self, /) -> Lens[Any, Any]: ...
     @overload
-    @deprecated("at(T) with a type is deprecated: use at[T] (triefocals-4az.54 makes it an error)")
-    def __call__[T](self, v: type[T], /) -> Lens[T, T]: ...  # type: ignore[overload-overlap]
+    @deprecated("at(T) with a type is a TypeError: use at[T] for a lens, at(v) for a value")
+    def __call__[T](self, v: type[T], /) -> UseAtBracketsForAType: ...  # type: ignore[overload-overlap]
     @overload
-    @deprecated("at(T) with a type is deprecated: use at[T] (triefocals-4az.54 makes it an error)")
-    def __call__(self, v: TypeAliasType, /) -> Lens[Any, Any]: ...  # type: ignore[overload-overlap]
+    @deprecated("at(T) with a type is a TypeError: use at[T] for a lens, at(v) for a value")
+    def __call__(self, v: TypeAliasType, /) -> UseAtBracketsForAType: ...  # type: ignore[overload-overlap]
     @overload
     def __call__[S](self, v: S, /) -> Focus[S, S]: ...
-    def __call__(self, v: object = _NO_ARG, /) -> Lens[Any, Any] | Focus[Any, Any]:
+    def __call__(self, v: object = _NO_ARG, /) -> Lens[Any, Any] | Focus[Any, Any] | UseAtBracketsForAType:
         if v is _NO_ARG:
             return Lens(())
         if _is_type_form(v):
-            return Lens((), root=v)  # deprecated shim: at(T) is at[T] until 4az.54
+            name = v.__qualname__ if isinstance(v, type) else repr(v)
+            raise TypeError(f"at() takes a value, not a type: got {name}. For a lens over a type use at[{name}].")
         if isinstance(v, (str, int, list)):
             raise TypeError(
                 f"at() takes a value to focus, not a path: got {v!r}. "
@@ -193,7 +204,7 @@ def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
     ``Lens.check``: ``get`` raises ``pydantic.ValidationError`` on a wrong type, ``has``
     returns False, ``set``/``update`` validate the written value. ``T`` may be a
     ``TypeAdapter[T]`` for unions and other forms mypy can't take as ``type[T]``.
-    The source stays ``Any``; use ``at(S).path(p, T)`` to keep it.
+    The source stays ``Any``; use ``at[S].path(p, T)`` to keep it.
     """
     if t is MISSING:
         return at().path(p)

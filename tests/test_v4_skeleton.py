@@ -46,30 +46,30 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # entry points
     assert_type(at(), Lens[Any, Any])
-    assert_type(at(Inventory), Lens[Inventory, Inventory])
-    assert_type(at(Map[str, Map[str, int]]), Lens[Map[str, Map[str, int]], Map[str, Map[str, int]]])
+    assert_type(at[Inventory], Lens[Inventory, Inventory])
+    assert_type(at[Map[str, Map[str, int]]], Lens[Map[str, Map[str, int]], Map[str, Map[str, int]]])
     assert_type(path("a.b"), Lens[Any, Any])
 
     # typed builders
-    ab = at(Map[str, Map[str, int]]).key("a").key("b")
+    ab = at[Map[str, Map[str, int]]].key("a").key("b")
     assert_type(ab, Lens[Map[str, Map[str, int]], int])
-    apples = at(Inventory).field(lambda i: i.counts).key("apples")
+    apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert_type(apples, Lens[Inventory, int])
-    assert_type(at(Inventory).field(lambda i: i.tags).index(0), Lens[Inventory, str])
-    assert_type(at(Inventory).attr("counts"), Lens[Inventory, Any])
-    assert_type(at(Inventory).path("counts.apples"), Lens[Inventory, Any])
+    assert_type(at[Inventory].field(lambda i: i.tags).index(0), Lens[Inventory, str])
+    assert_type(at[Inventory].attr("counts"), Lens[Inventory, Any])
+    assert_type(at[Inventory].path("counts.apples"), Lens[Inventory, Any])
     assert_type(at().key("a").key(1), Lens[Any, Any])  # Any focus matches Map[K, V]
     assert_type(path("a").then(path("b")), Lens[Any, Any])
-    counts = at(Inventory).field(lambda i: i.counts)
-    assert_type(counts.then(at(Map[str, int]).key("apples")), Lens[Inventory, int])
-    assert_type(at(Point).field(lambda p: p.x), Lens[Point, int])
+    counts = at[Inventory].field(lambda i: i.counts)
+    assert_type(counts.then(at[Map[str, int]].key("apples")), Lens[Inventory, int])
+    assert_type(at[Point].field(lambda p: p.x), Lens[Point, int])
     # `/` = then (an optic composes) or key (one exact key, typed); `//` = path (a raw path)
-    assert_type(counts / at(Map[str, int]).key("apples"), Lens[Inventory, int])
+    assert_type(counts / at[Map[str, int]].key("apples"), Lens[Inventory, int])
     assert_type(counts / "apples", Lens[Inventory, int])
     assert_type(counts // "apples", Lens[Inventory, Any])
     assert_type(counts // 3, Lens[Inventory, Any])
     assert_type(path("b") // ["c", 0], Lens[Any, Any])
-    assert_type(at(Inventory) // "counts" // "apples", Lens[Inventory, Any])
+    assert_type(at[Inventory] // "counts" // "apples", Lens[Inventory, Any])
     assert_type(path("a") // ["b", 0] // 3, Lens[Any, Any])
 
     # Lens.of
@@ -113,9 +113,9 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(check_laws(apples, inv, 1, 2), None)
 
     # negatives
-    at(Inventory).key("x")  # type: ignore[misc, arg-type]  # focus is not a Map
-    at(Map[str, int]).index(0)  # type: ignore[misc]  # focus is not a tuple
-    at(Map[str, Map[str, int]]).key(3)  # type: ignore[arg-type]  # wrong key type
+    at[Inventory].key("x")  # type: ignore[misc, arg-type]  # focus is not a Map
+    at[Map[str, int]].index(0)  # type: ignore[misc]  # focus is not a tuple
+    at[Map[str, Map[str, int]]].key(3)  # type: ignore[arg-type]  # wrong key type
     apples.set(inv, "s")  # type: ignore[arg-type]
     apples.update(inv, lambda n: str(n))  # type: ignore[arg-type, return-value]
     apples.update(inv, lambda n: n + 1, default="x")  # type: ignore[call-overload]
@@ -127,12 +127,12 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     update(inv, apples, 5)  # type: ignore[call-overload]  # no constant updaters
     update(inv, apples, lambda n: n + 1, default="x")  # type: ignore[misc]  # "cannot infer A"
     update(m, "a", 5)  # type: ignore[call-overload]  # no constant updaters on raw paths
-    counts.then(at(Map[str, str]).key("a"))  # type: ignore[arg-type]
-    counts / at(Map[str, str]).key("a")  # type: ignore[operator]
+    counts.then(at[Map[str, str]].key("a"))  # type: ignore[arg-type]
+    counts / at[Map[str, str]].key("a")  # type: ignore[operator]
     counts / ("a", "b")  # type: ignore[operator]  # a tuple is not a str key
     counts / 3  # type: ignore[operator]  # wrong key type
     counts // ("a", "b")  # type: ignore[operator]  # a tuple is not a path
-    counts // at(Map[str, int]).key("a")  # type: ignore[operator]  # optics go through /
+    counts // at[Map[str, int]].key("a")  # type: ignore[operator]  # optics go through /
     Lens[User, int].of(lambda u: u.name, lambda u, n: u)  # type: ignore[arg-type, return-value]
 
 

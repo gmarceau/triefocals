@@ -46,46 +46,46 @@ AGE = Lens[User, int].of(lambda u: u.age, _age_set, name="age")
 
 
 def test_field_records_steps() -> None:
-    assert at(User).field(lambda u: u.addr.city).steps == (Prop("addr"), Prop("city"))  # type: ignore[union-attr]
-    mixed = at(User).field(lambda u: u.users["bob"].addr)
+    assert at[User].field(lambda u: u.addr.city).steps == (Prop("addr"), Prop("city"))  # type: ignore[union-attr]
+    mixed = at[User].field(lambda u: u.users["bob"].addr)
     assert mixed.steps == (Prop("users"), Prop("bob"), Prop("addr"))
-    assert at(Inventory).field(lambda i: i.tags[0]).steps == (Prop("tags"), Prop(0, seq=True))
+    assert at[Inventory].field(lambda i: i.tags[0]).steps == (Prop("tags"), Prop(0, seq=True))
     # same steps as the untyped builders, so the optics are equal
-    assert at(Inventory).field(lambda i: i.counts).key("apples") == path("counts.apples")
-    assert at(Inventory).field(lambda i: i.counts).root is Inventory
+    assert at[Inventory].field(lambda i: i.counts).key("apples") == path("counts.apples")
+    assert at[Inventory].field(lambda i: i.counts).root is Inventory
 
 
 def test_field_ops_on_records() -> None:
     inv = Inventory(Map(apples=1), ("a", "b"))
-    apples = at(Inventory).field(lambda i: i.counts).key("apples")
+    apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert apples.get(inv) == 1
     assert apples.set(inv, 3) == Inventory(Map(apples=3), ("a", "b"))
     assert apples.update(inv, lambda n: n + 1) == Inventory(Map(apples=2), ("a", "b"))
     assert apples.set(inv, 1) is inv
     assert apples.unset(inv) == Inventory(Map(), ("a", "b"))
     assert apples.set(Inventory(Map()), 7) == Inventory(Map(apples=7))
-    first = at(Inventory).field(lambda i: i.tags[0])
+    first = at[Inventory].field(lambda i: i.tags[0])
     assert first.set(inv, "z") == Inventory(Map(apples=1), ("z", "b"))
-    assert at(Point).field(lambda p: p.y).set(Point(1, 2), 5) == Point(1, 5)
+    assert at[Point].field(lambda p: p.y).set(Point(1, 2), 5) == Point(1, 5)
     assert inv == Inventory(Map(apples=1), ("a", "b"))  # never mutated
 
 
 def test_field_creates_missing_intermediates_like_key() -> None:
     u = User("a", 1)
-    city = at(User).field(lambda u: u.addr.city)  # type: ignore[union-attr]
+    city = at[User].field(lambda u: u.addr.city)  # type: ignore[union-attr]
     assert not city.has(u)  # addr is None: a None intermediate is missing on reads
     with pytest.raises(KeyError):
         city.get(u)
-    bob = at(User).field(lambda u: u.users["bob"]).then(at(User).field(lambda u: u.age))
+    bob = at[User].field(lambda u: u.users["bob"]).then(at[User].field(lambda u: u.age))
     with pytest.raises(KeyError):
         bob.get(u)
     # a missing Map key under a record field is created as Map()
-    assert at(User).field(lambda u: u.users["bob"]).set(u, User("b", 2)).users == Map(bob=User("b", 2))
+    assert at[User].field(lambda u: u.users["bob"]).set(u, User("b", 2)).users == Map(bob=User("b", 2))
 
 
 def test_field_unset_of_a_record_field_is_a_type_error() -> None:
     with pytest.raises(TypeError):
-        at(Point).field(lambda p: p.x).unset(Point(1, 2))
+        at[Point].field(lambda p: p.x).unset(Point(1, 2))
 
 
 @pytest.mark.parametrize(
@@ -104,7 +104,7 @@ def test_field_unset_of_a_record_field_is_a_type_error() -> None:
 )
 def test_field_rejects_anything_but_access_at_build_time(fn: Any) -> None:
     with pytest.raises(FieldRecordError):
-        at(User).field(fn)
+        at[User].field(fn)
     with pytest.raises(TypeError):  # FieldRecordError is a TypeError
         at().field(fn)
 
@@ -208,7 +208,7 @@ def test_of_composes_on_both_sides() -> None:
     box_age = user.then(AGE)
     assert box_age.steps == user.steps + AGE.steps
     assert box_age.set(Box(User("a", 1)), 2) == Box(User("a", 2))
-    city = user / at(User).field(lambda u: u.addr.city)  # type: ignore[union-attr]
+    city = user / at[User].field(lambda u: u.addr.city)  # type: ignore[union-attr]
     b = Box(User("a", 1, Addr("x")))
     assert city.get(b) == "x"
     assert city.set(b, "y") == Box(User("a", 1, Addr("y")))
@@ -236,16 +236,16 @@ SHOP = Shop(Inventory(Map(apples=1), ("a", "b")), User("o", 40, Addr("x")))
 @pytest.mark.parametrize(
     ("lens", "s", "a", "b"),
     [
-        (at(Map[str, int]).key("k"), Map(k=1), 2, 3),
-        (at(Map[str, int]).key("k"), Map(), 2, 3),  # missing focus: get-set skipped
-        (at(tuple[int, ...]).index(1), (1, 2, 3), 7, 8),
-        (at(Point).attr("x"), Point(1, 2), 5, 6),
+        (at[Map[str, int]].key("k"), Map(k=1), 2, 3),
+        (at[Map[str, int]].key("k"), Map(), 2, 3),  # missing focus: get-set skipped
+        (at[tuple[int, ...]].index(1), (1, 2, 3), 7, 8),
+        (at[Point].attr("x"), Point(1, 2), 5, 6),
         (path("inv.counts.apples"), SHOP, 2, 3),
-        (at(Shop).field(lambda s: s.inv.counts).key("apples"), SHOP, 2, 3),
-        (at(Shop).field(lambda s: s.inv.tags[1]), SHOP, "y", "z"),
-        (at(Shop).field(lambda s: s.owner.addr.city), SHOP, "y", "z"),  # type: ignore[union-attr]
+        (at[Shop].field(lambda s: s.inv.counts).key("apples"), SHOP, 2, 3),
+        (at[Shop].field(lambda s: s.inv.tags[1]), SHOP, "y", "z"),
+        (at[Shop].field(lambda s: s.owner.addr.city), SHOP, "y", "z"),  # type: ignore[union-attr]
         (AGE, User("a", 1), 2, 3),
-        (at(Shop).field(lambda s: s.owner).then(AGE), SHOP, 2, 3),
+        (at[Shop].field(lambda s: s.owner).then(AGE), SHOP, 2, 3),
         (at(), Map(a=1), Map(b=2), Map(c=3)),
     ],
 )

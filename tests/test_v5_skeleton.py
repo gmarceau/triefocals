@@ -30,15 +30,15 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # .check narrows any focus
     assert_type(at().path("a.b").check(int), Lens[Any, int])
-    assert_type(at(Inventory).attr("counts").check(Map[str, int]), Lens[Inventory, Map[str, int]])
-    assert_type(at(Inventory).check(Inventory), Lens[Inventory, Inventory])
+    assert_type(at[Inventory].attr("counts").check(Map[str, int]), Lens[Inventory, Map[str, int]])
+    assert_type(at[Inventory].check(Inventory), Lens[Inventory, Inventory])
     # a TypeAdapter carries forms mypy can't take as type[T]
     assert_type(at().path("a").check(TypeAdapter(int | None)), Lens[Any, int | None])
     lit: TypeAdapter[Literal["x", "y"]] = TypeAdapter(Literal["x", "y"])
     assert_type(at().path("a").check(lit), Lens[Any, Literal["x", "y"]])
 
     # .path(p, T) = .path(p).check(T)
-    assert_type(at(Inventory).path("counts.apples", int), Lens[Inventory, int])
+    assert_type(at[Inventory].path("counts.apples", int), Lens[Inventory, int])
     assert_type(at().path(["a", 0], str), Lens[Any, str])
     assert_type(at().path("a", TypeAdapter(int | str)), Lens[Any, int | str])
     assert_type(at().path("a"), Lens[Any, Any])  # untyped form unchanged
@@ -47,9 +47,9 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(path("a.b"), Lens[Any, Any])
 
     # checked lenses chain into typed builders and ops
-    counts = at(Map[str, Any]).path("counts", Map[str, int])
+    counts = at[Map[str, Any]].path("counts", Map[str, int])
     assert_type(counts.key("apples"), Lens[Map[str, Any], int])
-    apples = at(Inventory).path("counts.apples", int)
+    apples = at[Inventory].path("counts.apples", int)
     assert_type(apples.get(inv), int)
     assert_type(apples.get(inv, None), int | None)
     assert_type(apples.set(inv, 3), Inventory)

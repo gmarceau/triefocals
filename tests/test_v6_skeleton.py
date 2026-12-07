@@ -43,10 +43,10 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     m: Map[str, Map[str, int]] = Map()
 
     # builders on a Lens promote to Traversal, typed from Map / tuple foci
-    users = at(Org).field(lambda o: o.users)
+    users = at[Org].field(lambda o: o.users)
     assert_type(users, Lens[Org, tuple[User, ...]])
     assert_type(users.each(), Traversal[Org, User])
-    assert_type(at(Map[str, int]).each(), Traversal[Map[str, int], int])
+    assert_type(at[Map[str, int]].each(), Traversal[Map[str, int], int])
     assert_type(users.filter(lambda u: u.active), Traversal[Org, User])
     assert_type(users.filter(_is_active), Traversal[Org, User])
     assert_type(users.reject(lambda u: u.active), Traversal[Org, User])
@@ -56,8 +56,8 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(users.filter(["name", "bob"]), Traversal[Org, User])
     assert_type(users.filter(lambda u, i: i > 0), Traversal[Org, User])
     assert_type(users.filter(lambda u, i, c: True), Traversal[Org, User])
-    assert_type(at(Map[str, int]).filter(lambda n: n > 1), Traversal[Map[str, int], int])
-    assert_type(at(Map[str, int]).reject({"x": 1}), Traversal[Map[str, int], int])
+    assert_type(at[Map[str, int]].filter(lambda n: n > 1), Traversal[Map[str, int], int])
+    assert_type(at[Map[str, int]].reject({"x": 1}), Traversal[Map[str, int], int])
     # Any focus matches with V = Any
     active = at().path("users").filter({"active": True}).path("email")
     assert_type(active, Traversal[Any, Any])
@@ -70,20 +70,20 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(users.each().path("email"), Traversal[Org, Any])
     assert_type(users.each().path("email", str), Traversal[Org, str])
     assert_type(users.each().check(User), Traversal[Org, User])
-    teams = at(Org).field(lambda o: o.teams)
+    teams = at[Org].field(lambda o: o.teams)
     assert_type(teams.each().each(), Traversal[Org, User])
     assert_type(teams.each().filter(lambda u: u.active), Traversal[Org, User])
     assert_type(teams.each().index(0), Traversal[Org, User])
-    assert_type(at(Map[str, Map[str, int]]).each().key("a"), Traversal[Map[str, Map[str, int]], int])
+    assert_type(at[Map[str, Map[str, int]]].each().key("a"), Traversal[Map[str, Map[str, int]], int])
     assert_type(users.each() // "name", Traversal[Org, Any])
-    assert_type(at(Map[str, Map[str, int]]).each() / "a", Traversal[Map[str, Map[str, int]], int])
+    assert_type(at[Map[str, Map[str, int]]].each() / "a", Traversal[Map[str, Map[str, int]], int])
 
     # composition
-    each_user = at(tuple[User, ...]).each()
+    each_user = at[tuple[User, ...]].each()
     assert_type(users.then(each_user), Traversal[Org, User])
     assert_type(users / each_user, Traversal[Org, User])
-    assert_type(users.then(at(tuple[User, ...]).index(0)), Lens[Org, User])  # Lens.then(Lens) unchanged
-    name = at(User).field(lambda u: u.name)
+    assert_type(users.then(at[tuple[User, ...]].index(0)), Lens[Org, User])  # Lens.then(Lens) unchanged
+    name = at[User].field(lambda u: u.name)
     assert_type(users.each().then(name), Traversal[Org, str])
     assert_type(users.each() / name, Traversal[Org, str])
     assert_type(teams.each().then(each_user), Traversal[Org, User])
@@ -100,7 +100,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # free functions
     assert_type(get(org, names), list[str])
-    assert_type(get(m, at(Map[str, Map[str, int]]).each().key("a")), list[int])
+    assert_type(get(m, at[Map[str, Map[str, int]]].each().key("a")), list[int])
     assert_type(has(org, names), bool)
     assert_type(has_all(org, names), bool)
     assert_type(set_(org, names, "x"), Org)
@@ -114,8 +114,8 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     users.filter(lambda u: u.nope)  # type: ignore[attr-defined]
     users.reject(lambda u: u.nope)  # type: ignore[attr-defined]
     teams.each().filter(lambda u: u.nope)  # type: ignore[attr-defined]
-    at(User).each()  # type: ignore[misc]  # not a Map / tuple focus
-    at(User).filter("active")  # type: ignore[misc]
+    at[User].each()  # type: ignore[misc]  # not a Map / tuple focus
+    at[User].filter("active")  # type: ignore[misc]
     names.set(org, 1)  # type: ignore[arg-type]
     names.update(org, lambda n: len(n))  # type: ignore[arg-type, return-value]
     set_(org, names, 1)  # type: ignore[misc]  # A can't be both str and int

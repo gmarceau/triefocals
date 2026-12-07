@@ -115,7 +115,7 @@ assert set_(d2, "posts[0].title", "hello") is d2
 
 A raw path is a string, so mypy can't know what it points to: `get(m, "a.b")`
 is `Any`. A *lens* is a reusable, statically typed path. `Lens[S, A]` focuses
-exactly one value of type `A` inside an `S`. Start one with `at(T)`, which is
+exactly one value of type `A` inside an `S`. Start one with `at[T]`, which is
 `Lens[T, T]`, and narrow the focus with builder methods. Each builder returns a
 new lens; lenses are immutable, hashable, and equal when their steps are.
 
@@ -157,19 +157,19 @@ class Inventory:
 bob = User("bob", Address("Paris", "75001"), ("admin",))
 inv = Inventory(counts=Map(apples=3), users=Map(bob=bob))
 
-apples = at(Inventory).field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
+apples = at[Inventory].field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
 assert apples.get(inv) == 3
 assert apples.set(inv, 4).counts == Map(apples=4)
 assert apples.update(inv, lambda n: n + 1).counts == Map(apples=4)
 assert inv.counts == Map(apples=3)  # unchanged
 
 # one .field can record a whole chain of attributes, keys and indexes
-city = at(Inventory).field(lambda i: i.users["bob"].addr.city)  # Lens[Inventory, str]
+city = at[Inventory].field(lambda i: i.users["bob"].addr.city)  # Lens[Inventory, str]
 assert city.set(inv, "Lyon").users["bob"].addr == Address("Lyon", "75001")
-first_tag = at(User).field(lambda u: u.tags).index(0)  # Lens[User, str]
+first_tag = at[User].field(lambda u: u.tags).index(0)  # Lens[User, str]
 assert first_tag.get(bob) == "admin"
 
-loose = at(Inventory).path("users.bob.addr.city")  # Lens[Inventory, Any]
+loose = at[Inventory].path("users.bob.addr.city")  # Lens[Inventory, Any]
 assert loose.get(inv) == "Paris"
 assert loose == city  # same steps
 ```
@@ -191,9 +191,9 @@ import pytest
 from triefocals import FieldRecordError, at
 
 with pytest.raises(FieldRecordError):
-    at(str).field(lambda s: s.upper())  # a call, not an access
+    at[str].field(lambda s: s.upper())  # a call, not an access
 with pytest.raises(FieldRecordError):
-    at(tuple[int, ...]).field(lambda t: t[0] + 1)  # arithmetic
+    at[tuple[int, ...]].field(lambda t: t[0] + 1)  # arithmetic
 ```
 
 The operations behave like the functions on raw paths:
@@ -215,7 +215,7 @@ from immutables import Map
 
 from triefocals import at
 
-counts = at(Map[str, int])
+counts = at[Map[str, int]]
 pears = counts.key("pears")  # Lens[Map[str, int], int]
 m = Map(apples=3)
 
@@ -250,8 +250,8 @@ class User:
     addr: Address
 
 
-addr = at(User).field(lambda u: u.addr)  # Lens[User, Address]
-city = at(Address).field(lambda a: a.city)  # Lens[Address, str]
+addr = at[User].field(lambda u: u.addr)  # Lens[User, Address]
+city = at[Address].field(lambda a: a.city)  # Lens[Address, str]
 user_city = addr.then(city)  # Lens[User, str]
 assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
 assert addr / city == user_city
@@ -269,8 +269,8 @@ itself a lens isn't supported, because an optic after `/` always composes, and
 `TypeError`.
 
 `at` takes both operators as shorthand for `at()`: `at / k` is `at().key(k)`
-and `at // p` is `at().path(p)`. `at[T]` is `at(T)` written inline, a typed
-root to start a chain from.
+and `at // p` is `at().path(p)`. `at[T]` is the typed
+root to start a chain from (`at(v)` binds a value instead, `at()` is untyped).
 
 ```python
 import pytest
@@ -283,7 +283,7 @@ assert (at / "a.b").get(m) == 1  # one literal key
 assert (at // "a.b").get(m) == 2  # a raw path
 assert at / "a" / "b" == at // "a.b" == path("a.b")
 
-slots = at[Map[str, Map[int, str]]]  # at(Map[str, Map[int, str]])
+slots = at[Map[str, Map[int, str]]]  # at[Map[str, Map[int, str]]]
 slot = slots / "bob" / 3  # Lens[Map[str, Map[int, str]], str]
 assert slot.set(Map(), "x") == Map(bob=Map({3: "x"}))  # 3 is a Map key
 assert (slots / "bob" // "[0]").set(Map(), "x") == Map(bob=("x",))  # [0] is an index
@@ -324,7 +324,7 @@ class Account:  # a plain class: no __replace__, so .field can't write it
 
 
 balances = Lens[Account, Map[str, int]].of(lambda a: a.balances, lambda a, b: Account(b))
-usd = balances.then(at(Map[str, int]).key("usd"))  # Lens[Account, int]
+usd = balances.then(at[Map[str, int]].key("usd"))  # Lens[Account, int]
 acct = Account(Map(usd=10))
 assert usd.update(acct, lambda n: n * 2) == Account(Map(usd=20))
 check_laws(usd, acct, 1, 2)
@@ -346,7 +346,7 @@ from immutables import Map
 
 from triefocals import at, get, has, set_, unset, update
 
-apples = at(Map[str, int]).key("apples")
+apples = at[Map[str, int]].key("apples")
 m = Map(apples=3)
 assert get(m, apples) == 3  # int
 assert set_(m, apples, 4) == Map(apples=4)  # Map[str, int]
@@ -358,7 +358,7 @@ assert unset(m, apples) == Map()
 One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
 `Any`, since `path(...)` is a `Lens[Any, Any]`. A raw string path,
 `set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
-`at(T).path(...)`.
+`at[T].path(...)`.
 
 ### Methods on Map
 

@@ -55,10 +55,10 @@ def test_at_brackets_and_empty_call_are_lenses() -> None:
 
 
 @pytest.mark.parametrize("tp", [Map[str, int], Map, int, type(None), State, Totals])
-def test_at_type_is_a_deprecated_alias_of_brackets(tp: Any) -> None:
-    """Until triefocals-4az.54, ``at(T)`` with a type form is ``at[T]``."""
-    lens = at(tp)
-    assert isinstance(lens, Lens) and lens == at[tp] and lens.root == tp
+def test_at_type_is_an_error(tp: Any) -> None:
+    """``at(T)`` with a type form raises, naming the ``at[T]`` spelling."""
+    with pytest.raises(TypeError, match=r"at\(\) takes a value, not a type.*at\["):
+        at(tp)
 
 
 @pytest.mark.parametrize("bad", ["grid", 3, True, ["a"]])

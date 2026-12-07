@@ -24,7 +24,7 @@ class Point(NamedTuple):
 
 
 M = Map[str, Map[str, int]]
-AB = at(M).key("a").key("b")
+AB = at[M].key("a").key("b")
 ABX = path("a.b")  # untyped, for sources that hold None intermediates
 
 
@@ -34,9 +34,9 @@ def test_typing() -> None:
     m: M = Map(a=Map(b=1))
     assert_type(set_(m, AB, 2), M)
     assert_type(AB.get(m), int)
-    assert_type(at(M).key("a").then(at(Map[str, int]).key("b")), Lens[M, int])
+    assert_type(at[M].key("a").then(at[Map[str, int]].key("b")), Lens[M, int])
     assert_type(set_(m, path("a.b"), 1), Any)  # accepted gap
-    assert_type(set_(m, at(M).path("a.b"), 1), M)
+    assert_type(set_(m, at[M].path("a.b"), 1), M)
 
 
 # ---- entry points and builders
@@ -44,25 +44,25 @@ def test_typing() -> None:
 
 def test_at_and_path_build_steps() -> None:
     assert at().steps == ()
-    assert at(Inventory).root is Inventory
+    assert at[Inventory].root is Inventory
     assert at().root is None
     assert path("a.b[0]").steps == (Prop("a"), Prop("b"), Prop(0, seq=True))
-    assert path("a.b") == at().path("a.b") == at(M).key("a").key("b")
+    assert path("a.b") == at().path("a.b") == at[M].key("a").key("b")
     assert at().key(3).steps == (Prop(3),)
     assert at().index(-1).steps == (Prop(-1, seq=True),)
     assert at().attr("x").steps == (Prop("x"),)
     assert at().path([]).steps == ()
-    assert at(Inventory).path("counts").root is Inventory
+    assert at[Inventory].path("counts").root is Inventory
 
 
 def test_then_concatenates_and_keeps_left_root() -> None:
-    left = at(Inventory).attr("counts")
-    right = at(Map[str, int]).key("apples")
+    left = at[Inventory].attr("counts")
+    right = at[Map[str, int]].key("apples")
     both = left.then(right)
     assert both.steps == (Prop("counts"), Prop("apples"))
     assert both.root is Inventory
     assert left / right == both
-    assert at(Inventory) // "counts" // "apples" == both
+    assert at[Inventory] // "counts" // "apples" == both
     assert at().then(both) == both == both.then(at())
     a, b, c = path("a"), path("b"), path("c[0]")
     assert a.then(b).then(c) == a.then(b.then(c))
@@ -78,12 +78,12 @@ def test_slash_composes_or_steps_into_one_key_and_double_slash_appends_a_raw_pat
     assert a // "b.c" == a.path("b.c")
     assert a // 3 == a.path(3)
     assert a // ["b", 0] == a.path(["b", 0])
-    assert (at(Inventory) // "counts" // "apples").get(inv) == 3
+    assert (at[Inventory] // "counts" // "apples").get(inv) == 3
     assert (b / c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
     assert a / "x" == a.key("x") and a / 3 == a.key(3)
 
-    counts = at(Inventory).attr("counts")
-    apples = at(Map[str, int]).key("apples")
+    counts = at[Inventory].attr("counts")
+    apples = at[Map[str, int]].key("apples")
     assert counts / apples == counts.then(apples)
     with pytest.raises(TypeError, match=r"lens // needs a raw path .*goes through /"):
         counts // apples  # type: ignore[operator]  # an optic composes with /
@@ -121,7 +121,7 @@ def test_slash_key_that_is_an_optic_composes() -> None:
 
 
 def test_optics_are_hashable_values() -> None:
-    assert len({path("a.b"), at(M).key("a").key("b"), at().path(["a", "b"])}) == 1
+    assert len({path("a.b"), at[M].key("a").key("b"), at().path(["a", "b"])}) == 1
     assert isinstance(path("a"), Lens)
 
 
@@ -269,12 +269,12 @@ def test_free_get_none_default_is_real() -> None:
 
 def test_free_functions_typed_lens_end_to_end() -> None:
     inv = Inventory(Map(apples=1))
-    apples = at(Inventory).attr("counts").key("apples")
+    apples = at[Inventory].attr("counts").key("apples")
     assert set_(inv, apples, 3) == Inventory(Map(apples=3))
     assert update(inv, apples, lambda n: n + 1) == Inventory(Map(apples=2))
     assert get(inv, apples) == 1
     with pytest.raises(TypeError):
-        unset(inv, at(Inventory).attr("counts"))
+        unset(inv, at[Inventory].attr("counts"))
     assert unset(inv, apples) == Inventory(Map())
 
 
@@ -290,17 +290,17 @@ def test_at_rejects_path_like(bad: Any) -> None:
 
 def test_at_accepts_type_forms() -> None:
     assert at().root is None
-    assert at(int).root is int
-    assert at(Map[str, int]).root == Map[str, int]
-    assert at(type(None)).root is type(None)
-    lens = at(_State).key(1)
-    assert_type(at(_State), Lens[Any, Any])
+    assert at[int].root is int
+    assert at[Map[str, int]].root == Map[str, int]
+    assert at[type(None)].root is type(None)
+    lens = at[_State].key(1)
+    assert_type(at[_State], Lens[Any, Any])
     assert lens.get(Map({1: Inventory(Map())})) == Inventory(Map())
 
 
 def test_at_itself_takes_the_operators() -> None:
     """``at / k`` is ``at() / k`` and ``at // p`` is ``at() // p``."""
-    apples = at(Map[str, int]).key("apples")
+    apples = at[Map[str, int]].key("apples")
     assert at / "a.b" == at() / "a.b" == at().key("a.b")
     assert at / 3 == at().key(3)
     assert at // "a.b" == at() // "a.b" == path("a.b")
@@ -315,10 +315,10 @@ def test_at_itself_takes_the_operators() -> None:
         at // apples  # type: ignore[operator]  # an optic composes with /
 
 
-def test_at_getitem_is_at_call() -> None:
-    """``at[T]`` is ``at(T)``: same steps and root; path-likes rejected the same way."""
-    assert at[Map[str, int]] == at(Map[str, int])
-    assert at[Map[str, int]].root == at(Map[str, int]).root == Map[str, int]
+def test_at_getitem_is_the_typed_identity() -> None:
+    """``at[T]`` is the identity lens with root ``T``; path-likes are rejected."""
+    assert at[Map[str, int]] == at()
+    assert at[Map[str, int]].root == Map[str, int]
     assert at[Inventory].root is Inventory and at[Inventory].steps == ()
     assert at[_State].key(1).get(Map({1: Inventory(Map())})) == Inventory(Map())
     assert_type(at[Map[str, int]], Lens[Map[str, int], Map[str, int]])

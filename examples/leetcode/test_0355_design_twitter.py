@@ -23,7 +23,7 @@ What this shows:
   exact Map key with a typed focus, here the value union ``Tweets |
   Following`` (one value type for all of a User's keys, so reads narrow with
   ``isinstance`` and the unfollow path below the union stays a raw path). The
-  root lens is annotated because ``tf.at(State)`` (or ``at[State]``) on a PEP
+  root lens is annotated because ``tf.at[State]`` on a PEP
   695 ``type`` alias is untyped.
 - How far static typing goes, as tests: which wrong-typed writes mypy catches
   (a value outside the lens's focus type), which slip through (a wrong
@@ -52,7 +52,7 @@ type State = Map[int, User]
 
 FEED = 10
 
-# tf.at(State) is untyped - Lens[Any, Any] (a ``type`` alias is a TypeAliasType,
+# tf.at[State] is untyped - Lens[Any, Any] (a ``type`` alias is a TypeAliasType,
 # not a type[T], and mypy cannot unwrap it) - so the root lens is annotated.
 ROOT: tf.Lens[State, State] = tf.at()
 

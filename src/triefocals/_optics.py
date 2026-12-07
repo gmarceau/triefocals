@@ -4,12 +4,12 @@ Data model
 ----------
 
 An optic is a frozen, slotted dataclass holding a flat ``steps: tuple[Step, ...]``
-and a ``root`` (the ``T`` of ``at(T)``, used only by repr, excluded from equality
+and a ``root`` (the ``T`` of ``at[T]``, used only by repr, excluded from equality
 and hashing). Builders return new optics with one more step appended
 (:meth:`_Optic._extend`); :meth:`Lens.then` concatenates the two step tuples. So a
 lens built from many steps is one object holding one tuple, ``then`` is
 associative by construction, and two optics are equal when their steps are
-(``at(Inventory).path("a") == at().path("a")``). An optic is hashable when every
+(``at[Inventory].path("a") == at().path("a")``). An optic is hashable when every
 step payload is.
 
 ``Lens[S, A]`` focuses *exactly one* value of type ``A`` inside an ``S``. Both type
@@ -109,8 +109,8 @@ class _Optic:
     see them (e.g. to inspect or compare optics)."""
 
     root: object = dataclasses.field(default=None, compare=False)
-    """The ``T`` passed to ``at(T)``; ``None`` for ``at()``/``path(...)``. Used only by
-    repr (``at(Inventory).path('counts')`` vs ``at().path('counts')``). Kept by
+    """The ``T`` passed to ``at[T]``; ``None`` for ``at()``/``path(...)``. Used only by
+    repr (``at[Inventory].path('counts')`` vs ``at().path('counts')``). Kept by
     builders and by ``then`` (the left operand's root wins)."""
 
     def _extend(self, *steps: Step) -> Any:
@@ -157,7 +157,7 @@ class Lens[S, A](_Optic):
     Build one with :func:`triefocals.at` and the builder methods, or with
     :meth:`Lens.of` for a computed focus::
 
-        apples = at(Inventory).field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
+        apples = at[Inventory].field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
         apples.get(inv)                         # KeyError if missing
         apples.set(inv, 3)                      # new Inventory
         apples.update(inv, lambda n: n + 1)
@@ -305,7 +305,7 @@ class Lens[S, A](_Optic):
     def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Lens[S, Any] | Traversal[S, Any]:
         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
 
-        Associative; ``at()`` / ``at(T)`` (no steps) is the identity. A lens then a
+        Associative; ``at()`` / ``at[T]`` (no steps) is the identity. A lens then a
         lens is a ``Lens``; a lens then a traversal is a ``Traversal`` (V6).
         """
         if isinstance(other, Traversal):

@@ -36,7 +36,7 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
   `lens.key(k)`, never parsed, so `lens / "a.b"` is the single key `"a.b"`;
   typed on a `Map[K, V]` focus). `//` is untyped: it appends a raw pydash
   path only (`lens // "a.b"` = `lens.path("a.b")`, `Any` focus; a tuple is a
-  TypeError). `at / k`, `at // p` and `at[T]` (= `at(T)`) start a chain.
+  TypeError). `at / k`, `at // p` and `at[T]` start a chain.
   **Decided: a key that is a Lens is not supported** — an optic after `/`
   always composes; spell such a key with `.key(k)`. This also gives user
   strings a literal spelling (`at / "counts" / key`), the gap the raw-path
@@ -232,7 +232,7 @@ What it merely moves (still true underneath, **OPEN**):
    catch for the leaf itself and gives `getAverageTime` typed fields. **OPEN:** a merge option to
    coerce placed values into the destination's family would remove it.
    **Later on 2026-12-06 the reference left merge_with altogether**: one
-   typed lens `tf.at(Trips).key(start).key(end)` (`Lens[Trips, Totals]`)
+   typed lens `tf.at[Trips].key(start).key(end)` (`Lens[Trips, Totals]`)
    does both the read (`tf.get` returns a typed `Totals`, no annotation) and
    the create-or-accumulate write (`tf.update(..., lambda t: t + trip,
    default=Totals(0, 0))`). `update` creates missing levels as `Map()`, so
@@ -350,7 +350,7 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
 - **`tf.at` footgun** (1476 item 6): `tf.at("grid")` is accepted at runtime
   as the identity lens. **FIXED** by `triefocals-4az.40` (`cd4309f`): `at()`
   now raises TypeError for str/int/list arguments, and mypy accepts a PEP 695
-  alias (`at(State)`, untyped).
+  alias (`at[State]`, untyped).
 - New structures that look **library-worthy**: a persistent ordered map
   (LinkedMap, 146) and a zipper / cursor (341), joining wave 1's PArray.
 
@@ -475,7 +475,7 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    union as the mypy type). Run as a whole-state assertion after each random
    sequence, O(size). **FINDING (OPEN):** a per-write check (checked merge,
    4az.35) would localise the bad write.
-8. **FINDING (PARTLY FIXED by `triefocals-4az.40`, `cd4309f`):** `tf.at(State)`
+8. **FINDING (PARTLY FIXED by `triefocals-4az.40`, `cd4309f`):** `tf.at[State]`
    with a PEP 695 alias failed mypy (No overload variant ... TypeAliasType);
    it now type-checks but as an untyped `Lens[Any, Any]` (mypy cannot unwrap
    the alias), so the typed root is still `ROOT: Lens[State, State] =
