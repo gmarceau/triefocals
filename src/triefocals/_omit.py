@@ -68,7 +68,8 @@ def omit(obj: object, *paths: OmitArg) -> object:
     Map({1: 2, 2: 3})``), even when nothing is removed. With a deeper path the
     sequence stays a sequence, hence the ``Any`` return type for a sequence
     ``obj``; ``obj``'s own type otherwise. A namedtuple is a record, not a
-    sequence: it follows ``unset`` (a field can't be removed).
+    sequence: it follows ``unset`` (a field can't be removed), where pydash
+    gives a dict of its indices.
 
     >>> omit(Map(a=Map(b=1, c=2), d=3), "a.b", "d")
     immutables.Map({'a': immutables.Map({'c': 2})})
@@ -106,7 +107,9 @@ def omit_by(obj: object, predicate: Callable[..., object]) -> object:
     itself when nothing is dropped. A ``list``/``tuple`` gives, like pydash's dict
     of the remaining indices, an ``immutables.Map`` of them (``omit_by([1, "x",
     3], is_int) == Map({1: "x"})``). A record (namedtuple, dataclass) has no
-    removable fields: ``TypeError``. Unlike pydash, ``predicate`` must be callable
+    removable fields: ``TypeError``, as for any value with no entries (``None``,
+    a ``str``), where pydash returns a dict (``{}``, or a namedtuple's or a
+    ``str``'s remaining indices). Unlike pydash, ``predicate`` must be callable
     (``TypeError`` otherwise): pass paths to :func:`omit`.
 
     >>> omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int))

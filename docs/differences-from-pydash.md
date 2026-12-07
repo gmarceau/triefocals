@@ -455,10 +455,26 @@ the slot the read hit (section 5), a record field can't be removed and the
 empty path raises (sections 6 and 7). `omit_by` takes only a callable
 (`TypeError` otherwise): pass paths to `omit`.
 
+A namedtuple is a record, not a sequence: where pydash gives a `dict` of its
+indices (`omit(NT(1, 2), "a") == {0: 1, 1: 2}`), `omit` follows `unset` (a
+field raises `TypeError`, a missing path gives `obj` itself) and `omit_by`
+raises `TypeError`. `omit_by` also raises `TypeError` on any other value with no
+removable entries (a dataclass, `None`, a `str`), where pydash returns `{}`
+(for a `str`, a `dict` of the remaining characters by index).
+
 ```python
+from typing import NamedTuple
+
+import pytest
 from immutables import Map
 
 from triefocals import omit, omit_by
+
+
+class NT(NamedTuple):
+    a: int
+    b: int
+
 
 assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})  # pydash: {1: 2, 2: 3}
 assert omit([[1, 2], 3], "0.0") == [[2], 3]  # a deeper path keeps the list
@@ -466,4 +482,10 @@ assert omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}  # argument orde
 assert omit_by((1, "x", 3), lambda v: isinstance(v, int)) == Map({1: "x"})
 m = Map(a=1)
 assert omit(m, "b") is m  # pydash: a new dict
+nt = NT(1, 2)
+assert omit(nt, "z") is nt  # pydash: {0: 1, 1: 2}
+with pytest.raises(TypeError):
+    omit_by(nt, lambda v: v == 1)  # pydash: {1: 2}
+with pytest.raises(TypeError):
+    omit_by(None, lambda v: v == 1)  # pydash: {}
 ```
