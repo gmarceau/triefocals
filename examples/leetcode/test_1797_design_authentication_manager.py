@@ -6,15 +6,18 @@ the live ones. A token expiring at ``e`` is live at time ``t`` iff ``e > t``.
 
 What this shows:
 
-- ``at[Tokens] / token_id`` to address a user-supplied string key literally,
-  with a typed ``Token`` focus: ``/`` takes one exact key and never parses it.
+- ``at(self.tokens) / token_id`` to address a user-supplied string key
+  literally, with a ``Token`` focus typed from the value: ``/`` takes one
+  exact key and never parses it. The focus is named once and used for the
+  read and the write (``.get(None)`` then ``.set(...)``; ``.get()`` then
+  ``.unset()``).
   Raw paths are parsed: ``"a.b"`` splits on the dot, and even a one-token
   list re-parses bracket forms (``["[0]"]`` is int key ``0``, pydash parity).
 - ``@tf.int_key_fallback(False)`` on every public method: string keys look up
   only themselves, so an id like ``"7"`` can never reach an int key ``7``
   (pydash's ``int(key)`` fallback, on by default). Safe by construction, not
   because ``tokens`` happens to hold no int keys.
-- ``tf.get(m, path, default)`` folding "missing" into an ordinary value:
+- ``.get(default)`` folding "missing" into an ordinary value:
   ``default=EXPIRED`` makes an unknown token behave like one that expired long
   ago, so ``renew`` is one read and a guard.
 - Garbage collection in amortised O(1): a ``PArray`` (``parray.py``) FIFO of
@@ -73,7 +76,7 @@ class AuthenticationManager:
 
     @tf.int_key_fallback(False)
     def renew(self, tokenId: str, currentTime: int) -> None:
-        if tf.get(self.tokens, at[Tokens] / tokenId, default=EXPIRED).expiry > currentTime:
+        if (at(self.tokens) / tokenId).get(EXPIRED).expiry > currentTime:
             self._set_expiry(tokenId, currentTime + self.ttl)
         self._collect_garbage(currentTime)
 
@@ -85,13 +88,13 @@ class AuthenticationManager:
     def _set_expiry(self, tokenId: str, expiry: int) -> None:
         """Give the token a new expiry: drop its old queue entry, enqueue a new one."""
         q = self.queue.to_map()
-        token = at[Tokens] / tokenId
-        old = tf.get(self.tokens, token, default=None)
+        token = at(self.tokens) / tokenId
+        old = token.get(None)
         if old is not None:
             q = tf.unset(q, [old.slot])  # a hole; absolute keys never move
         slot = self.queue.start + len(self.queue)
         self.queue = PArray[str].from_map(q).append(tokenId)
-        self.tokens = tf.set_(self.tokens, token, Token(expiry, slot))
+        self.tokens = token.set(Token(expiry, slot))
 
     def _collect_garbage(self, currentTime: int) -> None:
         """Drop every token expired by ``currentTime``, in amortised O(1).
@@ -107,10 +110,10 @@ class AuthenticationManager:
             token_id: str | None = tf.get(q, [slot], default=None)
             if token_id is None:  # a hole left by a renew
                 continue
-            token = at[Tokens] / token_id
-            if tf.get(tokens, token).expiry > currentTime:
+            token = at(tokens) / token_id
+            if token.get().expiry > currentTime:
                 break  # slot is the first live entry
-            tokens = tf.unset(tokens, token)
+            tokens = token.unset()
             q = tf.unset(q, [slot])
         else:  # no live entry (or an empty queue): the queue is now empty
             slot = end

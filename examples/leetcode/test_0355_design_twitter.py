@@ -12,23 +12,28 @@ State, one ``immutables.Map``::
 
 What this shows:
 
-- ``tf.merge_with(state, Map({uid: Map(tweets=((t, tid),))}), combine=_append)``
-  as create-or-append in one call: a missing user (or missing ``"tweets"``)
-  gets the source placed as-is, an existing tuple is handed to ``combine``
-  (which also caps it at 10).
-- ``tf.merge`` to follow (creates the follower and the ``"following"`` Map as
-  needed) and ``tf.unset`` to unfollow (a missing path is a no-op - exactly
-  LeetCode's semantics).
-- Typed lenses (``ROOT / uid / "tweets"``) for reads: ``/`` steps into one
-  exact Map key with a typed focus, here the value union ``Tweets |
-  Following`` (one value type for all of a User's keys, so reads narrow with
-  ``isinstance`` and the unfollow path below the union stays a raw path). The
-  root lens is annotated because ``tf.at[State]`` on a PEP
-  695 ``type`` alias is untyped.
+- A value-bound focus from a PEP 695 alias root: ``at(self.state) / uid`` is
+  a ``Focus[State, User]``, typed from the attribute's declared type.
+  ``tf.at[State]`` on a ``type`` alias is untyped (mypy cannot unwrap a
+  TypeAliasType to ``type[T]``), so the lens version needed an annotated
+  ``ROOT`` constant; the focus does not.
+- ``merge_with`` *at the focus* as create-or-append in one call:
+  ``(at(state) / uid).merge_with(Map(tweets=((t, tid),)), combine=_append)``.
+  A missing user (or missing ``"tweets"``) gets the source placed as-is, an
+  existing tuple is handed to ``combine`` (which also caps it at 10). The
+  source is typed ``User``, so it needs no ``{uid: ...}`` wrapper and a dict
+  literal there is a mypy error.
+- ``.merge`` at the focus to follow (creates the follower and the
+  ``"following"`` Map as needed) and ``.unset()`` to unfollow (a missing
+  path is a no-op - exactly LeetCode's semantics).
+- The value type is one union ``Tweets | Following`` for all of a User's
+  keys: reads narrow with ``isinstance``, and the unfollow step below the
+  union is a raw ``//`` path (untyped, keeping the root type).
 - How far static typing goes, as tests: which wrong-typed writes mypy catches
-  (a value outside the lens's focus type), which slip through (a wrong
-  ``combine``, a dict-literal merge source, raw-path writes, a union member
-  at the wrong key), and what a strict pydantic schema catches at runtime.
+  (a value outside the focus type, a dict-literal source on a focus merge),
+  which slip through (a wrong ``combine``, a dict-literal source on the root
+  ``tf.merge``, raw-path writes, a union member at the wrong key), and what a
+  strict pydantic schema catches at runtime.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -44,6 +49,7 @@ from hypothesis import strategies as st
 from immutables import Map
 
 import triefocals as tf
+from triefocals import at
 
 type Tweets = tuple[tuple[int, int], ...]
 type Following = Map[int, bool]
@@ -51,19 +57,6 @@ type User = Map[str, Tweets | Following]
 type State = Map[int, User]
 
 FEED = 10
-
-# tf.at[State] is untyped - Lens[Any, Any] (a ``type`` alias is a TypeAliasType,
-# not a type[T], and mypy cannot unwrap it) - so the root lens is annotated.
-ROOT: tf.Lens[State, State] = tf.at()
-
-
-def lens_tweets(uid: int) -> tf.Lens[State, Tweets | Following]:
-    return ROOT / uid / "tweets"
-
-
-def lens_following(uid: int) -> tf.Lens[State, Tweets | Following]:
-    return ROOT / uid / "following"
-
 
 def _append(d: Tweets, s: Tweets) -> Tweets:
     """merge_with collision rule for "tweets": append, keep the 10 most recent."""
@@ -76,20 +69,19 @@ class Twitter:
         self._clock = 0  # global post order; not queryable state, so a plain int
 
     def _tweets(self, uid: int) -> Tweets:
-        v = tf.get(self.state, lens_tweets(uid), ())
+        v = (at(self.state) / uid / "tweets").get(())
         assert isinstance(v, tuple)  # a Map value type is one union for all keys
         return v
 
     def _following(self, uid: int) -> Following:
-        v = tf.get(self.state, lens_following(uid), Map())
+        v = (at(self.state) / uid / "following").get(Map())
         assert isinstance(v, Map)
         return v
 
     def postTweet(self, userId: int, tweetId: int) -> None:
         self._clock += 1
-        # Map(...) at every level: merge places a missing subtree untouched.
-        src: State = Map({userId: Map(tweets=((self._clock, tweetId),))})
-        self.state = tf.merge_with(self.state, src, combine=_append)
+        user = at(self.state) / userId
+        self.state = user.merge_with(Map(tweets=((self._clock, tweetId),)), combine=_append)
 
     def getNewsFeed(self, userId: int) -> list[int]:
         uids = {userId, *self._following(userId)}
@@ -98,13 +90,12 @@ class Twitter:
         return [tid for _, tid in itertools.islice(merged, FEED)]
 
     def follow(self, followerId: int, followeeId: int) -> None:
-        src: State = Map({followerId: Map(following=Map({followeeId: True}))})
-        self.state = tf.merge(self.state, src)
+        self.state = (at(self.state) / followerId).merge(Map(following=Map({followeeId: True})))
 
     def unfollow(self, followerId: int, followeeId: int) -> None:
-        # A raw path: ROOT / uid / "following" focuses the union, which has no
-        # typed key step below it.
-        self.state = tf.unset(self.state, [followerId, "following", followeeId])
+        # A raw path: at(state) / uid / "following" focuses the union, which has
+        # no typed key step below it.
+        self.state = (at(self.state) / followerId // ["following", followeeId]).unset()
 
 
 # -- test helpers ----------------------------------------------------------------
@@ -230,26 +221,33 @@ def test_a_combine_returning_the_wrong_shape_passes_mypy() -> None:
 
 
 def test_a_dict_literal_merge_source_lands_as_a_dict() -> None:
-    # merge's sources are typed ``object``; a missing uid gets the dict verbatim.
+    # The root tf.merge types its sources ``object``; a missing uid gets the
+    # dict verbatim.
     b = tf.merge(small_state(), {7: {"following": {1: True}}})
     assert type(tf.get(b, [7])) is dict and tf.get(b, [7]) != Map(following=Map({1: True}))
     assert not valid(b)
 
 
-def test_the_typed_lens_lets_a_union_member_land_at_the_wrong_key() -> None:
-    # The lens's focus is the union, and so is the pydantic schema: neither
-    # can say "tweets" holds Tweets and "following" holds Following.
+def test_a_focus_merge_rejects_a_dict_literal_source_statically() -> None:
+    # The same pitfall at a focus: sources are typed as the focus (User), so the
+    # ignore is REQUIRED (mypy --strict warns on unused ignores).
+    b = (at(small_state()) / 7).merge({"following": Map({1: True})})  # type: ignore[arg-type]
+    assert type(tf.get(b, [7])) is dict and not valid(b)
+
+
+def test_the_typed_focus_lets_a_union_member_land_at_the_wrong_key() -> None:
+    # The focus type is the union, and so is the pydantic schema: neither can
+    # say "tweets" holds Tweets and "following" holds Following.
     good = small_state()
-    c = tf.set_(good, lens_following(1), tf.get(good, lens_tweets(1)))
+    c = (at(good) / 1 / "following").set((at(good) / 1 / "tweets").get())
     assert isinstance(tf.get(c, [1, "following"]), tuple)
     assert valid(c)  # NOT caught
 
 
-def test_the_typed_lens_rejects_a_value_outside_the_union_statically() -> None:
+def test_the_typed_focus_rejects_a_value_outside_the_union_statically() -> None:
     # The ignore is REQUIRED: mypy --strict warns on unused ignores, so this
-    # line fails `task check` if mypy stops catching it. mypy reports it as
-    # "Cannot infer value of type parameter" [misc], not a named type mismatch.
-    d = tf.set_(small_state(), lens_tweets(1), "oops")  # type: ignore[misc]
+    # line fails `task check` if mypy stops catching it.
+    d = (at(small_state()) / 1 / "tweets").set("oops")  # type: ignore[arg-type]
     assert not valid(d)
 
 

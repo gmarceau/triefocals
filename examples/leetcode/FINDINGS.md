@@ -253,6 +253,23 @@ What it merely moves (still true underneath, **OPEN**):
    raw token lists in tests: `[10**6, "t"]` (a record field below a key;
    `/` has no field step) and short `["X", "Y"]` / `[2]` probes where
    typing gains nothing.
+10. **`at(v)` Focus port (2026-12-07, `triefocals-4az.56`): ported, reads
+    better.** Every access is `at(self.checked_in) / id` or `at(self.trips) /
+    start / end`: a `Focus` typed from the attribute's declared type, so the
+    `CheckedIn`/`Trips` names leave the method bodies (they stay as the
+    attributes' annotations). Check-out names the focus once, `inside =
+    at(self.checked_in) / id`, and uses it for the typed read and the delete
+    (`inside.get()`, `inside.unset()`); the leg is `leg.update(lambda totals:
+    totals + trip, default=Totals(0, 0))`. Writes return the new root and are
+    assigned straight back. The free-function form put the state first and
+    the lens second, so the reader had to match them up; the focus reads
+    subject-first. Before:
+    `self.trips = tf.update(self.trips, leg, f, default=...)` with
+    `leg = at[Trips] / ...`; after: `self.trips = leg.update(f, default=...)`
+    with `leg = at(self.trips) / ...`. Catch: a focus is one-shot (it holds
+    the value it was built from), so name it after the latest write to that
+    attribute. Item 4's missing `pop` is still the two-call `get` + `unset`,
+    which the named focus makes short.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /
 `checkOut(45, "Waterloo", 32)`, claimed 12.0) is wrong — that trip lasts 8, so
@@ -283,6 +300,17 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   types the reads (`old = tf.get(..., default=None)` needs no annotation).
   The queue's int slots stay raw `[slot]` token lists (ints aren't parsed;
   typing gains nothing on the PArray's private Map).
+  **`at(v)` Focus port (2026-12-07, `triefocals-4az.56`): ported, reads
+  better.** Same shape as 1396: renew is `(at(self.tokens) /
+  tokenId).get(EXPIRED).expiry > now`; `_set_expiry` names `token =
+  at(self.tokens) / tokenId` once for `token.get(None)` and the final
+  `token.set(Token(expiry, slot))` (no write to `self.tokens` in between,
+  so the focus is not stale); garbage collection does `token = at(tokens) /
+  token_id`, `token.get().expiry`, `tokens = token.unset()` on the loop's
+  local. `/` on a Focus is still one exact key, and the
+  `@tf.int_key_fallback(False)` guard and its stray-int-key test pass
+  unchanged. The test that plants an ill-typed int key keeps `at[Tokens] /
+  "7"` (it is about the cast root, not the solution).
 - **renew**, two spellings tried: (a) `tf.get(tokens, key, default=0) > now`
   then `set_` — one read; the default doubles as "expired since forever".
   Kept. (b) `tf.has(...) and tf.get(...) > now` — two resolutions, longer.
@@ -351,6 +379,24 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   as the identity lens. **FIXED** by `triefocals-4az.40` (`cd4309f`): `at()`
   now raises TypeError for str/int/list arguments, and mypy accepts a PEP 695
   alias (`at[State]`, untyped).
+- **`at(v)` Focus survey (2026-12-07, `triefocals-4az.56`).** Ported where
+  the focus reads better: **1396, 355, 1797** (wave 1 and 2 entries, item
+  10 / port note). The pattern that pays: a typed state attribute
+  (`self.x: T = Map()`), one location both read and written (named once:
+  `get` then `unset`/`set`), or a merge at a nested key (355). Left alone:
+  **146**: every access is single-shot, and the relinker is a root-level
+  multi-key `tf.merge`; `(at(m) / p / "next").set(n)` is no clearer than
+  `tf.set_(m, NODES / p / "next", n)`, and the `NODES` root reads as a
+  schema name. **1146**: state is `Map[str, Any]`, and the annotated field
+  lenses `CUR`/`SNAPS`/`SNAP_ID`/`HIST` are its schema. `at(self._state) /
+  "cur"` focuses `Any`, so a typed Focus needs `at(self._state) / CUR /
+  i`, which is longer than `tf.set_(self._state, CUR / i, v)` for no gain.
+  It wants records (`triefocals-4az.51`). **432, 341, 1476, 199, 1268,
+  `parray.py`**: untyped or raw-path state (`Map[str, Any]`/`Any`
+  roots, int/token-list paths, record fields via `//`); a focus over `Any`
+  types nothing, and swapping `tf.get(s, p)` for `(at(s) // p).get()` only
+  adds a wrapper. Typing from the value matters most for PEP 695 alias
+  roots (355), where `at[T]` is untyped.
 - New structures that look **library-worthy**: a persistent ordered map
   (LinkedMap, 146) and a zipper / cursor (341), joining wave 1's PArray.
 
@@ -491,6 +537,26 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    focus is the union, not a `Map`, so unfollow keeps the raw path
    `[followerId, "following", followeeId]`. Test probes keep raw paths on
    purpose (case E is about raw paths).
+10. **`at(v)` Focus port (2026-12-07, `triefocals-4az.56`): ported, reads
+    better.** `at(self.state) / uid` is `Focus[State, User]` typed from the
+    attribute's declared type, which `at[State]` on a PEP 695 alias cannot
+    do, so the annotated `ROOT` and the `lens_tweets`/`lens_following`
+    helpers are gone (item 8's workaround retired for this file). Post is
+    `(at(self.state) / userId).merge_with(Map(tweets=((t, tid),)),
+    combine=_append)` and follow is `.merge(Map(following=Map({fid:
+    True})))`: merge **at the focus** (`triefocals-4az.55`), so the sources
+    lose the `{uid: ...}` wrapper and the `src: State` annotated locals.
+    Sources are typed `User`: a dict-literal source on a focus merge is now
+    a mypy error, pinned by `test_a_focus_merge_rejects_a_dict_literal_
+    source_statically` (required `# type: ignore[arg-type]`). Item 3 /
+    case B stays true for the root `tf.merge`, which keeps its test. The
+    wrong-value case D is now `(at(s) / 1 / "tweets").set("oops")`, and mypy
+    reports it as `[arg-type]` naming the focus type, not item 8's
+    "Cannot infer value of type parameter" `[misc]`. Still true: the union
+    (item 1) needs `isinstance` on reads, and unfollow cannot go below it
+    with `/`, so it is `(at(self.state) / fid // ["following",
+    followee]).unset()`: a raw `//` tail on a typed focus, keeping the root
+    type.
 
 ## 0432 All O'one Data Structure (`test_0432_all_oone_data_structure.py`, `triefocals-4az.38.4`)
 
