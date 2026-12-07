@@ -5,15 +5,24 @@ Exploration `triefocals-4az.42`. This proposal only: no `src/`, `tests/` or
 its dated notes), the wave-2 beads (`triefocals-4az.38.1`–`.38.6`), and the design
 docs and beads named per section.
 
-Every finding was **re-checked on this branch (base `d93d3bd`, Python 3.13.14,
-pydash 8.1.0)** before it was written up, because the bead text dates from
-2026-12-05 and the library has moved a lot since then. Each finding carries a
-status:
+Every finding was **re-checked on this branch (written at base `d93d3bd`,
+refreshed at base `be9fa10`; Python 3.13.14, pydash 8.1.0)** before it was
+written up, because the bead text dates from 2026-12-05 and the library has
+moved a lot since then. Each finding carries a status:
 
 * **open**: still true today;
 * **fixed**: closed by a later commit or bead, which is cited;
 * **obsolete**: the example that hit it changed, so the evidence is gone, although
   the library behaviour may still be there.
+
+**Refresh at `be9fa10`.** Only docs and one error message landed after
+`d93d3bd`: `d9439f3` (the `4az.81` README/docs pass, which added the `at(v)` and
+"Merge and omit" sections), `ded49a7` (a tuple is deliberately not a
+`PathLike`) and `be9fa10` (the `at(list)` hint). Both probes were re-run and
+give the same results (timings within noise, see 5b). What changed here: 7b
+and 7f are now **partly fixed by docs**, 7d is fixed in the README too, the
+tuple decision adds one argument each against cluster 2 option 4 and cluster 3
+option 3, and the F1 DOC bundle is trimmed to what the docs still lack.
 
 "**Measured**" marks output from the probes in
 [`probes/wave2/`](probes/wave2/): `probe_findings.py` for runtime behaviour and
@@ -39,19 +48,19 @@ lacks is placed as is).
 | 1c | `tf.merge` sources are `object`; dict sources and partial-record sources placed as is | open (measured), but `Focus.merge` sources are now typed `A` (measured) | **Route to `4az.77`** Q4 (typed merge overload) and Q7 (placement where the form says record) | add notes to `4az.77` |
 | 1d | Raw-path `get`/`set_` are `Any` | open, by design (`//` is the untyped spelling) | **Do nothing**; typed `/` and `at(v)` are the typed answer | none |
 | 1e | Whole-state pydantic vs per-write checks | open | **Per-write**: the V5 `.check(T)` on lenses, plus the checked merge in `4az.35`; no third mechanism | none |
-| 2 | `combine` gets values only (432) | evidence obsolete (432 uses `DList`); library behaviour open (measured) | **Document "one `merge_with` per rule, at the subtree"**; defer a path-aware combine until a second real case | DOC bundle |
+| 2 | `combine` gets values only (432) | evidence obsolete (432 uses `DList`); library behaviour open (measured); not in the docs at `be9fa10` | **Document "one `merge_with` per rule, at the subtree"**; defer a path-aware combine until a second real case | DOC bundle |
 | 3 | merge cannot delete / batch-edit family (146, 432, 1476, wave-1 pop & multi-path set) | partly fixed: `omit` (`4az.49`), `pop` (`4az.60`) | **One story, no new op**: variadic merge = after-state, `omit` = batch delete, `pop` = read+delete, V6 = many-place write. No delete marker, no `set_many`, no `SKIP`. No LC case meets the `set_many` admission criterion | DOC bundle |
 | 4 | Library-worthy persistent structures | open; `PArray` (5 LC users) and `DList` (2) live in `examples/` | **Yes, a structures vertical, `PArray` first**, through the `Persistent` ABC of `container-is-a.md` §5.1; `DList` second, presented as an ordered `Mapping` | F2, F3 |
 | 5a | No range/slice write (1476) | open | **Defer to V6** (an index-range filter in a traversal); per-row `set_` stays the idiom | note on `4az.12.5` |
-| 5b | Index-wise merge of scalar runs is slow (1476) | open; **measured 11x** (was 14x) | **Do nothing** (demand gone); a scalar-run fast path is a small P4 option | F5 (optional) |
-| 5c | Out-of-range index writes pad with `None` | open (measured), also through `update(default=)` (measured) | **Keep for untyped raw paths** (pydash parity, documented); typed paths stop padding under `4az.76`/`4az.71` | note on `4az.71` |
+| 5b | Index-wise merge of scalar runs is slow (1476) | open; **measured 11x** (was 14x; same at `be9fa10`) | **Do nothing** (demand gone); a scalar-run fast path is a small P4 option | F5 (optional) |
+| 5c | Out-of-range index writes pad with `None` | open (measured), also through `update(default=)` (measured); the padding itself is documented in the README's raw-path section | **Keep for untyped raw paths** (pydash parity, documented); typed paths stop padding under `4az.76`/`4az.71` | note on `4az.71` |
 | 6 | Deep cursors (341) | open | **Won't do (decided, `4az.58`)**. The documented idiom is a frame stack | DOC bundle |
 | 7a | `get(default=)` covers a missing prefix (1146) | evidence obsolete (1146 uses `PArray.get`); behaviour open (measured), pydash parity | **Do nothing**; document the two-step spelling | DOC bundle |
-| 7b | Merge-source safety depends on current state (1146) | open | Same as 1c; **document `update(default=)` for a single leaf** | DOC bundle |
+| 7b | Merge-source safety depends on current state (1146) | **partly fixed by docs** (`d9439f3`): the README `at(v)` example writes one missing leaf with `update(..., default=Totals(0, 0))`; nothing contrasts it with `merge` | Same as 1c; **say when to prefer `update(default=)` over `merge`** | DOC bundle |
 | 7c | Coinciding keys in one source literal drop a write (432) | evidence obsolete (`DList`, HEAD ≠ TAIL); Python dict semantics (measured) | **Document**: variadic sources are one snapshot; use several sources when keys may coincide | DOC bundle |
-| 7d | `merge_with` on tuples concatenates under `add` (341) | **fixed by docs**: `merge_with` docstring and `differences-from-pydash.md` §11 say a sequence pair goes to `combine` whole | none | none |
+| 7d | `merge_with` on tuples concatenates under `add` (341) | **fixed by docs**: `merge_with` docstring and `differences-from-pydash.md` §11 say a sequence pair goes to `combine` whole, and since `d9439f3` the README example shows `seen=("a", "b")` | none | none |
 | 7e | Negative-index docs gap (341) | open: documented only on `Lens.index`, `_containers.py` and one error paragraph | **Document** in the README's raw-path section | DOC bundle |
-| 7f | `tf.at[alias]` with PEP 695 (355) | partly fixed (`4az.40`): accepted, but untyped `Lens[Any, Any]` (measured) | **Document** `at(value)` (typed from the value) or an annotated root; the form question is `4az.77` Q2 | DOC bundle |
+| 7f | `tf.at[alias]` with PEP 695 (355) | partly fixed (`4az.40`): accepted, but untyped `Lens[Any, Any]` (measured). **Partly fixed by docs** (`d9439f3`): the README says `at(v)` takes its types from `v`'s declared type; aliases are not mentioned | **Document** the alias case: `at[Alias]` is untyped, so use `at(value)` or an annotated root; the form question is `4az.77` Q2 | DOC bundle |
 | 7g | A path cannot use a value read from the same structure (341 item 5) | open | **Defer**: one case, and `Focus` re-reads cover it | none |
 
 ---
@@ -175,7 +184,9 @@ and no longer uses `merge_with`. **Library behaviour open (measured):**
    second `Combine` type, overloads, and a path tuple built per collision. It is
    still a callable that dispatches on data.
 4. **Per-path rule map**: `combine={("count",): add}`. This is a small traversal
-   language reinvented without V6. **Rejected.**
+   language reinvented without V6. Its keys would also have to be tuples, which
+   `ded49a7` decided are not paths (a tuple could be a path or one key).
+   **Rejected.**
 5. **Dispatch on type**: fails when counters and pointers share a type, which is
    exactly the motivating case. **Rejected.**
 
@@ -250,7 +261,9 @@ meets it:
    counterpart. **Rejected.**
 3. **`set_many(obj, {path: v})`.** It doesn't meet the admission criterion.
    It is also a merge with paths for keys, and it gets the same snapshot
-   question. **Not admitted**; keep the ASIDE open for a real case.
+   question. Since `ded49a7` a tuple is not a `PathLike`, and a list can't be a
+   dict key, so a `{path: v}` dict could only take string paths or lenses as
+   keys. **Not admitted**; keep the ASIDE open for a real case.
 4. **`SKIP`/`KEEP` hole for index-wise merge.** A sparse sequence editor is a
    traversal with an index filter (cluster 5). It is also a sentinel that leaks
    into data. **Rejected.**
@@ -281,7 +294,9 @@ V6 owns "same write at many places", and `Traversal.pop` is `4az.63`. The
 ### Recommendation
 
 **Option 1: one story, no new op.** Document it as a short "batch edits"
-paragraph (README merge section), including the one-snapshot rule (cluster 7c).
+paragraph in the README's "Merge and omit" section (added in `d9439f3`, which
+already documents `merge`, `omit` and `pop` one by one but not how they fit
+together), including the one-snapshot rule (cluster 7c).
 
 ---
 
@@ -376,13 +391,14 @@ the case, but not a demo."
 
 ### 5b. Index-wise merge of a scalar run is slow. **Open, measured.**
 
-On a 100x100 grid, one full-grid fill (measured, best of 3):
+On a 100x100 grid, one full-grid fill (measured, best of 3; the first run at
+`d93d3bd`, re-run at `be9fa10`):
 
-| spelling | ms per fill |
-|---|---|
-| per-row `set_` (reference) | **1.03** |
-| one `tf.merge` with a grid-shaped source | **11.56** (11x per-row; FINDINGS recorded ~14x) |
-| per-cell `set_` | **103.02** |
+| spelling | ms per fill (`d93d3bd`) | ms per fill (`be9fa10`) |
+|---|---|---|
+| per-row `set_` (reference) | **1.03** | **0.95** |
+| one `tf.merge` with a grid-shaped source | **11.56** (11x per-row; FINDINGS recorded ~14x) | **10.92** (11x) |
+| per-cell `set_` | **103.02** | **98.26** |
 
 The cause: `_merge2` pushes one entry per element (per cell). A fast path in
 `_merge2` for a sequence pair whose source elements are all non-containers
@@ -435,11 +451,11 @@ as one sentence.
 | finding | status (measured) | options | recommendation |
 |---|---|---|---|
 | **a. `get(default=)` covers a missing prefix** (1146) | open: `tf.get(Map({0: Map({3: 7})}), [5, 3], 0)` gives `0`, and so does `(at(m) / 5 / 3).get(0)`. Evidence obsolete: 1146 now uses `PArray.get`. pydash/lodash `get` and Clojure `get-in` all default on any missing segment | a `strict_prefix=` flag; a leaf-only default; the two-step spelling | **Do nothing** (parity). Document the two-step spelling: `tf.get(tf.get(m, prefix), [i], default)` raises `KeyError` on a missing prefix (measured), and on a focus, `.get()` the prefix first |
-| **b. merge-source safety depends on current state** (1146) | open, same mechanism as 1c | checked merge (`4az.35`); docs | **Document**: for one leaf, `update(..., default=)` (on an existing `Map` parent or a typed path, see 5c); `merge` for multi-place after-states |
+| **b. merge-source safety depends on current state** (1146) | open, same mechanism as 1c. **Partly fixed by docs** (`d9439f3`): the README `at(v)` example (`Journeys.add`) is exactly the one-leaf `update(..., default=)` idiom | checked merge (`4az.35`); docs | **Document** the contrast: for one leaf, `update(..., default=)` (on an existing `Map` parent or a typed path, see 5c); `merge` for multi-place after-states |
 | **c. coinciding keys in one source literal** (432) | Python dict-literal semantics: `Map({0: ..., **{0: ...}})` keeps the last (measured); variadic sources keep both (measured). Evidence obsolete (`DList`) | none in code | **Document** with 3's one-snapshot rule |
-| **d. `merge_with` on tuples concatenates** (341) | **fixed by docs**: the `merge_with` docstring and `differences-from-pydash.md` §11 ("a sequence pair ... `f` owns it: use `merge` if that is what you want"). Measured: `(2, 0, 0, 1)` vs merge's `(0, 1)` | none | none; uniformity holds (the op that has the hook uses it) |
-| **e. negative-index docs** (341) | open: documented on `Lens.index`, `_containers.py` and one error paragraph in `differences-from-pydash.md`, not in the README raw-path section. Measured: `-1` indexes a tuple from the end but is key `-1` on an int-keyed `Map` | docs | **Document** both meanings in the README |
-| **f. `tf.at` + PEP 695 alias** (355) | partly fixed (`4az.40`): `tf.at[State]` is `Lens[Any, Any]` (measured, `reveal_type`) | `at(value)` (typed from the value); annotated root `ROOT: Lens[S, S] = tf.at()`; `4az.77` Q2 for a form | **Document** both typed spellings; the runtime form question stays in `4az.77` Q2 |
+| **d. `merge_with` on tuples concatenates** (341) | **fixed by docs**: the `merge_with` docstring and `differences-from-pydash.md` §11 ("a sequence pair ... `f` owns it: use `merge` if that is what you want"), and since `d9439f3` the README "Merge and omit" example (`seen=("a",)` + `("b",)` gives `("a", "b")`). Measured: `(2, 0, 0, 1)` vs merge's `(0, 1)` | none | none; uniformity holds (the op that has the hook uses it) |
+| **e. negative-index docs** (341) | open (re-checked at `be9fa10`): documented on `Lens.index`, `_containers.py` and one error paragraph in `differences-from-pydash.md` §13, not in the README raw-path section. Measured: `-1` indexes a tuple from the end but is key `-1` on an int-keyed `Map` | docs | **Document** both meanings in the README |
+| **f. `tf.at` + PEP 695 alias** (355) | partly fixed (`4az.40`): `tf.at[State]` is `Lens[Any, Any]` (measured, `reveal_type`). Partly fixed by docs (`d9439f3`): the README's `at(v)` section says the types come from `v`'s declared type, and (`be9fa10`) `at(list)` now hints `at(tuple(xs))` | `at(value)` (typed from the value); annotated root `ROOT: Lens[S, S] = tf.at()`; `4az.77` Q2 for a form | **Document** the alias case only: `at[Alias]` is untyped, so annotate the root or use `at(value)`; the runtime form question stays in `4az.77` Q2 |
 | **g. computed tokens** (341 item 5: a path can't use a value read from the same structure) | open | relative tokens; `Focus` re-reads | **Defer**: one case, and its iterator no longer needs it |
 
 ---
@@ -447,17 +463,27 @@ as one sentence.
 ## Proposed follow-up beads (NOT filed; gmarceau approves first)
 
 * **F1. DOC: wave-2 idioms bundle** (P3, docs only: README + docstrings +
-  `differences-from-pydash.md`). It covers:
-  1. the batch-edit story (cluster 3): variadic merge = after-state, `omit`,
-     `pop`, `unset(merge(...))`, V6 later;
-  2. variadic sources are one snapshot, so use several sources when keys may
-     coincide (7c);
-  3. one `merge_with` per rule, at the subtree (2);
-  4. `update(default=)` for one leaf, with the int-token tuple caveat (7b, 5c);
-  5. the two-step `get` for a leaf-only default (7a);
-  6. negative indexes on tuples vs int-keyed maps (7e);
-  7. PEP 695 alias roots: `at(value)` or an annotated root (7f);
-  8. deep walks: keep your own frame stack (6).
+  `differences-from-pydash.md`). Trimmed at `be9fa10` to what the docs still
+  lack after `4az.81` (`d9439f3`, `ded49a7`); each item was grepped for in
+  README and `differences-from-pydash.md`. It covers:
+  1. one paragraph in the README "Merge and omit" section on how the ops fit
+     together as batch edits (cluster 3): variadic merge = after-state, `omit`,
+     `pop`, `unset(merge(...))`, V6 later. The ops themselves are documented;
+     the story is not. Include the one-snapshot rule: variadic sources are one
+     snapshot, so use several sources when keys may coincide (7c);
+  2. one `merge_with` per rule, at the subtree (2): one sentence in the
+     `merge_with` docstring, README "Merge and omit" and §11;
+  3. when to prefer `update(default=)` over `merge` for one leaf (7b). The
+     idiom is now shown (README `at(v)` example); what's missing is the
+     contrast, plus the int-token caveat (5c) as a pointer to the documented
+     `None` padding;
+  4. the two-step `get` for a leaf-only default (7a);
+  5. negative indexes on tuples vs int-keyed maps, in the README (7e);
+  6. PEP 695 aliases: `at[Alias]` is `Lens[Any, Any]`, so annotate the root
+     or use `at(value)` (7f; the `at(v)` typing itself is documented now);
+  7. deep walks: keep your own frame stack (6).
+  Dropped from the first draft: nothing became fully covered. Items 3 and 6
+  shrank, and items 1 and 2 of the first draft are merged into item 1.
 * **F2. Structures vertical: `Persistent` ABC + `PArray` in `src/`** (P2). This
   is the `container-is-a.md` §5.1 sketch, verbatim, plus: port the 5 LC users to
   the library type and delete `examples/leetcode/parray.py`. The first step
