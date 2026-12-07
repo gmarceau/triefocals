@@ -12,20 +12,26 @@ from triefocals._steps import Prop
 
 Fn = Callable[[Any], object]
 
+
+def A(name: str) -> Prop:
+    """An attribute step, as attribute access records it (can't create its parent)."""
+    return Prop(name, record=True)
+
+
 ACCEPTED: list[tuple[Fn, tuple[Prop, ...]]] = [
-    (lambda u: u.addr.city, (Prop("addr"), Prop("city"))),
+    (lambda u: u.addr.city, (A("addr"), A("city"))),
     (
         lambda u: u.users["bob"].tags[0],
-        (Prop("users"), Prop("bob"), Prop("tags"), Prop(0, seq=True)),
+        (A("users"), Prop("bob"), A("tags"), Prop(0, seq=True)),
     ),
-    (lambda u: u.a, (Prop("a"),)),
+    (lambda u: u.a, (A("a"),)),
     (lambda u: u[0], (Prop(0, seq=True),)),
     (lambda u: u[-1], (Prop(-1, seq=True),)),
     (lambda u: u[True], (Prop(True),)),  # bool is not an index
     (lambda u: u[(1, 2)], (Prop((1, 2)),)),
     (lambda u: u[None], (Prop(None),)),
-    (lambda u: u.get.keys.items, (Prop("get"), Prop("keys"), Prop("items"))),
-    (lambda u: u._private, (Prop("_private"),)),
+    (lambda u: u.get.keys.items, (A("get"), A("keys"), A("items"))),
+    (lambda u: u._private, (A("_private"),)),
     (lambda u: u["has space"]["x"], (Prop("has space"), Prop("x"))),
 ]
 
@@ -37,7 +43,7 @@ def test_accepted(fn: Fn, expected: tuple[Prop, ...]) -> None:
 
 def test_each_call_starts_fresh() -> None:
     f: Fn = lambda u: u.a.b  # noqa: E731
-    assert record(f) == record(f) == (Prop("a"), Prop("b"))
+    assert record(f) == record(f) == (A("a"), A("b"))
 
 
 REJECTED: list[Fn] = [

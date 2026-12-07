@@ -8,7 +8,7 @@ Mirrors the runtime halves of ``proposals/probes/focus/probe_typing.py``,
 
 import dataclasses
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from immutables import Map
@@ -307,3 +307,68 @@ def test_merge_through_non_key_steps_merges_at_the_focus() -> None:
     m2: Map[str, tuple[int, ...]] = Map(a=(1, 2))
     assert (at(m2) / "a").index(1).merge_with(9, combine=lambda d, s: d + s) == Map(a=(1, 11))
     assert (at(m2) / "a").index(2).merge_with(9, combine=lambda d, s: d + s) == Map(a=(1, 2, 9))
+
+
+# ---- a record parent can't be created (triefocals-4az.75)
+
+
+class Rec(NamedTuple):
+    x: Map[str, int]
+
+
+R: Map[str, Rec] = Map(a=Rec(Map(k=1)))
+"""``b`` is missing: its static type is ``Rec``, which no ``Map()`` stands for."""
+
+
+def _rec_missing() -> Focus[Map[str, Rec], Map[str, int]]:
+    return (at(R) / "b").field(lambda r: r.x)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        pytest.param(lambda: _rec_missing().set(Map(k=2)), id="focus-set"),
+        pytest.param(lambda: _rec_missing().update(lambda m: m.set("k", 2), default=Map()), id="focus-update"),
+        pytest.param(lambda: _rec_missing().merge(Map(k=2)), id="focus-merge"),
+        pytest.param(lambda: _rec_missing().merge_with(Map(k=2), combine=lambda d, s: s), id="focus-merge_with"),
+        pytest.param(lambda: (at[Map[str, Rec]] / "b").field(lambda r: r.x).set(R, Map(k=2)), id="lens-set"),
+        pytest.param(
+            lambda: (at[Map[str, Rec]] / "b").field(lambda r: r.x).update(R, lambda m: m, default=Map()),
+            id="lens-update",
+        ),
+        pytest.param(lambda: set_(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x), Map(k=2)), id="tf-set"),
+        pytest.param(lambda: (at(R) / "b").field(lambda r: r.x["k"]).set(2), id="deeper"),
+        pytest.param(lambda: (at(R) / "b").attr("x").set(Map(k=2)), id="attr"),
+        pytest.param(lambda: (at(Map(b=None)) // "b").attr("x").set(1), id="none-parent"),
+    ],
+)
+def test_write_through_a_missing_record_parent_raises_key_error(write: Callable[[], object]) -> None:
+    """A ``.field``/``.attr`` step can't create its parent: a ``Map()`` there would
+    disagree with the static type, so the write raises ``KeyError`` (as ``Lens.of``)."""
+    with pytest.raises(KeyError):
+        write()
+
+
+def test_missing_record_parent_no_change_cases_keep_identity() -> None:
+    assert _rec_missing().merge() is R  # no sources: nothing to write
+    assert unset(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x)) is R
+    assert _rec_missing().get(None) is None
+
+
+def test_present_record_parent_writes_and_merges_as_before() -> None:
+    f = (at(R) / "a").field(lambda r: r.x)
+    assert f.set(Map(k=2)) == Map(a=Rec(Map(k=2)))
+    assert f.merge(Map(j=2)) == Map(a=Rec(Map(k=1, j=2)))
+    assert f.merge(Map(k=1)) is R
+    assert f.merge_with(Map(k=5), combine=lambda d, s: d + s) == Map(a=Rec(Map(k=6)))
+
+
+def test_raw_paths_still_create_maps_like_pydash() -> None:
+    """Raw-path tokens (``Any``-typed foci) keep pydash parity: missing parents become ``Map()``."""
+    expect: object = Map({**R, "b": Map(x=Map(k=3))})
+    assert set_(R, "b.x.k", 3) == expect
+    assert (at(R) // "b.x.k").set(3) == expect
+
+
+def test_focus_repr_spells_attribute_steps_as_attr() -> None:
+    assert repr((at(R) / "b").field(lambda r: r.x)) == "at(<Map, 1 key>) / 'b'.attr('x')"

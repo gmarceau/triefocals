@@ -46,12 +46,16 @@ AGE = Lens[User, int].of(lambda u: u.age, _age_set, name="age")
 
 
 def test_field_records_steps() -> None:
-    assert at[User].field(lambda u: u.addr.city).steps == (Prop("addr"), Prop("city"))  # type: ignore[union-attr]
+    assert at[User].field(lambda u: u.addr.city).steps == (  # type: ignore[union-attr]
+        Prop("addr", record=True),
+        Prop("city", record=True),
+    )
     mixed = at[User].field(lambda u: u.users["bob"].addr)
-    assert mixed.steps == (Prop("users"), Prop("bob"), Prop("addr"))
-    assert at[Inventory].field(lambda i: i.tags[0]).steps == (Prop("tags"), Prop(0, seq=True))
-    # same steps as the untyped builders, so the optics are equal
-    assert at[Inventory].field(lambda i: i.counts).key("apples") == path("counts.apples")
+    assert mixed.steps == (Prop("users", record=True), Prop("bob"), Prop("addr", record=True))
+    assert at[Inventory].field(lambda i: i.tags[0]).steps == (Prop("tags", record=True), Prop(0, seq=True))
+    # attribute steps are .attr's, not raw tokens': they can't create their parent
+    assert at[Inventory].field(lambda i: i.counts).key("apples") == at[Inventory].attr("counts").key("apples")
+    assert at[Inventory].field(lambda i: i.counts).key("apples") != path("counts.apples")
     assert at[Inventory].field(lambda i: i.counts).root is Inventory
 
 

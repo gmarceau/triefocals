@@ -193,8 +193,13 @@ assert first_tag.get(bob) == "admin"
 
 loose = at[Inventory].path("users.bob.addr.city")  # Lens[Inventory, Any]
 assert loose.get(inv) == "Paris"
-assert loose == city  # same steps
+assert loose != city  # they differ on writes through a missing parent (below)
 ```
+
+The two read and write alike, except through a missing (or `None`) parent:
+the raw path creates a `Map` there, as pydash does, while `.field` and `.attr`
+steps refuse with `KeyError`, because an empty `Map` isn't a record. So the two
+lenses aren't equal.
 
 mypy checks every use: `apples.set(inv, "many")` is an error (`"str"`, expected
 `"int"`), and so is `apples.update(inv, lambda n: str(n))`, or passing `apples`
@@ -277,7 +282,8 @@ city = at[Address].field(lambda a: a.city)  # Lens[Address, str]
 user_city = addr.then(city)  # Lens[User, str]
 assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
 assert addr / city == user_city
-assert path("addr").then(path("city")) == path("addr.city") == user_city
+assert path("addr").then(path("city")) == path("addr.city")
+assert path("addr.city").get(User(Address("Paris"))) == user_city.get(User(Address("Paris")))
 ```
 
 Two operators spell paths inline. `/` is the typed one: with an optic on the

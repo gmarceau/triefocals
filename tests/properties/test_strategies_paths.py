@@ -152,4 +152,7 @@ def test_lens_for_uses_attr_under_records() -> None:
     s = Map(r=FrozenRec(a=1, b=NTRec(a=2, b=3)))
     assert lens_for(["r", "b", "a"], s).get(s) == 2
     assert lens_for(["r", "b", 1], s).get(s) == 3
-    assert lens_for(["r", "b", "a"], s).steps == lens_for(["r", "b", "a"]).steps
+    # the same steps up to .attr's record flag
+    assert [(p.key, p.seq) for p in lens_for(["r", "b", "a"], s).steps] == [  # type: ignore[attr-defined]
+        (p.key, p.seq) for p in lens_for(["r", "b", "a"]).steps  # type: ignore[attr-defined]
+    ]

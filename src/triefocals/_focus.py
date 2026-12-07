@@ -162,11 +162,15 @@ class Focus[S, A]:
 
         Key steps are ``/ k``, ``.key``, ``.field``, ``.attr`` and raw-path tokens
         other than an index, through mappings and records (which a wrapping
-        ``Map`` merges into key by key) or missing / ``None`` levels. Any other
-        lens (``.index``, ``Lens.of``, ``.check``, or a key step into a tuple) is
-        merged at the focus instead, by the same at-a-key rules (the focus value
-        in a one-key ``Map``), and missing or ``None`` levels above it are created
-        as for :meth:`set`."""
+        ``Map`` merges into key by key) or missing / ``None`` levels, except that
+        an attribute step (``.attr``, attribute access in ``.field``) never goes
+        through a missing / ``None`` parent: that parent is a record, which no
+        wrapping ``Map`` stands for. Any other lens (``.index``, ``Lens.of``,
+        ``.check``, a key step into a tuple, or such an attribute step) is merged
+        at the focus instead, by the same at-a-key rules (the focus value in a
+        one-key ``Map``), and missing or ``None`` levels above it are created as
+        for :meth:`set` (so a missing record parent raises ``KeyError``, as
+        :meth:`set` does)."""
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, lambda obj, *srcs: merge_with(obj, *srcs, combine=combine))
@@ -183,6 +187,8 @@ class Focus[S, A]:
         for step in self.lens.steps:
             if not isinstance(step, Prop) or step.seq:
                 return None
+            if step.record and (node is MISSING or node is None):
+                return None  # a record parent can't be created: merge at the focus (KeyError)
             if node is not MISSING and node is not None and not _mergeable(node, Map()):
                 return None
             keys.append(resolve_key(node, step.key))
@@ -258,7 +264,12 @@ class Focus[S, A]:
         parts = [f"at({_root_repr(self.obj)})"]
         for step in self.lens.steps:
             if isinstance(step, Prop):
-                parts.append(f".index({step.key!r})" if step.seq else f" / {step.key!r}")
+                if step.seq:
+                    parts.append(f".index({step.key!r})")
+                elif step.record:
+                    parts.append(f".attr({step.key!r})")
+                else:
+                    parts.append(f" / {step.key!r}")
             else:
                 parts.append(f" / {step!r}")
         return "".join(parts)

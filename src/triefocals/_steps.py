@@ -149,6 +149,12 @@ class Prop:
     """True iff the token came from ``[i]`` / an int list element (pydash
     ``default_factory is list``): a missing parent is created as ``()`` (padded
     with ``None`` on store), else as ``Map()``."""
+    record: bool = False
+    """True iff the step is a record attribute (``.attr(name)``, or attribute access
+    recorded by ``.field``): its parent is a record, which no empty container
+    stands for, so :meth:`empty` is ``MISSING`` and a write through a missing (or
+    ``None``) parent raises ``KeyError``, as ``Lens.of`` does. Creating a ``Map()``
+    there would return a value that disagrees with the static type."""
 
     transparent: ClassVar[bool] = False
 
@@ -182,7 +188,10 @@ class Prop:
         return _containers.delete(parent, _containers.resolve_key(parent, self.key))
 
     def empty(self) -> object:
-        """``_containers.empty(seq)``: ``()`` if ``seq`` else ``immutables.Map()``."""
+        """``MISSING`` for a ``record`` step (it can't create its parent), else
+        ``_containers.empty(seq)``: ``()`` if ``seq`` else ``immutables.Map()``."""
+        if self.record:
+            return MISSING
         return _containers.empty(self.seq)
 
 

@@ -5,8 +5,9 @@ proxy (:class:`_Recorder`). The proxy only supports attribute access
 (``x.name``) and subscripting (``x[k]``); each access returns a new proxy with
 one more step:
 
-* ``x.name`` -> ``Prop("name")`` (written via ``copy.replace`` on records, see
-  ``_containers.store``);
+* ``x.name`` -> ``Prop("name", record=True)`` (written via ``copy.replace`` on
+  records, see ``_containers.store``; a missing parent can't be created, so a
+  write through it raises ``KeyError``);
 * ``x[k]`` with an ``int`` ``k`` (not ``bool``) -> ``Prop(k, seq=True)``: an index,
   so a missing parent is created as a tuple and repr prints ``[k]``. On a
   ``Map[int, V]`` whose holder may be missing, use ``.key(k)`` instead;
@@ -72,7 +73,7 @@ class _Recorder:
         # reached while the slot is unset (e.g. ``copy`` building a blank instance).
         if (name.startswith("__") and name.endswith("__")) or name == "_tf_steps":
             raise AttributeError(name)
-        return _Recorder(self._tf_steps + (Prop(name),))
+        return _Recorder(self._tf_steps + (Prop(name, record=True),))
 
     def __getitem__(self, key: Hashable) -> "_Recorder":
         if isinstance(key, slice):

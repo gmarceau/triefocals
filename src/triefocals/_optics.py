@@ -512,9 +512,11 @@ class Lens[S, A](_Optic):
 
         One ``Prop(name)`` step: reads dispatch like ``pydash.get`` (item first on
         mappings/sequences, ``getattr`` on objects); writes on records go through
-        ``copy.replace``. Prefer :meth:`field` on typed records.
+        ``copy.replace``. Prefer :meth:`field` on typed records. A missing (or
+        ``None``) parent can't be created (it stands for a record): a write through
+        it raises ``KeyError``.
         """
-        return cast("Lens[S, Any]", self._extend(Prop(name)))
+        return cast("Lens[S, Any]", self._extend(Prop(name, record=True)))
 
     @overload
     def path(self, p: PathLike, /) -> Lens[S, Any]: ...

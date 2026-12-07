@@ -10,8 +10,11 @@ type (messages quote the path argument as given, so they differ by design).
 
 Why it holds: ``lens_for`` (``strategies.paths``) builds ``.key(k)``/``.attr(k)``
 for ``str`` tokens and ``.index(i)`` for ``int`` tokens, which are the very
-``Prop`` steps ``_paths.parse`` makes from the raw path; there is one engine.
-``test_lens_for_has_the_raw_steps`` pins that structural fact.
+``Prop`` steps ``_paths.parse`` makes from the raw path, except that ``.attr``
+marks its step ``record=True`` (it can't create its parent, triefocals-4az.75);
+there is one engine. ``lens_for`` uses ``.attr`` only below a present record, so
+that flag never comes into play here. ``test_lens_for_has_the_raw_steps`` pins
+that structural fact.
 
 The documented differences (``_paths.py`` docstrings, README "Differences from
 pydash" item 9, ``docs/differences-from-pydash.md`` section 9), asserted as
@@ -48,8 +51,9 @@ the statistics show each class was exercised through both spellings, and so is
 each lens/raw difference class above.
 """
 
+import dataclasses
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from hypothesis import event, example, given
 from hypothesis import strategies as st
@@ -67,6 +71,7 @@ from strategies.paths import (
     spellings,
 )
 from triefocals import Lens, PathLike, at, get, has, path, set_, unset, update
+from triefocals._steps import Prop
 
 RAW_SPELLINGS = ("list", "dotted", "bracket", "int")
 INT_KEY_CREATES_MAP = "int-key-creates-map"
@@ -211,11 +216,16 @@ def label_divergences(s: Any, toks: list[Token], op: str) -> None:
 
 @given(st.data())
 def test_lens_for_has_the_raw_steps(data: st.DataObject) -> None:
-    """``lens_for(toks)`` is the lens ``path(toks)`` parses to: same steps, so equal and same hash."""
+    """``lens_for(toks)`` is the lens ``path(toks)`` parses to: same steps up to the
+    ``record`` flag of ``.attr`` steps (so equal and same hash without ``s``, where
+    ``lens_for`` makes no ``.attr``)."""
     s, toks = data.draw(cases())
     lens = lens_for(toks, s)
-    assert lens == path(list(toks)) == at() // list(toks)
-    assert hash(lens) == hash(path(list(toks)))
+    raw = path(list(toks))
+    assert raw == at() // list(toks)
+    assert tuple(dataclasses.replace(cast(Prop, p), record=False) for p in lens.steps) == raw.steps
+    assert lens_for(toks) == raw
+    assert hash(lens_for(toks)) == hash(raw)
 
 
 @given(st.data(), st.sampled_from(OPS))

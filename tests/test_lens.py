@@ -50,7 +50,7 @@ def test_at_and_path_build_steps() -> None:
     assert path("a.b") == at().path("a.b") == at[M].key("a").key("b")
     assert at().key(3).steps == (Prop(3),)
     assert at().index(-1).steps == (Prop(-1, seq=True),)
-    assert at().attr("x").steps == (Prop("x"),)
+    assert at().attr("x").steps == (Prop("x", record=True),)
     assert at().path([]).steps == ()
     assert at[Inventory].path("counts").root is Inventory
 
@@ -59,10 +59,10 @@ def test_then_concatenates_and_keeps_left_root() -> None:
     left = at[Inventory].attr("counts")
     right = at[Map[str, int]].key("apples")
     both = left.then(right)
-    assert both.steps == (Prop("counts"), Prop("apples"))
+    assert both.steps == (Prop("counts", record=True), Prop("apples"))
     assert both.root is Inventory
     assert left / right == both
-    assert at[Inventory] // "counts" // "apples" == both
+    assert at[Inventory] // "counts" // "apples" != both  # raw "counts" can create its parent
     assert at().then(both) == both == both.then(at())
     a, b, c = path("a"), path("b"), path("c[0]")
     assert a.then(b).then(c) == a.then(b.then(c))
