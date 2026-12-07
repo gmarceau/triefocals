@@ -388,6 +388,12 @@ class Lens[S, A](_Optic):
 
         A key that is itself a ``Lens`` or ``Traversal`` is not supported: an optic
         on the right of ``/`` always composes. A raw pydash path appends with ``//``.
+
+        ``/`` takes no attribute names and no lambdas: Python typing has no
+        ``keyof`` to check a name against a record, and a lambda overload would
+        make callable ``Map`` keys ambiguous at runtime. The typed record spelling
+        is ``.field(lambda r: r.x)``. Untyped, ``at() / "x"`` still reads and
+        writes a record attribute at runtime.
         """
         if isinstance(other, Lens | Traversal):
             return self.then(other)
@@ -725,7 +731,8 @@ class Traversal[S, A](_Optic):
     def __truediv__(self, other: object) -> Traversal[S, Any]:
         """``t / other`` composes an optic (``t.then(other)``) or steps into one
         exact key below every focus (``t.key(k)``), like :meth:`Lens.__truediv__`
-        (V6 stub). A key that is itself an optic is not supported: it composes."""
+        (V6 stub). A key that is itself an optic is not supported: it composes.
+        No attribute names or lambdas either: record fields use ``.field``."""
         raise NotImplementedError
 
     def __floordiv__(self, p: PathLike) -> Traversal[S, Any]:

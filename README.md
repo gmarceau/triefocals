@@ -323,6 +323,31 @@ with pytest.raises(TypeError):
 mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
 `Any`, so `/` there takes any key.
 
+`/` takes an optic or one item key, never an attribute name or a lambda, so on
+a record focus `at[User] / "addr"` is a mypy error. Python typing has no
+`keyof`, so mypy can't check a string against a class's attributes. A lambda
+after `/` would make a callable `Map` key (`at[Map[type, str]] / int`) look like
+a field function. The typed record spelling is `.field(lambda u: u.addr)`. At
+runtime an untyped `at() / "addr"` (or `at // "addr"`) still reads and writes
+the attribute, since one step serves both keys and attributes. Through a
+missing record parent, `.field` and `.attr` raise `KeyError`, as above.
+
+```python
+from dataclasses import dataclass
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class User:
+    name: str
+
+
+name = at[User].field(lambda u: u.name)  # Lens[User, str]; at[User] / "name" won't type
+assert (at / "name").get(User("bob")) == name.get(User("bob")) == "bob"
+assert (at / "name").set(User("bob"), "al") == name.set(User("bob"), "al") == User("al")
+```
+
 `Lens.of(get, set)` builds a lens from a getter and a setter, for a focus the
 builders can't reach. The getter signals a missing focus by raising
 `KeyError`. Spell out the type, since mypy can't infer it from lambdas. A
