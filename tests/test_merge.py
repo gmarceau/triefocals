@@ -39,7 +39,7 @@ import pydash
 import pytest
 from immutables import Map
 
-from triefocals import merge, merge_with
+from triefocals import int_key_fallback, merge, merge_with
 
 
 @dataclasses.dataclass(frozen=True)
@@ -221,6 +221,20 @@ def test_record_unknown_field_raises() -> None:
         merge(Point(1), {"z": 1})
     with pytest.raises(TypeError, match="no such field"):
         merge(NT(1, 2), {"c": 1})
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_namedtuple_position_and_name_are_one_key(fallback: bool) -> None:
+    """A position and its field name are one key: the last one in the source wins (5l3.15)."""
+    with int_key_fallback(fallback):
+        once = merge(NT(Map(), Map()), Map({0: None, "a": 0}))
+        assert once == NT(0, Map())
+        assert merge(once, Map({0: None, "a": 0})) is once
+        both = merge_with(NT(1, Map()), Map({1: Map(b=None), "b": Map(a=None)}), combine=lambda d, s: d)
+        assert both == NT(1, Map(a=None))
+        for key in ("0", "a0", 2):
+            with pytest.raises(TypeError, match="no such field"):
+                merge(NT(None, None), Map({key: 9}))
 
 
 def test_record_noop_returns_obj() -> None:

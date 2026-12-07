@@ -29,9 +29,9 @@ from triefocals._containers import (
     _field_name,
     _is_namedtuple,
     _rebuild_tuple,
+    _exact_get,
     _replaceable,
     _set_index,
-    lookup,
 )
 from triefocals._sentinel import MISSING, Missing
 
@@ -77,28 +77,45 @@ def _mergeable(dest: object, src: object) -> bool:
     return dk is sk or (dk is _Kind.RECORD and sk is _Kind.MAPPING)
 
 
-def _entries(src: object) -> Iterator[tuple[Hashable, object]]:
+def _entries(dest: object, src: object) -> Iterator[tuple[Hashable, object]]:
+    """``src``'s entries, keyed as ``dest`` stores them (see :func:`_field_key`).
+
+    Into a record, keys naming one field (a namedtuple position and its name)
+    collapse to one entry, the last one in ``src`` order winning, as a ``dict``
+    built from the field-named pairs would.
+    """
     if isinstance(src, Mapping):
-        return iter(cast("Mapping[Hashable, object]", src).items())
-    return iter(enumerate(cast("list[object] | tuple[object, ...]", src)))
+        pairs = iter(cast("Mapping[Hashable, object]", src).items())
+    else:
+        pairs = iter(enumerate(cast("list[object] | tuple[object, ...]", src)))
+    if _kind(dest) is not _Kind.RECORD:
+        return pairs
+    return iter({_field_key(dest, k): v for k, v in pairs}.items())
+
+
+def _field_key(dest: object, key: Hashable) -> str:
+    """The field of record ``dest`` that ``key`` names (a field name, or a
+    namedtuple position), looked up exactly (no ``int(key)`` fallback, whatever
+    :func:`int_key_fallback` says); ``TypeError`` if there is none."""
+    try:
+        name: str | None = _field_name(dest, key)
+    except (TypeError, IndexError):
+        name = None
+    if name is None or _exact_get(dest, name) is MISSING:
+        raise TypeError(f"cannot merge key {key!r} into {type(dest).__name__}: no such field")
+    return name
 
 
 def _get(dest: object, key: Hashable) -> object | Missing:
-    """The value at ``key`` in ``dest``, exact key match, or ``MISSING``."""
+    """The value at ``key`` in ``dest``, exact key match, or ``MISSING``.
+
+    A record's ``key`` is a field name already checked by :func:`_field_key`."""
     if isinstance(dest, (immutables.Map, dict)):
         return cast("Mapping[Hashable, object]", dest).get(key, MISSING)
     if isinstance(dest, (list, tuple)) and not _is_namedtuple(dest):
         i = cast(int, key)
         return dest[i] if i < len(dest) else MISSING
-    # record: a field name (or a namedtuple position)
-    try:
-        name = _field_name(dest, key)
-    except (TypeError, IndexError):
-        name = None
-    found = MISSING if name is None else lookup(dest, name)
-    if found is MISSING:
-        raise TypeError(f"cannot merge key {key!r} into {type(dest).__name__}: no such field")
-    return found
+    return _exact_get(dest, key)
 
 
 def _rebuild(dest: object, updates: list[tuple[Hashable, object]]) -> object:
@@ -125,7 +142,7 @@ def _rebuild(dest: object, updates: list[tuple[Hashable, object]]) -> object:
             new[:] = items
             return new
         return _rebuild_tuple(dest, items)
-    return copy.replace(cast(Any, dest), **{_field_name(dest, k): v for k, v in changed})
+    return copy.replace(cast(Any, dest), **{cast(str, k): v for k, v in changed})
 
 
 @dataclass
@@ -148,7 +165,7 @@ def _merge2(dest: object, src: object, combine: Combine | None = None) -> object
     a sequence pair, which :func:`merge` would merge index by index, goes to
     ``combine`` instead. A missing destination key always takes the source value.
     """
-    stack = [_Frame(dest, _entries(src), None)]
+    stack = [_Frame(dest, _entries(dest, src), None)]
     while True:
         top = stack[-1]
         for k, sv in top.entries:
@@ -160,7 +177,7 @@ def _merge2(dest: object, src: object, combine: Combine | None = None) -> object
                 combine is None or _kind(sv) is _Kind.MAPPING
             )
             if deep:
-                stack.append(_Frame(dv, _entries(sv), k))
+                stack.append(_Frame(dv, _entries(dv, sv), k))
                 break
             if dv is MISSING or combine is None:
                 top.updates.append((k, sv))
@@ -199,7 +216,9 @@ def merge[S](obj: S, /, *sources: object) -> S:
       index by index (source element ``i`` merges into destination element ``i``;
       extra source elements are appended, extra destination elements kept);
     * mapping into a record (namedtuple, dataclass, ``__replace__``): merged field
-      by field (``TypeError`` for a key that is not a field);
+      by field (``TypeError`` for a key that is not a field). A namedtuple's
+      positions name its fields too; keys naming one field (``0`` and ``'a'``)
+      are one key, the last one in the source winning;
     * anything else, ``None`` included on either side: the source value replaces
       the destination value (a record source is a value too: it replaces).
 

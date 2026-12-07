@@ -21,8 +21,8 @@ Laws:
   ``combine=first`` applied twice returns the first result itself;
 * pydash oracle on the thawed (dict/list) data, when no key ``int()``-collides.
 
-Records are keyed by field name; namedtuple positional keys alias field names (bug
-triefocals-5l3.15) and are pinned by a strict xfail.
+Records are keyed by field name; a namedtuple's positions name the same fields (a
+source naming one field both ways keeps the last of those keys).
 """
 
 import copy
@@ -211,7 +211,7 @@ def mapping_of(pairs: list[tuple[Hashable, Any]], as_map: bool) -> Any:
 def merge_sources(draw: st.DrawFn, dest: Any, nt_positions: bool = False) -> Any:
     """A source of ``dest``'s top-level family (a mapping for a record) reusing its keys
     and subtrees, plus fresh keys for a mapping. Records take field names (and, with
-    ``nt_positions``, a namedtuple's positions too: bug triefocals-5l3.15)."""
+    ``nt_positions``, a namedtuple's positions too, aliasing its field names)."""
 
     def value_for(dv: Any) -> Any:
         if dv is _MISSING:
@@ -344,7 +344,6 @@ def test_merge_is_idempotent(case: tuple[Any, Any]) -> None:
     assert tf.merge(once, x) is once
 
 
-@pytest.mark.xfail(strict=True, reason="triefocals-5l3.15")
 @example(case=(NTRec(a=Map(), b=Map()), Map({0: None, "a": 0})))
 @given(case=containers().flatmap(lambda d: st.tuples(st.just(d), merge_sources(d, nt_positions=True))))
 def test_merge_is_idempotent_with_namedtuple_positions(case: tuple[Any, Any]) -> None:
