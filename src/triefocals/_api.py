@@ -82,11 +82,12 @@ def _is_type_form(v: object) -> bool:
     """A class, a parametrized generic (``Map[str, int]``), a PEP 695 alias or any
     other object of a ``typing``/``typing_extensions`` type (``TypeVar``, ``NewType``,
     ``Never``, ``ForwardRef``, bare ``Union``, ...): what ``at[T]`` takes and ``at(v)``
-    does not. A class stored as data can't be a focus root (documented limitation)."""
+    does not. ``annotationlib`` is where ``ForwardRef`` lives from Python 3.14. A class
+    stored as data can't be a focus root (documented limitation)."""
     return (
         isinstance(v, type | GenericAlias | TypeAliasType)
         or get_origin(v) is not None
-        or type(v).__module__ in ("typing", "typing_extensions")
+        or type(v).__module__ in ("typing", "typing_extensions", "annotationlib")
     )
 
 
