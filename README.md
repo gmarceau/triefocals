@@ -446,22 +446,28 @@ assert get(data, [f"a{BS * 4}.b"]) == "backslash"
 assert get(data, at / f"a{BS}.b") == "backslash"  # exact, no counting
 ```
 
-A bare tuple is one key, not a path, as in pydash. It works at runtime, but
-the static `PathLike` type is `str | int | list`, so mypy rejects a bare tuple
-path: typed code spells the key `at / ("A", "B")`. `//` takes only
-`str`/`int`/`list` raw paths, so it rejects a tuple:
+A tuple is not a path. The functions on raw paths have to guess what their
+argument means: a `str` is parsed into segments, and a `list` is a path of one
+token per element. A tuple could mean either thing: `("A", "B")` reads as the
+path `A.B` just as well as the single key `("A", "B")`. It is too ambiguous to
+accept, so `PathLike` (`str | int | list`) leaves tuples out and mypy rejects
+`set_(m, ("A", "B"), 1)`. Say what you mean: `["A", "B"]` for the path, and
+`at / ("A", "B")` (or a list path holding the tuple, `[("A", "B")]`) for the
+key. `/` doesn't have to guess, because it always takes exactly one key, never
+a path, so a tuple there is simply a key. `//` takes only raw paths, so it
+raises `TypeError` on a tuple. (At runtime a bare tuple still reads as one key,
+for pydash parity, but typed code can't rely on that.)
 
 ```python
 import pytest
 from immutables import Map
 
-from triefocals import at, get, set_
+from triefocals import at, get
 
-m = set_(Map(), ("A", "B"), 1)  # type: ignore[call-overload]
-assert m == Map({("A", "B"): 1})  # type: ignore[arg-type]  # not Map(A=Map(B=1))
-assert get(m, ("A", "B")) == 1  # type: ignore[call-overload]
-assert get(m, at / ("A", "B")) == 1
+m = Map({("A", "B"): 1, "A": Map(B=2)})
+assert get(m, at / ("A", "B")) == 1  # the tuple key
 assert get(m, [("A", "B")]) == 1  # a tuple element of a list path is one key
+assert get(m, ["A", "B"]) == 2  # the path A.B
 with pytest.raises(TypeError):
     at // ("A", "B")  # type: ignore[operator]
 ```
@@ -535,9 +541,22 @@ assert j.legs == Map(Leyton=Map(Waterloo=Totals(2, 30)))
 `get`, `has`, `set`, `update`, `unset` and `pop` are the lens methods with the
 value filled in (`f.get()` is `f.lens.get(f.obj)`, and `f.pop()` returns
 `(value, new_v)`). A `Focus` keeps the value it was built from, so after a write
-build a new one from the new value. `at(v)` takes a value, never a type (spell
-that `at[T]`) or a path (spell that `at // p`): both raise `TypeError`, and a
-`str`, `int` or `list` value counts as a path, so `at([1, 2])` is refused too.
+build a new one from the new value.
+
+`at(v)` takes a value, never a type (spell that `at[T]`) or a path (spell that
+`at // p`). Both raise `TypeError`. Because `at("grid")` is such an easy slip
+for `at // "grid"`, a `str`, `int` or `list` argument is read as a misspelled
+path and refused too, even when you meant it as the value (at runtime only:
+mypy accepts it). That costs little: a `str` or an `int` has nothing inside to
+focus, and for a sequence:
+
+- Keep it a `tuple`, as persistent data should be. `at(v)` takes a tuple, and
+  `.index(i)` steps into it with its element type.
+- For a `list` you can't convert, call the functions on raw paths:
+  `set_(xs, 0, v)` or `update(xs, "[0].count", f)` return a new list, and
+  `xs` is left alone.
+- A list *inside* the value is fine: `at(m) // "xs[0]"` reaches into it
+  (untyped, like any raw path).
 
 ```python
 from immutables import Map
@@ -550,6 +569,26 @@ legs2 = leg.set(4)
 assert legs2 == Map(Leyton=Map(Waterloo=4))
 assert leg.get() == 3  # still the old value
 assert (at(legs2) / "Leyton").pop() == (Map(Waterloo=4), Map())
+```
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, set_, update
+
+scores = (10, 20)
+assert at(scores).index(1).update(lambda n: n + 1) == (10, 21)
+
+xs = [Map(count=1), Map(count=2)]
+assert update(xs, "[0].count", lambda n: n + 1) == [Map(count=2), Map(count=2)]
+assert set_(xs, 1, Map(count=0)) == [Map(count=1), Map(count=0)]
+assert xs == [Map(count=1), Map(count=2)]  # unchanged
+
+m = Map(xs=[1, 2])
+assert (at(m) // "xs[0]").set(9) == Map(xs=[9, 2])
+with pytest.raises(TypeError):
+    at(xs)  # refused at runtime; mypy doesn't catch this one
 ```
 
 ### Merge and omit

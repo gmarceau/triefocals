@@ -68,11 +68,16 @@ type PathLike = str | int | list[Any]
   ``IndexError``, because it indexes into a freshly built empty tuple. pydash
   raises the same error.
 
-* A bare ``tuple`` path is *not split*. pydash treats it as one token, the tuple
-  itself, and so do we: ``get``/``set_``/``has``/``unset`` with ``("A", "B")``
-  address the single key ``("A", "B")``, never the path ``"A.B"``. In a chain,
-  ``lens / ("A", "B")`` is that same exact key. ``lens // ("A", "B")`` raises
-  ``TypeError``, because ``//`` takes only ``str``/``int``/``list``.
+* A bare ``tuple`` is *not* a ``PathLike``, on purpose. A raw-path argument has
+  to be guessed at, and ``("A", "B")`` is ambiguous: the path ``"A.B"`` or the
+  single key ``("A", "B")``. So the static type leaves tuples out and mypy rejects
+  ``set_(m, ("A", "B"), 1)``. Spell the path ``["A", "B"]`` and the key
+  ``lens / ("A", "B")`` or ``[("A", "B")]`` (a list path whose one token is the
+  tuple). ``/`` takes exactly one key, never a path, so it has nothing to guess
+  and a tuple there is a key. ``lens // ("A", "B")`` raises ``TypeError``,
+  because ``//`` takes only ``str``/``int``/``list``. At runtime the free
+  functions still read a bare tuple as one key (pydash parity: pydash treats it
+  as one token); that is untyped and not part of the typed contract.
 
 The ``int(key)`` fallback in full, with ``m = Map({45: Map(t="x")})``. A read goes
 one way: ``get(m, "45.t") == "x"`` reaches the int key ``45`` only because there

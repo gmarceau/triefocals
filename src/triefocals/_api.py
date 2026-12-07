@@ -49,8 +49,10 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
   existing list/tuple raises ``TypeError``. See ``PathLike``.
 * Integer Map keys can't be spelled in a raw path (``[3]`` and list element ``3``
   are indexes), so a missing parent created via one becomes a tuple. Reads are fine.
-* A bare tuple path is not split: ``set_(m, ("A", "B"), 1)`` writes the single
-  tuple key ``("A", "B")``, as in pydash, and so do ``get``/``has``/``unset``.
+* A tuple is not a path: ``("A", "B")`` could mean the path ``"A.B"`` or the one
+  key ``("A", "B")``, so ``PathLike`` leaves it out and mypy rejects it. Spell the
+  path ``["A", "B"]`` and the key ``at / ("A", "B")`` or ``[("A", "B")]``. (At
+  runtime a bare tuple is read as one key, as pydash does; untyped parity only.)
 * Data-driven keys go through ``.key(k)`` (or ``lens / k``), never into a raw
   path string. A list path still re-reads a ``"[0]"`` element as index ``0`` and
   unescapes backslashes. See ``PathLike`` for the full token grammar.
