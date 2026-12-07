@@ -215,3 +215,44 @@ def test_repr_elides_the_root() -> None:
     assert repr((at(Map(a=(1, 2))) / "a").index(0)) == "at(<Map, 1 key>) / 'a'.index(0)"
     assert repr(at(Totals(1, 2))) == "at(<Totals>)"
     assert repr(at((1, 2, 3))) == "at(<tuple, 3 items>)"
+
+
+# ---- merge / merge_with at the focus (triefocals-4az.55)
+
+FEED: Map[str, Map[str, Map[str, int]]] = Map({"u1": Map({"follows": Map({"u2": 1})})})
+
+
+def test_merge_present_focus_is_tf_merge_of_the_focus() -> None:
+    f = at(FEED) / "u1" / "follows"
+    assert f.merge(Map({"u3": 2}), Map({"u2": 5})) == Map({"u1": Map({"follows": Map({"u2": 5, "u3": 2})})})
+    assert f.merge(Map({"u2": 1})) is FEED  # nothing changed: the root itself
+    assert f.merge() is FEED
+
+
+def test_merge_missing_focus_places_the_first_source_and_creates_intermediates() -> None:
+    first, second = Map({"a": 1}), Map({"a": 2, "b": 3})
+    out = (at(FEED) / "u9" / "follows").merge(first, second)
+    assert out["u9"]["follows"] == Map({"a": 2, "b": 3})
+    assert isinstance(out["u9"], Map)
+    assert (at(FEED) / "u9" / "follows").merge(first)["u9"]["follows"] is first  # placed as is
+    assert (at(FEED) / "u9").merge() is FEED  # no sources: nothing created
+
+
+def test_merge_none_focus_is_replaced_like_tf_merge_at_a_key() -> None:
+    m: Map[str, Map[str, int] | None] = Map({"a": None})
+    assert (at(m) // "a").merge(Map(x=1)) == Map(a=Map(x=1))
+
+
+def test_merge_with_present_and_missing_focus() -> None:
+    def add(d: int, s: int) -> int:
+        return d + s
+
+    f = at(FEED) / "u1" / "follows"
+    assert f.merge_with(Map({"u2": 10}), Map({"u2": 100}), combine=add)["u1"]["follows"] == Map({"u2": 111})
+    g = at(FEED) / "u1" / "blocks"
+    assert g.merge_with(Map({"x": 1}), Map({"x": 2}), combine=add)["u1"]["blocks"] == Map({"x": 3})
+
+
+def test_merge_unmergeable_source_raises_like_tf_merge() -> None:
+    with pytest.raises(TypeError, match="cannot merge"):
+        (at(FEED) / "u1" / "follows").merge((1, 2))  # type: ignore[arg-type]

@@ -232,6 +232,14 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     assert_type((at(pairs) / "a").index(-1), Focus[Map[str, tuple[int, ...]], int])
     (at(pairs) / "a") / 0  # type: ignore[operator]
 
+    # -- merge / merge_with at the focus: sources typed A, writes return S (triefocals-4az.55)
+    row = at(trips) / "A"
+    assert_type(row.merge(Map({"B": Totals(1, 1)})), Trips)
+    assert_type(row.merge_with(Map({"B": Totals(1, 1)}), combine=lambda d, s: d + s), Trips)
+    row.merge({"B": Totals(1, 1)})  # type: ignore[arg-type]  # a dict literal into a Map focus
+    row.merge_with({"B": Totals(1, 1)}, combine=lambda d, s: s)  # type: ignore[arg-type]
+    leg.merge(Map(total=1))  # type: ignore[arg-type]  # record foci stay with tf.merge (4az.51)
+
 
 def test_typing_suite_module_imports() -> None:
     """The checks above run under mypy; this keeps pytest collecting the module."""

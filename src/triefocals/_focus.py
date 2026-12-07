@@ -15,8 +15,10 @@ short-circuit, ``.check`` validation) and walks from the root each time.
   steps into one exact Map key (typed, never parsed), ``//`` appends a raw pydash
   path (untyped focus, ``S`` kept).
 
-Not here yet: ``merge``/``merge_with`` at the focus (triefocals-4az.55), bound
-traversals ``FocusEach`` (V6, triefocals-4az.59), ``.check`` (V5).
+* ``merge``/``merge_with`` deep-merge sources (typed ``A``) at the focus
+  (triefocals-4az.55): a nested merge without wrapping the source in every level.
+
+Not here yet: bound traversals ``FocusEach`` (V6, triefocals-4az.59), ``.check`` (V5).
 """
 
 from __future__ import annotations
@@ -27,9 +29,10 @@ from typing import Any, cast, overload
 
 from immutables import Map
 
+from triefocals._merge import Combine, merge, merge_with
 from triefocals._optics import Lens, Traversal
 from triefocals._paths import PathLike
-from triefocals._sentinel import NO_DEFAULT
+from triefocals._sentinel import MISSING, NO_DEFAULT
 from triefocals._steps import Prop
 
 __all__ = ["Focus"]
@@ -108,6 +111,45 @@ class Focus[S, A]:
         """The new root without the focus: :meth:`Lens.unset` (missing -> ``obj``
         itself; the root itself can't be unset -> ``TypeError``)."""
         return self.lens.unset(self.obj)
+
+    def merge(self, *sources: A) -> S:
+        """The new root with ``sources`` deep-merged into the focus, left to right.
+
+        Present focus: :func:`~triefocals.merge` of the focus value with the sources
+        (same rules: families, identity, ``TypeError`` for a source that can't be
+        merged into the focus as a whole). Missing (or ``None``) focus: the sources
+        are folded left to right, the first one placed as is (what ``tf.merge`` does
+        for a missing or ``None`` key), and missing intermediates are created as for
+        :meth:`set`.
+        No sources: ``obj`` itself.
+
+        Sources are typed ``A``, so a ``dict`` literal into a ``Map`` focus is a
+        type error: spell partial sources as the focus type (fewer keys).
+        Same as ``tf.merge(obj, src)`` with ``src`` wrapped in every level above
+        the focus, without the wrapping::
+
+            follows = (at(state) / uid / "follows").merge(Map({other: True}))
+        """
+        return self._merge(sources, lambda cur, rest: merge(cur, *rest))
+
+    def merge_with(self, *sources: A, combine: Combine) -> S:
+        """:meth:`merge` under :func:`~triefocals.merge_with`'s collision rule
+        ``combine(dest_value, src_value)``; a missing focus folds the sources with it.
+
+        A ``None`` focus counts as missing here too: the first source is placed and
+        ``combine`` is not consulted for it (unlike a ``None`` value at a key inside
+        a ``tf.merge_with``, which goes to ``combine``)."""
+        return self._merge(sources, lambda cur, rest: merge_with(cur, *rest, combine=combine))
+
+    def _merge(self, sources: tuple[A, ...], fold: Callable[[A, tuple[A, ...]], A]) -> S:
+        if not sources:
+            return self.obj
+        cur: object = self.lens.get(self.obj, MISSING)
+        if cur is MISSING or cur is None:  # tf.merge replaces a None value at a key
+            new = fold(sources[0], sources[1:])
+        else:
+            new = fold(cast("A", cur), sources)
+        return self.lens.set(self.obj, new)
 
     # ---- operators (the Lens operators, rebound)
 
