@@ -356,27 +356,47 @@ assert t == Map(w=("mobile", "moneypot", "monitor"))  # capped during constructi
 
 These follow from the sections above. They are listed so that nothing found
 by the side-by-side pydash test (`tests/properties/test_divergence.py`) is
-left off this page.
+left off this page. Each one is deliberate, and the reason is given with it.
 
 - **`unset` steps through records the way `get` does** (section 5). pydash's
-  `unset` only subscripts, so it can't step through a namedtuple or dataclass
-  field by name and does nothing. triefocals resolves each segment as `get`
-  does, so it removes the key.
+  `get` and `set_` step through a namedtuple or dataclass field by name, but its
+  `unset` only subscripts, so it can't get past a record and does nothing.
+  triefocals resolves each segment of every operation the way `get` does, so
+  `unset` removes the key. One rule for all the operations is the point of
+  section 5: if `get` can reach a value, `unset` can remove it.
 - **The second `'0'` key turns up at intermediates as well** (section 5). pydash
   `set_` adds the string key `'0'` next to an existing int key `0` at an
   intermediate as well as at the leaf, and the write lands in the new branch.
-  triefocals writes into the existing branch.
+  triefocals writes into the existing branch, because that is the branch `get`
+  reads. Otherwise a `get` after the `set_` would still see the old value.
 - **A name that isn't a field raises** (section 3). On a mutable dataclass,
   pydash `set_` uses `setattr` to add a new attribute. triefocals rebuilds
   records and doesn't mutate them, so a name that isn't a field raises
-  `TypeError`.
+  `TypeError`. A record has a fixed shape: an attribute added outside its
+  fields doesn't show up in `==`, `repr` or `dataclasses.replace`, and a frozen
+  or slotted record can't take one at all. The same name is also missing for
+  `get`, `has` and `unset`, and `merge` refuses it.
 - **`unset` of a character raises** (sections 3 and 6). A `str` is a value and
   you can't delete from it, so `unset` of one of its characters raises
-  `TypeError`. pydash returns `False`.
-- **Exception types differ when both raise.** Writing below an int or str leaf
-  raises `TypeError` in triefocals and `AttributeError` in pydash. `update` of
-  a missing leaf below a non-container raises `KeyError` (section 8) where
-  pydash raises `AttributeError`. Catch the triefocals types.
+  `TypeError`. pydash returns `False`. This is the rule from sections 6 and 7:
+  a path that isn't there returns `obj` itself, and a focus that is there but
+  can't be removed raises. `get` reads the character, so it is there. An index
+  past the end, or a name, isn't there, so `unset` returns `obj`, as it does for
+  a missing dataclass field.
+- **Exception types differ when both raise.** triefocals raises `KeyError`
+  when a read finds nothing (`get` and `pop`, and `update` without `default=`,
+  which reads before it writes; section 8). It raises `TypeError` when a write
+  can't go into what is there: a value such as an int or str, a record without
+  that field, a field that can't be removed. pydash raises `AttributeError`
+  in most of these cases because it falls back to `setattr`. Its exception
+  depends on how its code fails, not on what went wrong (`FrozenInstanceError`
+  for a frozen dataclass, `TypeError` for an int token below `None`). For this
+  reason triefocals has no exception that subclasses both `TypeError` and
+  `AttributeError`: an `except AttributeError` written for pydash would also
+  catch real attribute bugs. Catch the triefocals types.
+  Two errors pass through from below, as they do in pydash: a non-int key on a
+  `list` raises `ValueError` from `int()`, and a negative index before the start
+  raises `IndexError`.
 
 ```python
 import dataclasses
@@ -384,9 +404,10 @@ from collections import namedtuple
 
 import pytest
 
-from triefocals import set_, unset, update
+from triefocals import get, has, set_, unset, update
 
 NT = namedtuple("NT", "x y")
+assert get({"a": NT({"x": 1}, 2)}, ["a", "x", "x"]) == 1  # pydash: 1 as well
 assert unset({"a": NT({"x": 1}, 2)}, ["a", "x", "x"]) == {"a": NT({}, 2)}  # pydash: no-op
 
 assert set_({"a": {0: {"b": 1}}}, "a.0.b", 2) == {"a": {0: {"b": 2}}}
@@ -400,12 +421,18 @@ class Mut:
 
 with pytest.raises(TypeError):
     set_({"a": Mut(1)}, "a.z", 2)  # pydash: setattr(a, "z", 2)
+assert not has({"a": Mut(1)}, "a.z")
+
 with pytest.raises(TypeError):
-    unset({"a": "xy"}, "a.0")  # pydash: False
+    unset({"a": "xy"}, "a.0")  # present but unremovable; pydash: False
+assert unset({"a": "xy"}, "a.5") == {"a": "xy"}  # missing: obj unchanged
+
 with pytest.raises(TypeError):
     set_({"a": 1}, "a.b", 2)  # pydash: AttributeError
 with pytest.raises(KeyError):
-    update({"a": 1}, "a.b", lambda n: n)  # pydash: AttributeError
+    update({"a": 1}, "a.b", lambda n: n)  # nothing to read; pydash: AttributeError
+with pytest.raises(TypeError):
+    update({"a": 1}, "a.b", lambda n: n, default=0)  # can't write into an int
 ```
 
 ## 13. `omit` and `omit_by` keep persistent types
