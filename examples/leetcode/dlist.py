@@ -16,15 +16,19 @@ What this shows:
   and move are the same expression.
 - What merge cannot do: delete. ``remove`` is a merge that relinks the
   neighbours, then ``(at(nodes) / k).unset()``.
-- A value-bound focus for a payload edit:
-  ``(at(nodes) / k).field(lambda n: n.value).update(f)``.
+- A value-bound focus for a payload edit, on the node narrowed to a real
+  ``_Node`` (the state Map also holds the value-less sentinel nodes):
+  ``at(node).field(lambda n: n.value).update(f)``.
+- Typed throughout: real nodes are ``_Node[K, V]``, the sentinels
+  ``_EndNode[K]``, and ``isinstance`` (on ``_End`` keys, on ``_Node``)
+  narrows a pointer to a ``K`` and a node to one with a value.
 
 Friction notes and findings: examples/leetcode/FINDINGS.md (146 and 432 sections).
 """
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 from immutables import Map
 
@@ -52,13 +56,23 @@ _TAIL = _End("tail")  # after the last key
 
 
 @dataclass(frozen=True)
-class _Node:
-    prev: Any  # a key, _HEAD, or None (HEAD's outward pointer, never followed)
-    next: Any  # a key, _TAIL, or None (TAIL's outward pointer, never followed)
-    value: Any = None  # the sentinels carry no value
+class _Node(Generic[K, V]):
+    """A real node: a key's neighbours and its value."""
+
+    prev: K | _End  # _HEAD when first
+    next: K | _End  # _TAIL when last
+    value: V
 
 
-_EMPTY: Map[Any, _Node] = Map({_HEAD: _Node(prev=None, next=_TAIL), _TAIL: _Node(prev=_HEAD, next=None)})
+@dataclass(frozen=True)
+class _EndNode(Generic[K]):
+    """A sentinel's node: no value. Its outward pointer is itself (never followed)."""
+
+    prev: K | _End  # _HEAD's prev is _HEAD
+    next: K | _End  # _TAIL's next is _TAIL
+
+
+type _State[K, V] = Map[K | _End, _Node[K, V] | _EndNode[K]]
 
 
 class DList(Generic[K, V]):
@@ -68,26 +82,28 @@ class DList(Generic[K, V]):
     HAMT accesses except iteration. State layout: one flat Map, with private
     sentinel keys at both ends (conventional, not circular)::
 
-        Map({<head>: _Node(None, k1), k1: _Node(<head>, k2, v1), ...,
-             kn: _Node(k_{n-1}, <tail>, vn), <tail>: _Node(kn, None)})
+        Map({<head>: _EndNode(<head>, k1), k1: _Node(<head>, k2, v1), ...,
+             kn: _Node(k_{n-1}, <tail>, vn), <tail>: _EndNode(kn, <tail>)})
 
     The layout is determined by the contents, so equality is Map equality.
     """
 
     __slots__ = ("_m",)
 
+    _m: _State[K, V]
+
     def __init__(self, items: Iterable[tuple[K, V]] = ()) -> None:
-        self._m = _EMPTY
+        self._m = Map({_HEAD: _EndNode(prev=_HEAD, next=_TAIL), _TAIL: _EndNode(prev=_HEAD, next=_TAIL)})
         for k, v in items:
             self._m = self._place(k, v, self._m[_TAIL].prev, _TAIL)._m
 
     @classmethod
-    def _wrap(cls, m: Map[Any, _Node]) -> "DList[K, V]":
+    def _wrap(cls, m: _State[K, V]) -> "DList[K, V]":
         d: DList[K, V] = cls.__new__(cls)
         d._m = m
         return d
 
-    def _place(self, k: K, v: V, a: Any, b: Any) -> "DList[K, V]":
+    def _place(self, k: K, v: V, a: K | _End, b: K | _End) -> "DList[K, V]":
         """Put k (with value v) between adjacent a and b, moving it if present.
 
         ``a`` and ``b`` are adjacent once k is spliced out. Both sources are
@@ -95,42 +111,46 @@ class DList(Generic[K, V]):
         applied left to right; when both touch one node, its fields combine.
         """
         m = self._m
-        sources: list[Map[Any, Any]] = []
+        sources: list[Map[K | _End, Map[str, K | _End] | _Node[K, V]]] = []
         if k in m:
             p, n = m[k].prev, m[k].next
             sources.append(Map({p: Map(next=n), n: Map(prev=p)}))  # p != n: never a self-link
-        link: dict[Any, Map[str, Any] | _Node] = {a: Map(next=k), k: _Node(prev=a, next=b, value=v), b: Map(prev=k)}
+        link: dict[K | _End, Map[str, K | _End] | _Node[K, V]] = {
+            a: Map(next=k),
+            k: _Node(prev=a, next=b, value=v),
+            b: Map(prev=k),
+        }
         sources.append(Map(link))
         return self._wrap(tf.merge(m, *sources))
 
-    def _node(self, k: K) -> _Node:
-        if k not in self._m:  # a sentinel is never a K
+    def _node(self, k: K) -> _Node[K, V]:
+        n = self._m.get(k)
+        if not isinstance(n, _Node):  # missing (a sentinel key is never a K)
             raise KeyError(k)
-        return self._m[k]
+        return n
 
     def __len__(self) -> int:
         return len(self._m) - 2  # minus the sentinels
 
     def __contains__(self, k: object) -> bool:
-        return (at(self._m) / k).has()
+        return k in self._m and not isinstance(k, _End)
 
     def get(self, k: K) -> V:
         """The value at k. Missing: KeyError."""
-        v: V = self._node(k).value
-        return v
+        return self._node(k).value
 
     def first(self) -> K:
         """The first key. Empty: IndexError."""
-        if not self:
+        k = self._m[_HEAD].next
+        if isinstance(k, _End):
             raise IndexError("first of empty DList")
-        k: K = self._m[_HEAD].next
         return k
 
     def last(self) -> K:
         """The last key. Empty: IndexError."""
-        if not self:
+        k = self._m[_TAIL].prev
+        if isinstance(k, _End):
             raise IndexError("last of empty DList")
-        k: K = self._m[_TAIL].prev
         return k
 
     def push_front(self, k: K, v: V) -> "DList[K, V]":
@@ -160,31 +180,32 @@ class DList(Generic[K, V]):
 
     def update(self, k: K, f: Callable[[V], V]) -> "DList[K, V]":
         """The value at k replaced by ``f(value)``; k keeps its place. Missing: KeyError."""
-        self._node(k)
-        return self._wrap((at(self._m) / k).field(lambda n: n.value).update(f))
+        node = self._node(k)
+        return self._wrap(self._m.set(k, at(node).field(lambda n: n.value).update(f)))
 
     def remove(self, k: K) -> "DList[K, V]":
         """The list without k. Missing: KeyError."""
-        p, n = self._node(k).prev, self._node(k).next
+        node = self._node(k)
+        p, n = node.prev, node.next
         relinked = tf.merge(self._m, Map({p: Map(next=n), n: Map(prev=p)}))
         return self._wrap((at(relinked) / k).unset())  # merge cannot delete
 
     def __iter__(self) -> Iterator[K]:
         k = self._m[_HEAD].next
-        while k is not _TAIL:
+        while not isinstance(k, _End):
             yield k
             k = self._m[k].next
 
     def __reversed__(self) -> Iterator[K]:
         k = self._m[_TAIL].prev
-        while k is not _HEAD:
+        while not isinstance(k, _End):
             yield k
             k = self._m[k].prev
 
     def items(self) -> Iterator[tuple[K, V]]:
         """(key, value) pairs, front to back."""
         for k in self:
-            yield k, self._m[k].value
+            yield k, self._node(k).value
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, DList) and self._m == other._m
