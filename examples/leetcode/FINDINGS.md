@@ -592,6 +592,21 @@ Items 2-4 and 6 describe it; it lives in git history before
     with `/`, so it is `(at(self.state) / fid // ["following",
     followee]).unset()`: a raw `//` tail on a typed focus, keeping the root
     type.
+11. **KIS port (2026-12-07, `triefocals-4az.50.9`): two maps on the class.**
+    Per `4az.50.6` (examples show clean code, not features), the class holds
+    `self.tweets: Map[int, Tweets]` and `self.following: Map[int,
+    Following]` instead of one `Map[int, Map[str, Tweets | Following]]`.
+    Each value type is exact, so the union, the `isinstance` reads and the
+    `//` unfollow are gone: post is `(at(self.tweets) / uid).update(lambda
+    ts: (*ts, tweet)[-FEED:], default=())` (create-or-append, no
+    `merge_with`/`_append`), follow `(at(self.following) / f / e).set(True)`
+    (creates the inner Map), unfollow `.unset()`. Items 1-4, 7 and 10's
+    probe tests (wrong combine, dict-literal sources, union member at the
+    wrong key, raw-path writes, the strict pydantic whole-state check) only
+    exercised the old single-Map shape and are removed; the findings they
+    pinned (no per-key Map value types, untyped `combine`, `object` merge
+    sources) stay open in the library and are described above, with the
+    old tests in git history before this commit.
 
 ## 0432 All O'one Data Structure (`test_0432_all_oone_data_structure.py`, `triefocals-4az.38.4`)
 
