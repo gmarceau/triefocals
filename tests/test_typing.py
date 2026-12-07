@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, assert_type
 
 from immutables import Map
 
-from triefocals import Focus, Lens, at, get, path, set_, update
+from triefocals import Focus, Lens, at, get, path, pop, set_, update
 from triefocals._api import UseAtBracketsForAType
 from triefocals.testing import check_laws
 
@@ -242,6 +242,55 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     row.merge({"B": Totals(1, 1)})  # type: ignore[arg-type]  # a dict literal into a Map focus
     row.merge_with({"B": Totals(1, 1)}, combine=lambda d, s: s)  # type: ignore[arg-type]
     leg.merge(Map(total=1))  # type: ignore[arg-type]  # record foci stay with tf.merge (4az.51)
+
+
+def _pop_typing(trips: Trips, loose: Map[str, Any]) -> None:  # pragma: no cover - mypy only
+    """pop: ``(value, root)``; the pins of proposals/probes/pop/probe_pop.py (triefocals-4az.60)."""
+    LEG: Lens[Trips, Totals] = at[Trips] / "A" / "B"
+    leg = at(trips) / "A" / "B"
+    # P1 Lens.pop: (A, S), the order of get then unset
+    assert_type(LEG.pop(trips), tuple[Totals, Trips])
+    # P2 with a default: A | D, like get
+    assert_type(LEG.pop(trips, None), tuple[Totals | None, Trips])
+    d, _ = LEG.pop(trips, None)
+    assert_type(d, Totals | None)
+    # P3 Focus.pop: S comes from the bound value
+    assert_type(leg.pop(), tuple[Totals, Trips])
+    assert_type(leg.pop(None), tuple[Totals | None, Trips])
+    fd, _ = leg.pop(None)
+    assert_type(fd, Totals | None)
+    # P4 tf.pop: lens typed; with a default a union of tuples, which unpacks to A | D
+    assert_type(pop(trips, LEG), tuple[Totals, Trips])
+    assert_type(pop(trips, LEG, None), tuple[Totals, Trips] | tuple[None, Trips])
+    pd, _ = pop(trips, LEG, None)
+    assert_type(pd, Totals | None)
+    assert_type(pop(trips, ["A", "B"]), tuple[Any, Trips])  # raw path: value Any, root kept
+    assert_type(pop(trips, "A.B", 0), tuple[Any, Trips])
+    # P5 untyped spellings stay untyped
+    assert_type((at() // "A.B").pop(trips), tuple[Any, Any])
+    assert_type((at(trips) // "A.B").pop(), tuple[Any, Trips])
+
+    # P6 unpacking in the wrong order is caught when A and S differ
+    t: Totals
+    r: Trips
+    t, r = leg.pop()
+    r, t = leg.pop()  # type: ignore[assignment]
+    # P7 ... and the value type is checked against the target
+    n: int
+    n, r = leg.pop()  # type: ignore[assignment]
+    # P8 ... but not when either side is Any (a Map[str, Any] root): accepted silently
+    lr: Map[str, Any]
+    lr, lv = (at(loose) / "x").pop()
+    # P9 a default of another type widens, it is not an error (as get)
+    w, _ = LEG.pop(trips, 0)
+    assert_type(w, Totals | int)
+    # P10 a record field types fine (TypeError at run time, as unset)
+    assert_type(leg.field(lambda x: x.count).pop(), tuple[int, Trips])
+    # P11 storing the pair as the new root (``m = f.pop()`` by habit from unset) is caught
+    bad: Trips = leg.pop()  # type: ignore[assignment]
+    # the root argument is checked against the lens's S
+    LEG.pop(3)  # type: ignore[call-overload]
+    del t, r, n, lr, lv, bad, d, fd, w, pd
 
 
 def test_typing_suite_module_imports() -> None:

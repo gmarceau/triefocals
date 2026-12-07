@@ -59,14 +59,14 @@ from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
 from triefocals._focus import Focus, focus_root
-from triefocals._optics import Lens, Traversal, _UNSET_EMPTY
+from triefocals._optics import Lens, Traversal, _UNSET_EMPTY, _pop_steps
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 """pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
 
-__all__ = ["PathLike", "at", "get", "has", "has_all", "path", "set_", "unset", "update"]
+__all__ = ["PathLike", "at", "get", "has", "has_all", "path", "pop", "set_", "unset", "update"]
 
 
 _NO_ARG: Any = object()
@@ -392,3 +392,37 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
         raise TypeError(_UNSET_EMPTY)
     new = over(steps, obj, lambda old, key, parent: DELETE, Ctx(create=False))
     return obj if new is DELETE else cast("S", new)
+
+
+# The default overload returns a union of tuples, not ``tuple[A | D, S]`` as the
+# methods do: see the typing-convention comment on ``Lens.pop``.
+@overload
+def pop[S, A](obj: S, path: Lens[S, A]) -> tuple[A, S]: ...
+@overload
+def pop[S, A, D](obj: S, path: Lens[S, A], default: D) -> tuple[A, S] | tuple[D, S]: ...
+@overload
+def pop[S](obj: S, path: PathLike, default: Any = ...) -> tuple[Any, S]: ...
+# NO_DEFAULT marks "no default passed", so None is a real default.
+def pop(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAULT) -> tuple[Any, Any]:
+    """``(value, new_obj)``: the value at ``path`` and ``obj`` without it, in one walk.
+
+    ``get`` then ``unset`` at the same location: ``pop(obj, p) == (get(obj, p),
+    unset(obj, p))``. A missing focus raises ``KeyError`` unless ``default`` is given,
+    then returns ``(default, obj)`` with ``obj`` itself. A ``None`` leaf is a value.
+    The empty path and unremovable foci (record fields, ``Lens.of``) -> ``TypeError``,
+    as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the same as
+    ``lens.pop(obj)``.
+
+    pydash's ``pop(array, index)`` made persistent and generalized to paths, as
+    ``unset`` is pydash's ``unset``: at depth one ``pop(xs_tuple, i)`` gives the value
+    and remaining elements ``pydash.pop(xs_list, i)`` does, except that out of
+    range is ``KeyError`` (as ``get``), and the path is required.
+
+    >>> pop(Map(a=1, b=2), "a")
+    (1, immutables.Map({'b': 2}))
+    """
+    if isinstance(path, Traversal):
+        raise NotImplementedError("pop with a Traversal arrives with V6")
+    if isinstance(path, Lens):
+        return path.pop(obj, default)
+    return _pop_steps(parse(path), obj, default, path)

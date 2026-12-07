@@ -90,6 +90,40 @@ agree: ``Lens.unset`` on the identity lens, and ``triefocals.unset`` on a raw ``
 (which parses to the same empty steps, ``path([])`` / ``at().path([])`` / ``at() // []``
 included)."""
 
+_POP: Final = Ctx(create=False, validate_old=True)
+"""Policy of ``pop``: ``unset``'s (create nothing) plus ``get``'s validation of the
+value read (a ``.check`` on the path validates what ``pop`` returns)."""
+
+
+def _pop_steps(steps: tuple[Step, ...], s: object, default: object, where: object) -> tuple[Any, Any]:
+    """``pop`` over ``steps``: ``(get, unset)`` in one engine walk, shared by
+    :meth:`Lens.pop`, :meth:`triefocals.Focus.pop` and :func:`triefocals.pop`.
+
+    The leaf records the old value and returns ``DELETE``; a missing leaf returns
+    ``MISSING`` unchanged, so nothing is written (the root comes back itself) and a
+    ``Lens.of`` focus that is absent reads as missing, as for ``get``. Missing focus:
+    ``KeyError(where)`` without a default, else ``(default, s)`` with ``s`` itself.
+    Zero steps -> ``TypeError`` (as ``unset``); an unremovable present focus
+    (record field, ``Lens.of``) -> ``TypeError`` from the engine.
+    """
+    if not steps:
+        raise TypeError(_UNSET_EMPTY)
+    seen: list[object] = []
+
+    def leaf(old: object, key: Hashable | None, parent: object) -> object:
+        if old is MISSING:
+            return old
+        seen.append(old)
+        return DELETE
+
+    new = over(steps, s, leaf, _POP)
+    if not seen:
+        if default is NO_DEFAULT:
+            raise KeyError(where)
+        return default, s
+    return seen[0], new
+
+
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 """pydash ``callit`` (untyped upstream): call by arity, passing only the args it takes."""
 _getargcount = cast("Callable[[Callable[..., object], int], int]", _pydash_helpers.getargcount)
@@ -295,6 +329,28 @@ class Lens[S, A](_Optic):
             raise TypeError(_UNSET_EMPTY)
         new = over(self.steps, s, lambda old, key, parent: DELETE, Ctx(create=False))
         return cast("S", new)
+
+    # Typing convention for ops returning ``(value, root)``: on a method ``A`` is fixed
+    # by the receiver, so the default overload returns ``tuple[A | D, S]``; the generic
+    # free function must return ``tuple[A, S] | tuple[D, S]`` instead, or unpacking its
+    # result makes mypy re-solve ``A`` as ``A | D`` and reject the invariant
+    # ``Lens[S, A]`` argument (proposals/pop.md section 5).
+    @overload
+    def pop(self, s: S) -> tuple[A, S]: ...
+    @overload
+    def pop[D](self, s: S, default: D) -> tuple[A | D, S]: ...
+    def pop(self, s: S, default: object = NO_DEFAULT) -> tuple[Any, S]:
+        """``(value, new_s)``: the focus and ``s`` without it, in one walk.
+
+        ``get`` and :meth:`unset` combined: ``l.pop(s) == (l.get(s), l.unset(s))``.
+        Missing focus: ``KeyError`` unless ``default`` is given, then
+        ``(default, s)`` with ``s`` itself (nothing is created). A ``None`` leaf is a
+        value. The identity lens and unremovable foci (record fields, ``Lens.of``)
+        -> ``TypeError``, as :meth:`unset`. A ``.check`` on the path validates the
+        returned value, as :meth:`get`. Same as ``triefocals.pop(s, lens)``; the
+        persistent, path-generalized ``pydash.pop``.
+        """
+        return _pop_steps(self.steps, s, default, self)
 
     # ---- composition
 

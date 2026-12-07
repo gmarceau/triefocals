@@ -112,6 +112,17 @@ class Focus[S, A]:
         itself; the root itself can't be unset -> ``TypeError``)."""
         return self.lens.unset(self.obj)
 
+    @overload
+    def pop(self) -> tuple[A, S]: ...
+    @overload
+    def pop[D](self, default: D) -> tuple[A | D, S]: ...
+    def pop(self, default: object = NO_DEFAULT) -> tuple[Any, S]:
+        """``(value, new_root)``: :meth:`Lens.pop` on ``obj``, one walk.
+
+        ``entry, self.m = (at(self.m) / id).pop()``. Missing -> ``KeyError`` unless
+        ``default`` is given, then ``(default, obj)`` with ``obj`` itself."""
+        return self.lens.pop(self.obj, default)
+
     def merge(self, *sources: A) -> S:
         """The new root with ``sources`` deep-merged into the focus, left to right.
 
