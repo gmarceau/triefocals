@@ -14,9 +14,6 @@ What this shows:
   goes Map -> frozen dataclass field -> tuple index, and
   ``tf.update(s, "top.i", inc)`` rebuilds the frozen ``Frame`` with ``i + 1``.
 - ``tf.has`` on an index path as an "in range?" test, no try/except.
-- Index paths into nested tuples at depth 2000 (``tf.get`` / ``tf.has`` on a
-  2000-token path) under the default recursion limit; ``tf.at / "root" //
-  path`` steps into one key, then appends the raw index path.
 - Why ``NestedIterator`` keeps a stack of ``Frame`` records instead of an
   absolute index path: every tf path stays <= 3 long, so a step is O(1) at
   any depth (an absolute path re-walked from the root each step would be
@@ -190,30 +187,6 @@ def test_a_mid_iteration_snapshot_replays_the_rest() -> None:
 def test_non_int_non_tuple_leaves_are_refused(bad: object) -> None:
     with pytest.raises(TypeError):
         NestedIterator(cast(NestedTuple, bad)).hasNext()
-
-
-def test_index_paths_into_tuples() -> None:
-    t = from_lists([1, 2, [3, [4, 5]]])
-    assert tf.get(t, [2, 1, 0]) == 4  # t[2][1][0]
-    assert tf.has(t, [2, 1]) and not tf.has(t, [3])
-    assert not tf.has(t, [1, 0])  # through an int: False, not a crash
-    assert tf.get(t, [-1, -1, -1]) == 5  # negative indexes, Python-style
-
-
-def test_paths_cross_map_dataclass_and_tuple() -> None:
-    s = Map(top=Frame((4, (6,)), 1, None))
-    assert tf.get(s, ["top", "items", 1, 0]) == 6
-    s2 = tf.update(s, "top.i", _inc)  # rebuilds the frozen Frame
-    assert tf.get(s2, "top") == Frame((4, (6,)), 2, None) and tf.get(s, "top.i") == 1
-
-
-def test_reads_at_depth_2000() -> None:
-    deep = chain(2000, 7)
-    path = [0] * 2000
-    assert tf.get(deep, path) == 7
-    assert tf.has(deep, path) and not tf.has(deep, [*path, 0])
-    assert tf.get(Map(root=deep), ["root", *path]) == 7
-    assert tf.get(Map(root=deep), tf.at / "root" // path) == 7
 
 
 def test_frame_iterator_walks_depth_2000_in_linear_time() -> None:

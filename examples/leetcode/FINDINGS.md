@@ -483,6 +483,15 @@ cursor, quadratic in depth) is REMOVED: examples show only the best spelling.
 Items 2-4 and 6 describe it; it lives in git history before
 `triefocals-4az.49`.
 
+2026-12-07 (`triefocals-4az.50.10`): the showcase tests
+`test_index_paths_into_tuples`, `test_paths_cross_map_dataclass_and_tuple` and
+`test_reads_at_depth_2000` are REMOVED: each example's tests test only that
+example's solution, not library features (decision `bd memory
+examples-test-own-code`, `triefocals-4az.50.6`). Items 1, 3 and 5 lose those
+pins; depth-2000 reads stay covered by `tests/properties/test_deep_paths.py`,
+and `test_frame_iterator_walks_depth_2000_in_linear_time` stays (it tests the
+solution's iterator).
+
 1. Index paths into tuples read well: `tf.get(t, [2, 0, 1])` is `t[2][0][1]`,
    `tf.has` answers "in range?", a path through an int is False, not a crash.
    `tf.get(5, [0])` raises KeyError (consistent with Maps).
@@ -723,6 +732,13 @@ on read), with their pins `test_merge_on_sequences_is_index_wise` and
 `test_merge_with_on_sequences_is_one_combine_call`, are REMOVED: one solution
 per example, the best one. Items 2-4, 7 and 8 describe them; they live in git
 history before `triefocals-4az.49`.
+
+2026-12-07 (`triefocals-4az.50.10`): the showcase tests
+`test_five_spellings_of_one_cell` and `test_out_of_range_index_writes_pad_with_none`
+are REMOVED: each example's tests test only that example's solution (decision
+`bd memory examples-test-own-code`, `triefocals-4az.50.6`). Item 1's
+alternative cell spellings and item 5 lose those pins; out-of-range padding
+and negative indexes stay covered by `tests/properties/test_pydash_parity.py`.
 
 1. Index paths into tuples just work: `["grid", r, c]`, `"grid[1][2]"`,
    `"grid.1.2"` read the same cell; `set_` shares untouched rows (`is`);

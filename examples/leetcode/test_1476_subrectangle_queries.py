@@ -12,12 +12,8 @@ What this shows:
 - Index path segments into immutable tuples, read and write:
   ``tf.get(state, ["grid", r, c])`` is ``grid[r][c]``, and ``tf.set_(state,
   ["grid", r], row)`` returns a new Map whose untouched rows are SHARED
-  (``is``) with the old grid. ``"grid[1][2]"``, ``"grid.1.2"`` and
-  ``tf.path("grid").index(1).index(2)`` spell the same cell, as does
-  ``tf.at / "grid" // [1, 2]`` (one key step, then a raw index path).
+  (``is``) with the old grid.
 - One index write per updated row, the row rebuilt with plain tuple slicing.
-- Pydash-parity traps, pinned: an out-of-range index write pads with None
-  instead of raising.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -175,24 +171,6 @@ def test_an_old_snapshot_is_untouched_and_rows_are_shared() -> None:
     assert _grid(q.state)[0] is _grid(snap)[0] and _grid(q.state)[2] is _grid(snap)[2]
     q.state = snap  # restore, then continue from it
     assert q.getValue(1, 1) == 4
-
-
-def test_five_spellings_of_one_cell() -> None:
-    state = Map(grid=((1, 2, 1), (4, 3, 4)))
-    lens = tf.path("grid").index(1).index(2)
-    assert tf.get(state, ["grid", 1, 2]) == tf.get(state, "grid[1][2]") == 4
-    assert tf.get(state, "grid.1.2") == tf.get(state, lens) == 4
-    assert tf.get(state, tf.at / "grid" // [1, 2]) == 4  # one key step + a raw index path
-    assert tf.set_(state, lens, 9) == Map(grid=((1, 2, 1), (4, 3, 9)))
-    assert tf.set_(state, ["grid", 1, 2], 4) is state  # unchanged value: same Map
-
-
-def test_out_of_range_index_writes_pad_with_none() -> None:
-    state = Map(grid=((1,), (2,), (3,)))
-    padded = tf.get(tf.set_(state, ["grid", 5, 0], 9), "grid")  # Any: no longer a Grid
-    assert padded == ((1,), (2,), (3,), None, None, (9,))
-    assert _grid(tf.set_(state, ["grid", 3, 0], 9)) == ((1,), (2,), (3,), (9,))  # appends
-    assert tf.get(state, ["grid", -1, 0]) == 3  # negative: from the end
 
 
 _rect = st.integers(1, 6).flatmap(
