@@ -1,6 +1,7 @@
 """pydash-style lenses and deep persistent updates for immutables.Map."""
 
 from triefocals._api import PathLike, at, get, has, has_all, path, set_, unset, update
+from triefocals._containers import int_key_fallback, set_int_key_fallback
 from triefocals._focus import Focus
 from triefocals._merge import merge, merge_with
 from triefocals._optics import Lens
@@ -18,9 +19,11 @@ __all__ = [
     "get",
     "has",
     "has_all",
+    "int_key_fallback",
     "merge",
     "merge_with",
     "path",
+    "set_int_key_fallback",
     "set_",
     "unset",
     "update",

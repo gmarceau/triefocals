@@ -10,6 +10,10 @@ What this shows:
   with a typed ``Token`` focus: ``/`` takes one exact key and never parses it.
   Raw paths are parsed: ``"a.b"`` splits on the dot, and even a one-token
   list re-parses bracket forms (``["[0]"]`` is int key ``0``, pydash parity).
+- ``@tf.int_key_fallback(False)`` on every public method: string keys look up
+  only themselves, so an id like ``"7"`` can never reach an int key ``7``
+  (pydash's ``int(key)`` fallback, on by default). Safe by construction, not
+  because ``tokens`` happens to hold no int keys.
 - ``tf.get(m, path, default)`` folding "missing" into an ordinary value:
   ``default=EXPIRED`` makes an unknown token behave like one that expired long
   ago, so ``renew`` is one read and a guard.
@@ -27,6 +31,7 @@ Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -61,15 +66,18 @@ class AuthenticationManager:
         # leaving a hole that garbage collection steps over.
         self.queue: PArray[str] = PArray()
 
+    @tf.int_key_fallback(False)
     def generate(self, tokenId: str, currentTime: int) -> None:
         self._collect_garbage(currentTime)
         self._set_expiry(tokenId, currentTime + self.ttl)
 
+    @tf.int_key_fallback(False)
     def renew(self, tokenId: str, currentTime: int) -> None:
         if tf.get(self.tokens, at[Tokens] / tokenId, default=EXPIRED).expiry > currentTime:
             self._set_expiry(tokenId, currentTime + self.ttl)
         self._collect_garbage(currentTime)
 
+    @tf.int_key_fallback(False)
     def countUnexpiredTokens(self, currentTime: int) -> int:
         self._collect_garbage(currentTime)
         return len(self.tokens)
@@ -215,6 +223,21 @@ def test_ids_that_look_like_path_syntax_are_literal_keys() -> None:
     am.renew("a.b", 3)
     assert expiries(am)["a.b"] == 8
     assert am.countUnexpiredTokens(6) == 1
+
+
+def test_a_numeric_id_never_reaches_an_int_key() -> None:
+    # Plant a stray int key 7. With pydash's fallback on, renew("7") would find
+    # it, renew it and write to int key 7; the methods run with it off.
+    stray = Token(expiry=99, slot=0)
+    planted = cast(Tokens, Map({7: stray}))  # ill-typed on purpose
+    am = AuthenticationManager(5)
+    am.tokens = planted
+    am.renew("7", 1)
+    assert am.tokens is planted
+    am.generate("7", 2)
+    assert am.tokens == planted.set("7", Token(7, 0))
+    with tf.int_key_fallback(True):  # the default, for contrast
+        assert tf.get(planted, at[Tokens] / "7") is stray
 
 
 def test_why_not_a_token_list_path() -> None:

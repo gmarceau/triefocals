@@ -15,18 +15,103 @@ input: persistent containers are rebuilt, plain ``dict``/``list`` are shallow-co
 | ``str`` / ``bytes`` / other       | ``TypeError``                           | ``TypeError``          |
 """
 
+import contextlib
+import contextvars
 import copy
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
 import immutables
-from pydash.helpers import base_get
+from pydash.helpers import _raise_if_restricted_key, base_get
 
 from triefocals._sentinel import DELETE, MISSING, Missing
 
 _TEXT = (str, bytes, bytearray)
 
 _base_get: Callable[..., object] = base_get  # pydash is untyped
+_check_restricted: Callable[..., None] = _raise_if_restricted_key
+
+_fallback_default = True
+"""The process-wide int-key fallback setting (:func:`set_int_key_fallback`)."""
+
+_fallback_override: contextvars.ContextVar[bool | None] = contextvars.ContextVar(
+    "triefocals_int_key_fallback", default=None
+)
+"""The scoped override (:func:`int_key_fallback`); ``None`` defers to the default.
+A ContextVar, so an override is local to its thread / asyncio task: a new thread
+starts with no override and sees the process-wide default."""
+
+
+def int_key_fallback_enabled() -> bool:
+    """Whether string keys fall back to ``int(key)`` here and now: the innermost
+    :func:`int_key_fallback` override, else the :func:`set_int_key_fallback` default."""
+    override = _fallback_override.get()
+    return _fallback_default if override is None else override
+
+
+def set_int_key_fallback(enabled: bool) -> None:
+    """Set the process-wide default of pydash's ``int(key)`` fallback (initially on).
+
+    * **on** (pydash/lodash parity): a string key that is absent is retried as
+      ``int(key)``, so ``"a.0"`` and ``["7"]`` read an existing int key ``0``/``7``
+      or element ``0`` of a list/tuple, and writes go to that same slot.
+    * **off** (discipline): a string key looks up only that string key. ``"7"``
+      never reaches int key ``7`` and ``"a.0"`` never reaches element ``0`` of a
+      sequence (spell it ``"a[0]"`` / ``["a", 0]``). Writes go to the parsed key;
+      writing a string key into a list/tuple raises ``TypeError``.
+
+    A :func:`int_key_fallback` block overrides this default inside it.
+    """
+    global _fallback_default
+    _fallback_default = bool(enabled)
+
+
+@contextlib.contextmanager
+def int_key_fallback(enabled: bool) -> Iterator[None]:
+    """Turn pydash's ``int(key)`` fallback on or off inside a ``with`` block.
+
+    ``with tf.int_key_fallback(False): ...`` (see :func:`set_int_key_fallback` for
+    the two modes). Blocks nest, the innermost wins, and the previous setting is
+    restored on exit, exception or not. The override lives in a ContextVar, so it
+    is local to the current thread / asyncio task. Every op that resolves keys
+    obeys it: ``get``/``has``/``set_``/``update``/``unset``, lenses, ``Focus`` and
+    the patched ``Map.*_path`` methods. ``merge``/``merge_with`` always look keys up
+    exactly.
+    """
+    token = _fallback_override.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _fallback_override.reset(token)
+
+
+def _exact_get(obj: object, key: Hashable) -> object | Missing:
+    """``base_get`` without the ``int(key)`` fallback: same dispatch (dict by
+    ``.get``, other Mapping/Sequence by item, namedtuples and plain objects by item
+    then ``getattr``, restricted dunder keys -> ``KeyError``)."""
+    if isinstance(obj, dict):
+        return cast("dict[Hashable, object]", obj).get(key, MISSING)
+    try:
+        return cast(Any, obj)[key]  # type: ignore[no-any-return]
+    except Exception:
+        pass
+    if isinstance(obj, (Mapping, Sequence)) and not _is_namedtuple(obj):
+        return MISSING
+    _check_restricted(key)
+    try:
+        return cast(object, getattr(obj, cast(str, key)))
+    except Exception:
+        return MISSING
+
+
+def _str_index(obj: object, key: Hashable) -> bool:
+    """A non-int key into a list/tuple with the fallback off: it never hits."""
+    return (
+        isinstance(obj, (list, tuple))
+        and not _is_namedtuple(obj)
+        and not isinstance(key, int)
+        and not int_key_fallback_enabled()
+    )
 
 
 def _is_namedtuple(obj: object) -> bool:
@@ -62,12 +147,14 @@ def lookup(obj: object, key: Hashable) -> object | Missing:
     ``pydash.helpers.base_get(obj, key, default=MISSING)``, guarded so that a
     ``MISSING`` or ``None`` ``obj`` returns ``MISSING`` (instead of ``getattr`` on the
     sentinel). Inherits pydash's rules: ``int(key)`` fallback for string keys on
-    sequences and dicts, ``getattr`` for namedtuples and plain objects, restricted
-    dunder keys (``KeyError``). An index out of range either way, negative included,
-    is ``MISSING``.
+    sequences and dicts (only while :func:`int_key_fallback_enabled`), ``getattr``
+    for namedtuples and plain objects, restricted dunder keys (``KeyError``). An
+    index out of range either way, negative included, is ``MISSING``.
     """
     if obj is MISSING or obj is None:
         return MISSING
+    if not int_key_fallback_enabled():
+        return _exact_get(obj, key)
     return _base_get(obj, key, default=MISSING)
 
 
@@ -78,9 +165,10 @@ def resolve_key(obj: object, key: Hashable) -> Hashable:
 
     ``base_get`` doesn't report it: ``"0"`` reads index/key ``0`` via the ``int``
     fallback. Returns ``int(key)`` when only the fallback hits, else ``key``
-    (including when nothing hits: a new key is written as given).
+    (including when nothing hits: a new key is written as given). With the
+    fallback off, always ``key``.
     """
-    if isinstance(key, int) or obj is MISSING or obj is None:
+    if isinstance(key, int) or obj is MISSING or obj is None or not int_key_fallback_enabled():
         return key
     if lookup(obj, key) is MISSING:
         return key
@@ -101,7 +189,8 @@ def resolve_key(obj: object, key: Hashable) -> Hashable:
 def store(obj: object, key: Hashable, value: object) -> object:
     """A copy of ``obj`` with ``key`` set to ``value`` (see the module table).
 
-    ``list``/``tuple``: ``int(key)`` past the end pads with ``None`` (pydash
+    ``list``/``tuple``: a non-int key with the int-key fallback off ->
+    ``TypeError``; ``int(key)`` past the end pads with ``None`` (pydash
     ``base_set`` rule); a negative index past the start -> ``IndexError``. ``obj``
     ``MISSING`` -> ``KeyError`` (a parent that could not be created).
     ``str``/``bytes``/unsupported -> ``TypeError``. Never mutates ``obj``.
@@ -116,6 +205,11 @@ def store(obj: object, key: Hashable, value: object) -> object:
         return d
     if isinstance(obj, _TEXT):
         raise _cant_write(obj, key)
+    if _str_index(obj, key):
+        raise TypeError(
+            f"cannot write key {key!r} into {type(obj).__name__}: not an int index"
+            " (the int-key fallback is off)"
+        )
     if isinstance(obj, list):
         new = copy.copy(obj)
         _set_index(new, key, value)
@@ -168,6 +262,8 @@ def delete(obj: object, key: Hashable) -> object:
         return d
     if isinstance(obj, _TEXT):
         raise TypeError(f"cannot delete from {type(obj).__name__}")
+    if _str_index(obj, key):
+        return obj
     if isinstance(obj, list):
         i = _index_in(obj, key)
         if i is None:

@@ -46,9 +46,11 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
   f7d4315): `task check` runs mypy over `examples/`.
 - **Dotted-path write trap** — `"items.3"` / `"45.t"` READS int key 3/45
   through the one-way str->int fallback, but on a fresh Map WRITES str key
-  `"3"`/`"45"`. Token lists avoid the question. **OPEN** (pydash parity). See
-  155, 1396, 1797. Switching the fallback off is planned in
-  `triefocals-4az.47`.
+  `"3"`/`"45"`. Token lists avoid the question. **ADDRESSED**
+  (`triefocals-4az.47`): the fallback stays on by default (pydash parity);
+  `tf.int_key_fallback(False)` / `tf.set_int_key_fallback(False)` turn it
+  off, so `"items.3"` reads and writes only the string key. See 155, 1396,
+  1797.
 - **Most-wanted missing ops**, in demand order across the five: conditional
   update (set-if-missing; update-if **REJECTED** 2026-12-06 — not in pydash,
   and `update` already covers it, see 1797), pop (get + unset in one op),
@@ -268,9 +270,13 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   the LC answer was right, but the reference now spells keys with
   `tf.at().key(token_id)`, and a test pins why. A numeric-looking id like
   `"7"` was safe only because the int fallback needs an existing int key.
-  **PLANNED** (`triefocals-4az.47`): a global setting + context manager to
-  switch the int fallback on (pydash/lodash parity) or off (discipline);
-  that bead reworks this solution to run with it off.
+  **FIXED** (`triefocals-4az.47`): `tf.set_int_key_fallback(enabled)`
+  (process-wide default, on = pydash/lodash parity) and
+  `tf.int_key_fallback(enabled)` (scoped, a ContextVar, so per thread /
+  asyncio task; also usable as a decorator). The public methods are now
+  decorated `@tf.int_key_fallback(False)`, so `"7"` looks up only `"7"`:
+  safe by construction. A test plants a stray int key `7` and checks that
+  `renew("7")` ignores it and `generate("7")` writes the string key.
   **Since 2026-12-07 (`triefocals-4az.50.3`):** `/` takes one exact key,
   never parsed, so the `_token()` `Lens.key` helper is gone: keys are
   spelled `at[Tokens] / token_id` (`Tokens = Map[str, Token]`), which also

@@ -40,7 +40,10 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
   or remove that same key: ``set_(Map(a=Map({0: 'x'})), "a.0", 1) ==
   Map(a=Map({0: 1}))``. This differs from pydash, which writes a second key
   ``'0'`` next to ``0`` and whose ``unset`` does nothing there. A key that isn't
-  there is written as parsed.
+  there is written as parsed. With the fallback switched off
+  (``tf.set_int_key_fallback(False)`` or ``with tf.int_key_fallback(False):``)
+  ``"a.0"`` reads and writes only the string key ``'0'``; writing it into an
+  existing list/tuple raises ``TypeError``. See ``PathLike``.
 * Integer Map keys can't be spelled in a raw path (``[3]`` and list element ``3``
   are indexes), so a missing parent created via one becomes a tuple. Reads are fine.
 * Writing into ``str``/``bytes`` raises ``TypeError``.

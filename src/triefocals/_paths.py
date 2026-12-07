@@ -28,6 +28,16 @@ type PathLike = str | int | list[Any]
   ``'0'`` next to ``0``, and its ``unset`` does nothing. A key that isn't there is
   written as parsed: ``set_(Map(), "a.0", 1)`` creates ``Map(a=Map({'0': 1}))`` and
   ``"a[0]"`` creates ``Map(a=(1,))``.
+
+  That fallback is a switch, on by default (pydash/lodash parity). Turn it off
+  with ``tf.set_int_key_fallback(False)`` (process-wide) or ``with
+  tf.int_key_fallback(False): ...`` (scoped, per thread / asyncio task) for
+  discipline: a string key then looks up only that string key, so ``"7"`` never
+  reaches int key ``7`` and ``"a.0"`` never reaches element ``0`` (spell it
+  ``"a[0]"``). Writes go to the parsed key: ``set_(Map({7: 'x'}), "7", 1)`` adds a
+  key ``'7'``, and writing ``"a.0"`` into an existing list/tuple raises
+  ``TypeError``. This applies to every key, also those of ``lens / k`` and
+  ``.key(k)``.
 * ``int``: a one-segment path, ``5``. pydash parses it as a *key* token (dict
   ``default_factory``), not an index. That rarely matters: the token kind only
   decides what container a *missing* parent becomes, and a one-segment path has
