@@ -6,7 +6,7 @@ from typing import Any, NamedTuple
 import pytest
 from immutables import Map
 
-from triefocals import FieldRecordError, Lens, at, get, has, path, set_, unset, update
+from triefocals import FieldRecordError, Lens, at, get, has, omit, path, set_, unset, update
 from triefocals._steps import Custom, Prop
 from triefocals.testing import check_laws
 
@@ -197,6 +197,49 @@ def test_of_cannot_be_unset() -> None:
         AGE.unset(User("a", 1))
     with pytest.raises(TypeError):
         unset(Map(bob=User("b", 1)), path("bob").then(AGE))
+
+
+def _k_get(m: Map[str, int]) -> int:
+    return m["k"]
+
+
+def _k_set(m: Map[str, int], v: int) -> Map[str, int]:
+    return m.set("k", v)
+
+
+K: Lens[Map[str, int], int] = Lens.of(_k_get, _k_set, name="k")
+A_K = path("a").then(K)
+
+
+@pytest.mark.parametrize(
+    "s",
+    [Map(a=Map()), Map(), Map(a=None)],
+    ids=["missing-key", "missing-intermediate", "none-intermediate"],
+)
+def test_of_unset_of_a_missing_focus_is_s_itself(s: Map[str, Any]) -> None:
+    """Rule A (triefocals-4az.66): an absent ``Lens.of`` focus is a missing path."""
+    assert A_K.unset(s) is s
+    assert at(s).key("a").then(K).unset() is s
+    assert unset(s, A_K) is s
+    assert omit(s, A_K) is s
+
+
+def test_of_unset_of_a_missing_root_focus_is_s_itself() -> None:
+    s: Map[str, int] = Map()
+    assert K.unset(s) is s
+    assert unset(s, K) is s
+
+
+def test_of_unset_of_a_present_focus_still_raises() -> None:
+    s = Map(a=Map(k=1))
+    with pytest.raises(TypeError):
+        A_K.unset(s)
+    with pytest.raises(TypeError):
+        at(s).key("a").then(K).unset()
+    with pytest.raises(TypeError):
+        unset(s, A_K)
+    with pytest.raises(TypeError):
+        omit(s, A_K)
 
 
 def test_of_composes_on_both_sides() -> None:

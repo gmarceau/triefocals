@@ -197,7 +197,7 @@ class Custom:
 
     It can't create its source (:meth:`empty`) or remove its focus
     (:meth:`remove`), so writes through a missing source raise ``KeyError`` and
-    ``unset`` raises ``TypeError``.
+    ``unset`` of a present focus raises ``TypeError`` (a missing one is a no-op).
     """
 
     getter: Callable[[object], object]
@@ -219,7 +219,8 @@ class Custom:
 
         The child is ``getter(obj)`` (``MISSING`` if it raises ``KeyError``); it has no
         key, so ``k`` gets ``None``. Then: same child -> ``obj``; ``DELETE`` ->
-        ``TypeError`` (can't unset a custom focus); else ``setter(obj, new)``
+        ``obj`` unchanged when the child is ``MISSING`` (nothing to remove), else
+        ``TypeError`` (can't unset a present custom focus); else ``setter(obj, new)``
         (``KeyError`` if ``obj`` is ``MISSING``).
         """
         if obj is MISSING:
@@ -233,6 +234,8 @@ class Custom:
         if new is child:
             return obj
         if new is DELETE:
+            if child is MISSING:
+                return obj
             raise TypeError(f"cannot unset a custom lens focus ({self._label()})")
         if obj is MISSING:
             raise KeyError(self._label())

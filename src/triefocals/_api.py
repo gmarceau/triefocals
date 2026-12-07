@@ -382,7 +382,7 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
     missing/``None`` intermediate) returns ``obj`` itself unchanged; nothing is
     created. Removing a sequence element shifts later elements down. A field of a
     dataclass, namedtuple or other fixed-shape object can't be removed ->
-    ``TypeError`` (so is a ``Lens.of`` focus). Keeps ``obj``'s static type. With a
+    ``TypeError`` (so is a present ``Lens.of`` focus). Keeps ``obj``'s static type. With a
     traversal, every focus is removed (``traversal.unset(obj)``).
 
     The empty path is not a missing path: it is ``obj`` itself (section 7), which
@@ -414,9 +414,9 @@ def pop(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAU
     ``get`` then ``unset`` at the same location: ``pop(obj, p) == (get(obj, p),
     unset(obj, p))``. A missing focus raises ``KeyError`` unless ``default`` is given,
     then returns ``(default, obj)`` with ``obj`` itself. A ``None`` leaf is a value.
-    The empty path and unremovable foci (record fields, ``Lens.of``) -> ``TypeError``,
-    as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the same as
-    ``lens.pop(obj)``.
+    The empty path and unremovable present foci (record fields, ``Lens.of``) ->
+    ``TypeError``, as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the
+    same as ``lens.pop(obj)``.
 
     pydash's ``pop(array, index)`` made persistent and generalized to paths, as
     ``unset`` is pydash's ``unset``: at depth one ``pop(xs_tuple, i)`` gives the value

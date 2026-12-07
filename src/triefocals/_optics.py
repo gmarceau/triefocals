@@ -317,7 +317,7 @@ class Lens[S, A](_Optic):
         Missing focus (or missing/``None`` intermediate) -> ``s`` itself; nothing is
         created. Removing a sequence element shifts later ones down. A focus that
         can't be removed -> ``TypeError``: a dataclass/namedtuple/record field
-        (``.attr``/``.field`` on a record), a ``Lens.of`` focus, or this identity lens —
+        (``.attr``/``.field`` on a record), a present ``Lens.of`` focus, or this identity lens —
         zero steps focus the whole object, which nothing stores, so the root raises
         the same ``TypeError`` as every other spelling of the empty path
         (``unset(s, [])``, docs section 7).
@@ -696,7 +696,7 @@ class Traversal[S, A](_Optic):
         entries from the collection (sequence elements shift down, one rebuild);
         with steps after the selection, the leaf is removed from every selected
         element. Missing foci are skipped, nothing is created; ``s`` itself when
-        nothing was removed. Unremovable foci (record fields, ``Lens.of``) ->
+        nothing was removed. Unremovable present foci (record fields, ``Lens.of``) ->
         ``TypeError``.
         """
         raise NotImplementedError

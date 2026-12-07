@@ -321,7 +321,8 @@ mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
 builders can't reach. The getter signals a missing focus by raising
 `KeyError`. Spell out the type, since mypy can't infer it from lambdas. A
 custom lens composes like any other, but it can't create a missing source and
-can't be unset (`TypeError`).
+can't unset a present focus (`TypeError`; an absent one gives back `s`, like
+any missing path).
 
 `triefocals.testing.check_laws(lens, s, a, b)` asserts the lens laws on sample
 values, which catches a getter and setter that disagree: get-set (setting what
