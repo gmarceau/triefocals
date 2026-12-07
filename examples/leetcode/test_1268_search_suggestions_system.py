@@ -26,32 +26,11 @@ the single-character child keys. Nodes below the root are plain dicts: merge
 places a subtree new to the destination as the source spelled it, and
 triefocals ops read both families alike.
 
-Worked example, the product "mo" (prefixes "m" and "mo"):
-
-    >>> shape("mo")
-    {'m': {'o': {'words': ('mo',)}, 'words': ('mo',)}}
-    >>> trie = insert(Map(), "mo")
-    >>> tf.get(trie, ["m", "words"]), tf.get(trie, ["m", "o", "words"])
-    (('mo',), ('mo',))
-    >>> tf.has(trie, "words")  # the root (empty prefix) keeps no suggestions
-    False
-    >>> trie = insert(trie, "my")
-    >>> tf.get(trie, ["m", "words"])  # combine: sorted union
-    ('mo', 'my')
-    >>> trie = insert(trie, "mb")
-    >>> tf.get(trie, ["m", "words"])
-    ('mb', 'mo', 'my')
-    >>> trie = insert(trie, "mz")
-    >>> tf.get(trie, ["m", "words"])  # capped AT CONSTRUCTION: 'mz' never stored
-    ('mb', 'mo', 'my')
-
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
 
 from __future__ import annotations
 
-import doctest
-import sys
 from collections.abc import Mapping
 from typing import Any
 
@@ -108,11 +87,6 @@ def brute(products: list[str], word: str) -> list[list[str]]:
 
 def suggest(products: list[str], word: str) -> list[list[str]]:
     return Solution().suggestedProducts(products, word)
-
-
-def test_module_doctest_is_true() -> None:
-    result = doctest.testmod(sys.modules[__name__])
-    assert result.attempted > 0 and result.failed == 0
 
 
 def test_official_examples() -> None:

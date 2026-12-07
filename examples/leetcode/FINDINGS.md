@@ -190,6 +190,7 @@ What it merely moves (still true underneath, **OPEN**):
 - Not yet filed: capped-tuple leaves want a spine op (`update_each` /
   `at().spine // step`, O(L)) for the hand-rolled shape; O(L) node rebuilds
   per product is intrinsic to capped-words-per-node.
+- *2026-12-07, review (`triefocals-4az.50.6`):* the module doctest (the worked "mo" example calling `shape`/`insert`/`tf.get` directly) and its runner test are REMOVED: examples test their own code only (bd memory `examples-test-own-code`).
 
 ## 1396 Design Underground System (`test_1396_design_underground_system.py`)
 
