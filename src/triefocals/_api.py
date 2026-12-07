@@ -1,12 +1,15 @@
 """Public pydash-style functions.
 
 Every function accepts a raw path (``str``, ``int`` or ``list``, see
-:data:`PathLike`) or, from V4, a typed :class:`~triefocals._optics.Lens` built with
+:data:`PathLike`) or a typed :class:`~triefocals._optics.Lens` built with
 :func:`at` / :func:`path`. A raw path and the equivalent lens behave identically,
 here and in the lens's own methods (``triefocals.get(s, lens)`` is
-``lens.get(s)``); the lens only adds static types. From V6 every function also
-accepts a :class:`~triefocals._optics.Traversal` and delegates to its method
-(``get`` then returns a ``list``). V8 adds ``set_with``/``update_with``.
+``lens.get(s)``); the lens only adds static types.
+
+Planned, not implemented yet: a :class:`~triefocals._optics.Traversal` argument
+(V6; the signatures already name it, and ``get`` will then return a ``list``) and
+``set_with``/``update_with`` (V8). Where a docstring below describes a traversal
+or a ``.check`` (V5), it describes that planned behaviour.
 
 Missing values: ``get`` raises ``KeyError`` on a missing focus unless given a
 default, and ``update`` raises ``KeyError`` on a missing leaf unless given
@@ -207,10 +210,12 @@ def path[T](p: PathLike, t: TypeAdapter[T], /) -> Lens[Any, T]: ...
 def path[T](p: PathLike, t: type[T], /) -> Lens[Any, T]: ...
 # MISSING marks "no type passed" (None is a valid type form: NoneType).
 def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
-    """Shorthand for ``at().path(p)`` / ``at().path(p, T)``: a lens over a raw pydash path.
+    """Shorthand for ``at().path(p)``: a lens over a raw pydash path.
 
     Reusable and composable (``path("a").then(path("b[0]"))``). ``path(p)`` is
-    untyped (``Lens[Any, Any]``). ``path(p, T)`` narrows the focus to ``T``
+    untyped (``Lens[Any, Any]``).
+
+    Planned (V5), ``NotImplementedError`` for now: ``path(p, T)`` narrows the focus to ``T``
     (``Lens[Any, T]``) with a strict pydantic runtime check, exactly like
     ``Lens.check``: ``get`` raises ``pydantic.ValidationError`` on a wrong type, ``has``
     returns False, ``set``/``update`` validate the written value. ``T`` may be a
@@ -240,7 +245,7 @@ def get(
     intermediate) returns ``default`` if one is given, else raises ``KeyError``.
     A ``None`` leaf is a real value and is returned. Returns ``Any`` with a raw
     path; with a ``Lens[S, A]``, ``A`` (or ``A | D`` given a default), the same as
-    ``lens.get(obj)``. With a ``Traversal[S, A]``, ``list[A]`` of every focus
+    ``lens.get(obj)``. With a ``Traversal[S, A]`` (planned, V6), ``list[A]`` of every focus
     (missing ones skipped, never ``KeyError``), the same as ``traversal.get(obj)``;
     no default (``TypeError`` if one is passed).
 
@@ -268,8 +273,8 @@ def has[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> bool:
 
     pydash ``has``. A missing segment anywhere on the path -> False. With a lens,
     ``lens.has(obj)``: a value failing one of its ``.check``s (``pydantic.ValidationError``)
-    also counts as missing -> False. With a traversal, ``traversal.has(obj)``: at
-    least one focus exists.
+    also counts as missing -> False (``.check`` is planned, V5). With a traversal
+    (planned, V6), ``traversal.has(obj)``: at least one focus exists.
     """
     if isinstance(path, (Lens, Traversal)):
         return path.has(obj)
@@ -280,7 +285,7 @@ def has_all[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> boo
     """True when *every* focus of ``path`` exists in ``obj``.
 
     A raw path has exactly one focus, so this equals :func:`has`; on a lens, also
-    equals :func:`has`. With a traversal, ``traversal.has_all(obj)``: a missing
+    equals :func:`has`. With a traversal (planned, V6), ``traversal.has_all(obj)``: a missing
     segment anywhere (before the selection included) or a ``.check`` failure counts
     as a missing focus; an empty collection is vacuously True and a missing
     collection is False.
@@ -303,7 +308,7 @@ def set_[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any], value: An
     itself (``is``). An empty list path ``[]`` addresses ``obj`` itself, so
     ``set_(obj, [], v)`` returns ``v`` (pydash instead writes a ``None`` key).
     With a ``Lens[S, A]``, ``value`` must be an ``A``; same as ``lens.set(obj, value)``.
-    With a ``Traversal[S, A]``, every focus is set (``traversal.set(obj, value)``).
+    With a ``Traversal[S, A]`` (planned, V6), every focus is set (``traversal.set(obj, value)``).
 
     >>> set_(Map(), "a.b[1].c", 1)
     immutables.Map({'a': immutables.Map({'b': (None, immutables.Map({'c': 1}))})})
@@ -358,7 +363,7 @@ def update[S](
     With a ``Lens[S, A]`` the updater takes 1, 2 or 3 arguments (the 1-argument
     form first so lambdas are fully checked), receives an ``A`` and ``default``
     must be an ``A``; the same as ``lens.update(obj, f, default=...)``. A
-    ``Traversal[S, A]`` is typed the same way and updates every focus
+    ``Traversal[S, A]`` (planned, V6) is typed the same way and updates every focus
     (``traversal.update(obj, f, default=...)``; an element lacking the leaf needs
     ``default=``, else ``KeyError``).
 

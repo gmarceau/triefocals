@@ -7,6 +7,11 @@ mutate: every write returns a new object and shares the untouched parts with
 the old one. They work on nested `immutables.Map`, `tuple`, `dict`, `list` and
 dataclass values in any mix. Requires Python 3.13+.
 
+On top of the raw-path functions, triefocals adds typed lenses (`at[T]`,
+reusable paths that mypy checks), a value-bound `at(v)` for one-off updates in
+place, pydash's `merge` and `omit` made persistent, and `Map` as a pydantic
+field type.
+
 ## Install
 
 ```sh
@@ -66,51 +71,36 @@ from immutables import Map
 
 from triefocals import update
 
-counts = update(Map(), "count", lambda n: n + 1, default=0)
+counts: Map[str, int] = update(Map(), "count", lambda n: n + 1, default=0)
 assert counts == Map(count=1)
 assert update(counts, "count", lambda n: n + 1) == Map(count=2)
 ```
 
 `unset` returns the new object (pydash returns a `bool`). A missing path returns
-the original object unchanged.
+the original object unchanged. `pop` is `get` and `unset` in one walk: it
+returns `(value, new_obj)`, and raises `KeyError` on a missing path unless you
+pass a default.
 
 ```python
 from immutables import Map
 
-from triefocals import unset
+from triefocals import pop, unset
 
 m = Map(a=Map(b=1, c=2))
 assert unset(m, "a.b") == Map(a=Map(c=2))
 assert unset(m, "a.zzz") is m
-```
 
-`omit(obj, *paths)` removes several paths in one call, and `omit_by(obj, pred)`
-removes the top-level entries where `pred(value)` or `pred(value, key)` is
-truthy, as pydash's `omit`/`omit_by`. A list argument is several paths, as in
-pydash (`omit(m, ["a", "c"])`). Like pydash, `omit` is one `unset` per path in
-argument order, so indexes into one sequence apply each after the previous
-shift, and nothing removed returns `obj` itself. A top-level `list`/`tuple`
-with one-token paths becomes an `immutables.Map` of the remaining indices,
-where pydash gives a `dict`.
-
-```python
-from immutables import Map
-
-from triefocals import omit, omit_by
-
-m = Map(a=Map(b=1, c=2), d=3, xs=(1, 2, 3, 4))
-assert omit(m, "a.b", "d") == Map(a=Map(c=2), xs=(1, 2, 3, 4))
-assert omit(m, "xs[0]", "xs[2]") == Map(a=Map(b=1, c=2), d=3, xs=(2, 3))  # [2] after the shift
-assert omit(m, "zzz") is m
-assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})
-assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
+value, rest = pop(m, "a.b")
+assert (value, rest) == (1, Map(a=Map(c=2)))
+assert pop(m, "a.zzz", None) == (None, m)
 ```
 
 ### Write semantics
 
-- Nothing is ever mutated. `dict` and `list` are copied on write; `Map`,
-  `tuple` and frozen dataclasses are rebuilt (dataclasses via
-  `copy.replace`).
+- Nothing is ever mutated. `dict` and `list` are copied on write; `Map` and
+  `tuple` are rebuilt, and so are records: a namedtuple via `_replace`, a
+  dataclass (frozen or not) or anything else with `__replace__` via
+  `copy.replace`. A name that isn't a field of the record raises `TypeError`.
 - Writing the value that is already there returns the same object (`is`).
 - Every write keeps the static type of its input under `mypy --strict`.
 
@@ -286,6 +276,31 @@ assert path("addr").then(path("city")) == path("addr.city")
 assert path("addr.city").get(User(Address("Paris"))) == user_city.get(User(Address("Paris")))
 ```
 
+Every function on raw paths also takes a lens, and agrees with the lens's
+method: `get(s, lens)` is `lens.get(s)`, `set_(s, lens, v)` is
+`lens.set(s, v)`, and so on, with the same types.
+
+```python
+from immutables import Map
+
+from triefocals import at, get, has, set_, unset, update
+
+apples = at[Map[str, int]].key("apples")
+m = Map(apples=3)
+assert get(m, apples) == 3  # int
+assert set_(m, apples, 4) == Map(apples=4)  # Map[str, int]
+assert update(m, apples, lambda n: n + 1) == Map(apples=4)
+assert has(m, apples)
+assert unset(m, apples) == Map()
+```
+
+One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
+`Any`, since `path(...)` is a `Lens[Any, Any]`. A raw string path,
+`set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
+`at[T].path(...)`.
+
+### Inline paths: `/` and `//`
+
 Two operators spell paths inline. `/` is the typed one: with an optic on the
 right it composes (`a / b` is `a.then(b)`), and with anything else it steps into
 one exact key (`a / k` is `a.key(k)`). That key is never parsed, so
@@ -298,7 +313,8 @@ itself a lens isn't supported, because an optic after `/` always composes, and
 
 `at` takes both operators as shorthand for `at()`: `at / k` is `at().key(k)`
 and `at // p` is `at().path(p)`. `at[T]` is the typed
-root to start a chain from (`at(v)` binds a value instead, `at()` is untyped).
+root to start a chain from (`at(v)` binds a value instead, see
+[Updating a value in place](#updating-a-value-in-place-atv); `at()` is untyped).
 
 ```python
 import pytest
@@ -348,6 +364,8 @@ assert (at / "name").get(User("bob")) == name.get(User("bob")) == "bob"
 assert (at / "name").set(User("bob"), "al") == name.set(User("bob"), "al") == User("al")
 ```
 
+### Custom lenses and the lens laws
+
 `Lens.of(get, set)` builds a lens from a getter and a setter, for a focus the
 builders can't reach. The getter signals a missing focus by raising
 `KeyError`. Spell out the type, since mypy can't infer it from lambdas. A
@@ -391,29 +409,6 @@ with pytest.raises(AssertionError, match="set-get"):
     check_laws(clamped, acct, -1, 5)
 ```
 
-Every function on raw paths also takes a lens, and agrees with the lens's
-method: `get(s, lens)` is `lens.get(s)`, `set_(s, lens, v)` is
-`lens.set(s, v)`, and so on, with the same types.
-
-```python
-from immutables import Map
-
-from triefocals import at, get, has, set_, unset, update
-
-apples = at[Map[str, int]].key("apples")
-m = Map(apples=3)
-assert get(m, apples) == 3  # int
-assert set_(m, apples, 4) == Map(apples=4)  # Map[str, int]
-assert update(m, apples, lambda n: n + 1) == Map(apples=4)
-assert has(m, apples)
-assert unset(m, apples) == Map()
-```
-
-One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
-`Any`, since `path(...)` is a `Lens[Any, Any]`. A raw string path,
-`set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
-`at[T].path(...)`.
-
 ### Raw paths and data keys
 
 Raw paths use pydash's grammar, and it reinterprets some keys. Even list paths
@@ -451,8 +446,10 @@ assert get(data, [f"a{BS * 4}.b"]) == "backslash"
 assert get(data, at / f"a{BS}.b") == "backslash"  # exact, no counting
 ```
 
-A bare tuple is one key, not a path, as in pydash. In a chain, use `/`. `//`
-takes only `str`/`int`/`list` raw paths, so it rejects a tuple:
+A bare tuple is one key, not a path, as in pydash. It works at runtime, but
+the static `PathLike` type is `str | int | list`, so mypy rejects a bare tuple
+path: typed code spells the key `at / ("A", "B")`. `//` takes only
+`str`/`int`/`list` raw paths, so it rejects a tuple:
 
 ```python
 import pytest
@@ -460,9 +457,9 @@ from immutables import Map
 
 from triefocals import at, get, set_
 
-m = set_(Map(), ("A", "B"), 1)
-assert m == Map({("A", "B"): 1})  # not Map(A=Map(B=1))
-assert get(m, ("A", "B")) == 1
+m = set_(Map(), ("A", "B"), 1)  # type: ignore[call-overload]
+assert m == Map({("A", "B"): 1})  # type: ignore[arg-type]  # not Map(A=Map(B=1))
+assert get(m, ("A", "B")) == 1  # type: ignore[call-overload]
 assert get(m, at / ("A", "B")) == 1
 assert get(m, [("A", "B")]) == 1  # a tuple element of a list path is one key
 with pytest.raises(TypeError):
@@ -471,6 +468,168 @@ with pytest.raises(TypeError):
 
 `.index(i)` spells a sequence index and `.attr(name)` a record attribute. The
 full token grammar is in the `PathLike` docstring.
+
+Raw paths also keep pydash's `int(key)` fallback: a string segment that isn't a
+key is retried as an `int`, so `"a.0"` reads an existing int key `0` (and writes
+go to the same slot). `set_int_key_fallback(False)` turns it off for the whole
+process, and `with int_key_fallback(False):` inside a block. Lenses and
+`merge` don't depend on it: `at / 0` is the int key, and merge keys match
+exactly.
+
+```python
+from immutables import Map
+
+from triefocals import at, get, has, int_key_fallback
+
+m = Map({0: "x"})
+assert get(m, "0") == "x"  # no '0' key, so it falls back to the int key 0
+with int_key_fallback(False):
+    assert not has(m, "0")
+    assert get(m, at / 0) == "x"
+assert get(m, "0") == "x"  # restored on exit
+```
+
+### Updating a value in place: `at(v)`
+
+A lens is a path you can reuse. To update one value right where it is, bind the
+value instead: `at(v)` is a `Focus` on `v`, narrowed with the same `/`, `//`
+and builders as a lens. Its reads return the focus, and **its writes return the
+new `v`**, so a write is an assignment back to where `v` came from. The types
+come from `v`'s declared type, so `/` checks keys as on `at[T]`.
+
+```python
+from dataclasses import dataclass
+
+from immutables import Map
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Totals:
+    trips: int
+    minutes: int
+
+
+class Journeys:
+    def __init__(self) -> None:
+        self.legs: Map[str, Map[str, Totals]] = Map()
+
+    def add(self, start: str, end: str, minutes: int) -> None:
+        self.legs = (at(self.legs) / start / end).update(
+            lambda t: Totals(t.trips + 1, t.minutes + minutes), default=Totals(0, 0)
+        )
+
+    def average(self, start: str, end: str) -> float:
+        t = (at(self.legs) / start / end).get()
+        return t.minutes / t.trips
+
+
+j = Journeys()
+j.add("Leyton", "Waterloo", 20)
+j.add("Leyton", "Waterloo", 10)
+assert j.average("Leyton", "Waterloo") == 15
+assert j.legs == Map(Leyton=Map(Waterloo=Totals(2, 30)))
+```
+
+`get`, `has`, `set`, `update`, `unset` and `pop` are the lens methods with the
+value filled in (`f.get()` is `f.lens.get(f.obj)`, and `f.pop()` returns
+`(value, new_v)`). A `Focus` keeps the value it was built from, so after a write
+build a new one from the new value. `at(v)` takes a value, never a type (spell
+that `at[T]`) or a path (spell that `at // p`): both raise `TypeError`, and a
+`str`, `int` or `list` value counts as a path, so `at([1, 2])` is refused too.
+
+```python
+from immutables import Map
+
+from triefocals import at
+
+legs = Map(Leyton=Map(Waterloo=3))
+leg = at(legs) / "Leyton" / "Waterloo"
+legs2 = leg.set(4)
+assert legs2 == Map(Leyton=Map(Waterloo=4))
+assert leg.get() == 3  # still the old value
+assert (at(legs2) / "Leyton").pop() == (Map(Waterloo=4), Map())
+```
+
+### Merge and omit
+
+`merge(obj, *sources)` deep-merges the sources into `obj`, left to right, as
+pydash's `merge` does, but returns a new object. Mappings merge key by key
+(`Map` with `dict` in any mix), sequences index by index (`tuple` with `list`),
+and a mapping merges field by field into a namedtuple or dataclass. The
+destination's container type wins, a merge that changes nothing returns `obj`
+itself, and a source that can't be merged into `obj` as a whole raises
+`TypeError`.
+
+`merge_with(obj, *sources, combine=f)` resolves collisions with
+`f(dest_value, src_value)` instead of taking the source value. A collision is a
+key both sides have that wouldn't deep-merge: two sequences, two scalars,
+mismatched types. Mappings still merge key by key, and a key only the source
+has is placed as is.
+
+```python
+from dataclasses import dataclass
+
+from immutables import Map
+
+from triefocals import merge, merge_with
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+
+m = Map(a=Map(b=1), xs=(1, 2, 3), p=Point(1, 2))
+assert merge(m, {"a": {"c": 2}}, Map(xs=(9,), p=Map(y=5))) == Map(
+    a=Map(b=1, c=2), xs=(9, 2, 3), p=Point(1, 5)
+)
+assert merge(m, Map(a=Map(b=1))) is m  # nothing changed
+
+counts = Map(n=1, seen=("a",), sub=Map(k=1))
+more = Map(n=2, seen=("b",), sub=Map(k=10, j=5))
+assert merge_with(counts, more, combine=lambda d, s: d + s) == Map(
+    n=3, seen=("a", "b"), sub=Map(k=11, j=5)
+)
+```
+
+A `Focus` merges at its location, without wrapping the source in a `Map` for
+every level above it: `(at(v) / "a" / "b").merge(src)` is
+`merge(v, Map(a=Map(b=src)))`. The sources are typed as the focus.
+
+```python
+from immutables import Map
+
+from triefocals import at
+
+state = Map(users=Map(bob=Map(follows=Map(al=True))))
+state2 = (at(state) / "users" / "bob" / "follows").merge(Map(cy=True))
+assert state2 == Map(users=Map(bob=Map(follows=Map(al=True, cy=True))))
+```
+
+`omit(obj, *paths)` removes several paths in one call, and `omit_by(obj, pred)`
+removes the top-level entries where `pred(value)` or `pred(value, key)` is
+truthy, as pydash's `omit`/`omit_by`. A list argument is several paths, as in
+pydash (`omit(m, ["a", "c"])`). Like pydash, `omit` is one `unset` per path in
+argument order, so indexes into one sequence apply each after the previous
+shift, and nothing removed returns `obj` itself. A top-level `list`/`tuple`
+with one-token paths becomes an `immutables.Map` of the remaining indices,
+where pydash gives a `dict`.
+
+```python
+from immutables import Map
+
+from triefocals import omit, omit_by
+
+m = Map(a=Map(b=1, c=2), d=3, xs=(1, 2, 3, 4))
+assert omit(m, "a.b", "d") == Map(a=Map(c=2), xs=(1, 2, 3, 4))
+assert omit(m, "xs[0]", "xs[2]") == Map(a=Map(b=1, c=2), d=3, xs=(2, 3))  # [2] after the shift
+assert omit(m, "zzz") is m
+assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})
+assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
+```
 
 ### Methods on Map
 
@@ -538,7 +697,7 @@ assert inv.counts == Map(apples=3)
 assert inv.model_dump() == {"counts": {"apples": 3}, "bins": {"a1": {"apples": 2}}}
 
 with pytest.raises(ValidationError) as exc:
-    Inventory(counts=Map(apples=3), bins=Map(a1=Map(apples="many")))
+    Inventory(counts=Map(apples=3), bins=Map(a1=Map(apples="many")))  # type: ignore[arg-type]
 assert exc.value.errors()[0]["loc"] == ("bins", "a1", "apples")
 ```
 
@@ -584,23 +743,11 @@ Two caveats, as for `triefocals.patch`:
 ### Differences from pydash
 
 Paths parse exactly as in pydash (pydash's own parser is used). What a call
-*does* differs in a few small, deliberate ways:
-
-1. Nothing is mutated; writes return a new object that shares untouched parts.
-2. Missing intermediates are created as `Map()` and `tuple`, not `dict` and `list`.
-3. `tuple`, namedtuple and frozen dataclasses on the path are written through.
-4. An existing `None` intermediate is replaced, like a missing one.
-5. Writes go to the slot the read hit (`"a.0"` on an int key `0` writes key `0`).
-6. `unset` returns the new object, not a `bool`.
-7. The empty path is `obj` itself: `set_(obj, [], v)` returns `v`, and `unset` can't remove the root (`TypeError`).
-8. `get` and `update` raise `KeyError` on a missing path unless you pass a default; updaters must be callable.
-9. `[3]` is always an index; spell an int `Map` key with `at().key(3)` (or `at / 3`).
-10. `import triefocals.patch` adds `*_path` methods to `Map`.
-11. `merge` returns a new object, and refuses a source it can't merge into `obj` (`TypeError`).
-12. `omit` of a top-level sequence gives an `immutables.Map`, not a `dict`; `omit_by` takes only a callable.
-
-See [Differences from pydash](docs/differences-from-pydash.md) for each one,
-with the reason and a tested example.
+*does* differs in a few small, deliberate ways, most of them shown above:
+nothing is mutated, created intermediates are `Map()` and `tuple`, `get` and
+`update` raise `KeyError` unless you pass a default, and `unset` returns the
+new object. [Differences from pydash](docs/differences-from-pydash.md) lists
+every one, with the reason and a tested example.
 
 ## License
 

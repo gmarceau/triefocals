@@ -1,4 +1,10 @@
-"""First-class optics: ``Lens`` (V4), ``Traversal`` (V6) and their shared base ``_Optic``.
+"""First-class optics: ``Lens``, ``Traversal`` and their shared base ``_Optic``.
+
+Implemented: ``Lens`` with ``at``, the builders ``.key``/``.index``/``.field``/
+``.attr``/``.path(p)``, ``then``, ``/`` and ``//``, and ``Lens.of``. Planned, and
+``NotImplementedError`` for now: ``Traversal`` and its builders
+``.each``/``.filter``/``.reject`` (V6), ``.check(T)`` and ``.path(p, T)`` (V5).
+The design notes below describe both, so the planned parts read as a spec.
 
 Data model
 ----------
@@ -18,7 +24,7 @@ returns ``A`` and ``set`` takes ``A``; ``set`` takes and returns ``S``). Invaria
 why the typed builders are written for ``Map``/``tuple`` foci only, not
 ``Mapping``/``Sequence``. A ``Lens`` never holds a multi-focus step (``Select``).
 
-``Traversal[S, A]`` focuses *zero or more* values of type ``A`` (V6). Same data
+``Traversal[S, A]`` focuses *zero or more* values of type ``A`` (V6, planned). Same data
 model, same phantom invariant parameters; it is what ``.each()``/``.filter``/
 ``.reject`` return, and every builder on a traversal returns a traversal. The
 class is the invariant: a ``Lens``'s steps hold no ``Select``; a ``Traversal``'s
@@ -45,12 +51,12 @@ Typing
   a ``Map[K, V]`` focus), one exact key that is never parsed. ``//`` is the untyped
   one: ``lens // p`` is ``lens.path(p)`` for a raw pydash path. A key that is itself
   an optic can't go through ``/`` (it composes); use ``.key`` for that.
-* ``.check(T)`` and ``.path(p, T)`` (V5) narrow any focus to ``T`` and back that up
+* ``.check(T)`` and ``.path(p, T)`` (V5, planned) narrow any focus to ``T`` and back that up
   at runtime with a strict pydantic check (a ``Check`` step). ``T`` is a
   ``type[T]``, or a ``TypeAdapter[T]`` for forms mypy can't take as ``type[T]``
   (unions, ``Literal``, ``Annotated``...): ``.check(TypeAdapter(int | None))`` is a
   ``Lens[S, int | None]``.
-* ``.each()``/``.filter(pred)``/``.reject(pred)`` (V6) are self-typed like
+* ``.each()``/``.filter(pred)``/``.reject(pred)`` (V6, planned) are self-typed like
   ``.key``/``.index``: on a ``Map[K, V]`` or ``tuple[V, ...]`` focus they return
   ``Traversal[S, V]``. ``filter``/``reject`` have two overloads per receiver:
   ``Callable[[V], object]`` first (so ``lambda v: v.nope`` is an error), then
@@ -220,7 +226,7 @@ class Lens[S, A](_Optic):
         value and is returned. The default is opt-in, so ``get(s) -> A`` is exact.
         Same as ``triefocals.get(s, lens)``.
 
-        A ``.check`` on the path whose value fails validation raises
+        A ``.check`` (V5, planned) on the path whose value fails validation raises
         ``pydantic.ValidationError``, even when ``default`` is given: invalid data is
         an error, not an absence (unlike :meth:`has`). A mid-chain check validates
         the intermediate value at its position; a trailing one validates the result.
@@ -242,7 +248,7 @@ class Lens[S, A](_Optic):
         (``l.set(s, l.get(s)) is s``). ``str``/``bytes`` in the way -> ``TypeError``.
         ``customizer=`` arrives in V8.
 
-        Checks (V5): ``v`` is validated by every trailing ``.check`` (strict;
+        Checks (V5, planned): ``v`` is validated by every trailing ``.check`` (strict;
         ``ValidationError``, nothing written). The old value is not validated, so
         ``set`` can overwrite bad data, and mid-chain checks don't re-validate the
         rebuilt subtree. A ``Check`` can't create a missing intermediate itself; the
@@ -275,7 +281,7 @@ class Lens[S, A](_Optic):
         Intermediates are created as for :meth:`set`. Returns ``s`` itself when
         ``f`` returns the old value.
 
-        Checks (V5): every ``.check`` on the path validates the old value at its
+        Checks (V5, planned): every ``.check`` on the path validates the old value at its
         position on the way down (``Ctx(validate_old=True)``), so ``f`` really
         receives an ``A``; a missing leaf's ``default`` is not validated going in.
         ``f``'s result is validated by the trailing checks, as for :meth:`set`.
@@ -298,7 +304,7 @@ class Lens[S, A](_Optic):
         """True when the focus exists in ``s`` (a ``None`` leaf counts).
 
         A missing segment anywhere on the path, or a ``Lens.of`` getter raising
-        ``KeyError``, -> False. A ``.check`` whose value fails validation also counts
+        ``KeyError``, -> False. A ``.check`` (V5, planned) whose value fails validation also counts
         as missing -> False, never an exception: the read catches ``ValueError``
         (``pydantic.ValidationError`` is one), as pydash ``has`` does. So
         ``at().path("a", int).has(Map(a="x"))`` is False while ``.get`` raises.
@@ -322,7 +328,7 @@ class Lens[S, A](_Optic):
         the same ``TypeError`` as every other spelling of the empty path
         (``unset(s, [])``, docs section 7).
 
-        Checks don't validate anything on unset; a trailing ``.check`` is see-through
+        Checks (V5, planned) don't validate anything on unset; a trailing ``.check`` is see-through
         (``at().path("a", int).unset(s)`` removes ``a`` whatever its value).
         """
         if not self.steps:
@@ -346,7 +352,7 @@ class Lens[S, A](_Optic):
         Missing focus: ``KeyError`` unless ``default`` is given, then
         ``(default, s)`` with ``s`` itself (nothing is created). A ``None`` leaf is a
         value. The identity lens and unremovable foci (record fields, ``Lens.of``)
-        -> ``TypeError``, as :meth:`unset`. A ``.check`` on the path validates the
+        -> ``TypeError``, as :meth:`unset`. A ``.check`` (V5, planned) on the path validates the
         returned value, as :meth:`get`. Same as ``triefocals.pop(s, lens)``; the
         persistent, path-generalized ``pydash.pop``.
         """
@@ -362,7 +368,8 @@ class Lens[S, A](_Optic):
         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
 
         Associative; ``at()`` / ``at[T]`` (no steps) is the identity. A lens then a
-        lens is a ``Lens``; a lens then a traversal is a ``Traversal`` (V6).
+        lens is a ``Lens``; a lens then a traversal will be a ``Traversal`` (V6, planned:
+        ``NotImplementedError`` for now).
         """
         if isinstance(other, Traversal):
             raise NotImplementedError
@@ -453,7 +460,7 @@ class Lens[S, A](_Optic):
         """
         return cast("Lens[S, B]", self._extend(*record(f)))
 
-    # ---- traversal builders (V6; self-typed: only on Map / tuple foci)
+    # ---- traversal builders (V6, planned; self-typed: only on Map / tuple foci)
 
     @overload
     def each[V](self: Lens[S, Map[Any, V]]) -> Traversal[S, V]: ...
@@ -461,6 +468,8 @@ class Lens[S, A](_Optic):
     def each[V](self: Lens[S, tuple[V, ...]]) -> Traversal[S, V]: ...
     def each(self) -> Traversal[S, Any]:
         """Focus every value of a ``Map[K, V]`` or ``tuple[V, ...]`` focus: a ``Traversal``.
+
+        Planned (V6): ``NotImplementedError`` for now.
 
         One ``Select(None)`` step. Map values in iteration order, tuple elements in
         index order; an empty collection has zero foci. At runtime also works on a
@@ -481,6 +490,8 @@ class Lens[S, A](_Optic):
     def filter[V](self: Lens[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
     def filter(self, pred: object) -> Traversal[S, Any]:
         """Focus the values of the collection for which ``pred`` is truthy.
+
+        Planned (V6): ``NotImplementedError`` for now.
 
         Like :meth:`each`, restricted by ``pred``: one ``Select(freeze(pred))`` step.
         ``pred`` is any pydash predicate (``_steps.Shorthand``): a callable called by
@@ -506,6 +517,8 @@ class Lens[S, A](_Optic):
     def reject[V](self: Lens[S, tuple[V, ...]], pred: Shorthand) -> Traversal[S, V]: ...
     def reject(self, pred: object) -> Traversal[S, Any]:
         """The complement of :meth:`filter`: focus values for which ``pred`` is falsy.
+
+        Planned (V6): ``NotImplementedError`` for now.
 
         One ``Select(freeze(pred), negate=True)`` step; same predicate forms.
         """
@@ -538,7 +551,8 @@ class Lens[S, A](_Optic):
         ``["a", 0]``, ``3``; see ``triefocals.PathLike``) into ``Prop`` steps. An
         empty list path adds no steps.
 
-        ``path(p)`` is untyped: the focus is ``Any``. ``path(p, T)`` (V5) is
+        ``path(p)`` is untyped: the focus is ``Any``. ``path(p, T)`` (V5, planned:
+        ``NotImplementedError`` for now) is
         ``path(p).check(T)``: the focus is ``T``, checked at runtime with strict
         pydantic validation; see :meth:`check`. Steps: the ``Prop`` steps of ``p``,
         then one ``Check``.
@@ -547,7 +561,7 @@ class Lens[S, A](_Optic):
             return cast("Lens[S, Any]", self._extend(*parse(p)))
         raise NotImplementedError
 
-    # ---- runtime checks (V5)
+    # ---- runtime checks (V5, planned: NotImplementedError for now)
 
     @overload
     def check[T](self, t: TypeAdapter[T], /) -> Lens[S, T]: ...
@@ -555,6 +569,8 @@ class Lens[S, A](_Optic):
     def check[T](self, t: type[T], /) -> Lens[S, T]: ...
     def check(self, t: Any, /) -> Lens[S, Any]:
         """Narrow the focus to ``T`` and enforce it at runtime: one ``Check`` step.
+
+        Planned (V5): ``NotImplementedError`` for now.
 
         Works on any focus (typically ``Any`` from ``.path``/``.attr``/``at()``).
         ``t`` is a type form (``int``, ``Map[str, int]``, a pydantic model, a
@@ -596,8 +612,8 @@ class Lens[S, A](_Optic):
         ``get(s)`` returns the focus (raising ``KeyError`` means missing);
         ``set(s, a)`` returns a new ``s``. Write the type explicitly, since unannotated
         lambdas can't infer it: ``Lens[User, int].of(lambda u: u.age,
-        lambda u, n: replace(u, age=n))``. ``name`` is used by repr (V9; defaults to
-        the getter's qualname). A ``Lens.of`` step can't create a missing source
+        lambda u, n: replace(u, age=n))``. ``name`` is for the planned builder-chain
+        repr (V9; defaults to the getter's qualname). A ``Lens.of`` step can't create a missing source
         (``KeyError``) and can't be unset (``TypeError``); the updater's ``key``
         under it is ``None``. Compose it with ``then`` or builders like any lens.
         """
@@ -611,6 +627,8 @@ class Lens[S, A](_Optic):
 
 class Traversal[S, A](_Optic):
     """An optic with zero or more foci of type ``A`` inside an ``S`` (V6).
+
+    Planned: nothing builds one yet, and its methods raise ``NotImplementedError``.
 
     Made by ``.each()``/``.filter(pred)``/``.reject(pred)`` on a lens or traversal,
     or by ``Lens.then(Traversal)``; every builder on a traversal returns a

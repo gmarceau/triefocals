@@ -1,8 +1,9 @@
 """Law checks for user-built optics, for use in your own tests.
 
-``check_laws`` (V4) checks the three lens laws plus the derived restore
+``check_laws`` checks the three lens laws plus the derived restore
 round-trip (which catches a setter that loses the rest of the source) on
-concrete values; ``check_traversal_laws`` (V6) the traversal laws.
+concrete values. ``check_traversal_laws`` (the traversal laws) is planned with
+traversals (V6) and raises ``NotImplementedError`` for now.
 """
 
 import copy
@@ -42,7 +43,7 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
     ``None`` when all hold. Also checks that ``s`` is not mutated (compared to a
     snapshot taken with ``==``-preserving ``copy.deepcopy``). Works for any lens:
     built-in steps, ``.field``, ``Lens.of`` (where it is the useful part: it catches
-    a getter/setter pair that disagree), and ``.check`` lenses from V5. Pick ``a`` and
+    a getter/setter pair that disagree), and, once they land (V5), ``.check`` lenses. Pick ``a`` and
     ``b`` distinct from each other and from the current focus, or set-get, set-set
     and the restore round-trip can pass vacuously.
     """
@@ -114,6 +115,8 @@ def check_laws[S, A](lens: Lens[S, A], s: S, a: A, b: A) -> None:
 
 def check_traversal_laws[S, A](t: Traversal[S, A], s: S, a: A, b: A) -> None:
     """Assert the traversal laws for ``t`` at source ``s`` with focus values ``a``, ``b``.
+
+    Planned (V6): ``NotImplementedError`` for now.
 
     * identity (get-set): ``t.update(s, lambda v: v) is s``, and
       ``t.set(s, x) is s`` when every focus already ``is`` ``x`` (checked when all

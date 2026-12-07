@@ -149,7 +149,8 @@ assert set_(both, "45.t", 1) == Map({"45": Map(t=1), 45: Map(t="i")})
 ```
 
 To reach the int key no matter what the data holds, use `at().key(45)`. To turn
-the fallback off, call `tf.set_int_key_fallback(False)`.
+the fallback off, call `set_int_key_fallback(False)`, or use
+`with int_key_fallback(False):` for one block.
 
 ## 6. `unset` returns the new object
 
@@ -233,7 +234,7 @@ with pytest.raises(KeyError):
     update(Map(), "n", lambda n: n + 1)
 assert update(Map(), "n", lambda n: n + 1, default=0) == Map(n=1)
 with pytest.raises(TypeError):
-    update(Map(n=1), "n", 5)  # type: ignore[arg-type]
+    update(Map(n=1), "n", 5)  # type: ignore[call-overload]
 ```
 
 ## 9. `[3]` is always an index
@@ -343,7 +344,7 @@ with pytest.raises(TypeError):
     merge({"a": 1}, [9])
 
 
-# merge_with: a capped-union leaf rule (the LC 1268 trie shape)
+# merge_with: a leaf rule that keeps the three smallest suggestions
 from triefocals import merge_with
 
 t = Map(w=("mobile",))
@@ -352,7 +353,62 @@ for word in ("moneypot", "monitor", "mouse", "mousepad"):
 assert t == Map(w=("mobile", "moneypot", "monitor"))  # capped during construction
 ```
 
-## 12. Smaller differences at the edges
+## 12. `omit` and `omit_by` keep persistent types
+
+**pydash:** `omit(obj, *paths)` returns a `dict`, whatever `obj` is. With
+one-token paths only it converts `obj` to a `dict` first (`to_dict`), so a
+top-level `list` gives a `dict` of the remaining indices
+(`omit([1, 2, 3, 4], 0, 3) == {1: 2, 2: 3}`); with a deeper path it deep-copies
+`obj` and unsets one path after another. `omit_by(obj, iteratee)` also takes
+paths in place of the callable.
+
+**triefocals:** the result keeps `obj`'s type (a `Map` stays a `Map`), shares
+what wasn't removed, and is `obj` itself when nothing was. Where pydash gives a
+`dict` of remaining indices, triefocals gives the persistent analogue, an
+`immutables.Map` (for `omit_by` on a sequence too). The rest is pydash's:
+the argument flattening (a list or tuple argument is several paths), sequence
+shifts in argument order, and a parent removed with its child. Each path
+follows `unset`'s rules, so the differences above apply per path: writes go to
+the slot the read hit (section 5), a record field can't be removed and the
+empty path raises (sections 6 and 7). `omit_by` takes only a callable
+(`TypeError` otherwise): pass paths to `omit`.
+
+A namedtuple is a record, not a sequence: where pydash gives a `dict` of its
+indices (`omit(NT(1, 2), "a") == {0: 1, 1: 2}`), `omit` follows `unset` (a
+field raises `TypeError`, a missing path gives `obj` itself) and `omit_by`
+raises `TypeError`. `omit_by` also raises `TypeError` on any other value with no
+removable entries (a dataclass, `None`, a `str`), where pydash returns `{}`
+(for a `str`, a `dict` of the remaining characters by index).
+
+```python
+from typing import NamedTuple
+
+import pytest
+from immutables import Map
+
+from triefocals import omit, omit_by
+
+
+class NT(NamedTuple):
+    a: int
+    b: int
+
+
+assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})  # pydash: {1: 2, 2: 3}
+assert omit([[1, 2], 3], "0.0") == [[2], 3]  # a deeper path keeps the list
+assert omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}  # argument order
+assert omit_by((1, "x", 3), lambda v: isinstance(v, int)) == Map({1: "x"})
+m = Map(a=1)
+assert omit(m, "b") is m  # pydash: a new dict
+nt = NT(1, 2)
+assert omit(nt, "z") is nt  # pydash: {0: 1, 1: 2}
+with pytest.raises(TypeError):
+    omit_by(nt, lambda v: v == 1)  # pydash: {1: 2}
+with pytest.raises(TypeError):
+    omit_by(None, lambda v: v == 1)  # pydash: {}
+```
+
+## 13. Smaller differences at the edges
 
 These follow from the sections above. They are listed so that nothing found
 by the side-by-side pydash test (`tests/properties/test_divergence.py`) is
@@ -433,59 +489,4 @@ with pytest.raises(KeyError):
     update({"a": 1}, "a.b", lambda n: n)  # nothing to read; pydash: AttributeError
 with pytest.raises(TypeError):
     update({"a": 1}, "a.b", lambda n: n, default=0)  # can't write into an int
-```
-
-## 13. `omit` and `omit_by` keep persistent types
-
-**pydash:** `omit(obj, *paths)` returns a `dict`, whatever `obj` is. With
-one-token paths only it converts `obj` to a `dict` first (`to_dict`), so a
-top-level `list` gives a `dict` of the remaining indices
-(`omit([1, 2, 3, 4], 0, 3) == {1: 2, 2: 3}`); with a deeper path it deep-copies
-`obj` and unsets one path after another. `omit_by(obj, iteratee)` also takes
-paths in place of the callable.
-
-**triefocals:** the result keeps `obj`'s type (a `Map` stays a `Map`), shares
-what wasn't removed, and is `obj` itself when nothing was. Where pydash gives a
-`dict` of remaining indices, triefocals gives the persistent analogue, an
-`immutables.Map` (for `omit_by` on a sequence too). The rest is pydash's:
-the argument flattening (a list or tuple argument is several paths), sequence
-shifts in argument order, and a parent removed with its child. Each path
-follows `unset`'s rules, so the differences above apply per path: writes go to
-the slot the read hit (section 5), a record field can't be removed and the
-empty path raises (sections 6 and 7). `omit_by` takes only a callable
-(`TypeError` otherwise): pass paths to `omit`.
-
-A namedtuple is a record, not a sequence: where pydash gives a `dict` of its
-indices (`omit(NT(1, 2), "a") == {0: 1, 1: 2}`), `omit` follows `unset` (a
-field raises `TypeError`, a missing path gives `obj` itself) and `omit_by`
-raises `TypeError`. `omit_by` also raises `TypeError` on any other value with no
-removable entries (a dataclass, `None`, a `str`), where pydash returns `{}`
-(for a `str`, a `dict` of the remaining characters by index).
-
-```python
-from typing import NamedTuple
-
-import pytest
-from immutables import Map
-
-from triefocals import omit, omit_by
-
-
-class NT(NamedTuple):
-    a: int
-    b: int
-
-
-assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})  # pydash: {1: 2, 2: 3}
-assert omit([[1, 2], 3], "0.0") == [[2], 3]  # a deeper path keeps the list
-assert omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}  # argument order
-assert omit_by((1, "x", 3), lambda v: isinstance(v, int)) == Map({1: "x"})
-m = Map(a=1)
-assert omit(m, "b") is m  # pydash: a new dict
-nt = NT(1, 2)
-assert omit(nt, "z") is nt  # pydash: {0: 1, 1: 2}
-with pytest.raises(TypeError):
-    omit_by(nt, lambda v: v == 1)  # pydash: {1: 2}
-with pytest.raises(TypeError):
-    omit_by(None, lambda v: v == 1)  # pydash: {}
 ```
