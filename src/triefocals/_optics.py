@@ -66,9 +66,8 @@ Typing
   need the builtins must spell ``builtins.set[...]``.
 
 Later verticals extend this module in place: ``.find``/``.find_last`` (V7),
-``customizer=`` on ``set``/``update`` (V8), the builder-chain repr (V9:
-``_repr.render_optic``, installed as ``_Optic.__repr__`` by triefocals-4az.14.1;
-until then optics keep the dataclass repr).
+``customizer=`` on ``set``/``update`` (V8). The repr is the builder chain (V9:
+``_Optic.__repr__`` is ``_repr.render_optic``).
 """
 
 from __future__ import annotations
@@ -85,6 +84,7 @@ from triefocals._engine import Ctx, collect, over
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 from triefocals._record import record
+from triefocals._repr import render_optic
 from triefocals._steps import Check, Custom, Prop, Shorthand, Step
 
 __all__ = ["Lens", "Traversal"]
@@ -154,6 +154,11 @@ class _Optic:
     """The ``T`` passed to ``at[T]``; ``None`` for ``at()``/``path(...)``. Used only by
     repr (``at[Inventory].path('counts')`` vs ``at().path('counts')``). Kept by
     builders and by ``then`` (the left operand's root wins)."""
+
+    def __repr__(self) -> str:
+        """The builder chain that rebuilds this optic (``_repr.render_optic``):
+        ``at[Inventory].attr('counts').key('apples')``. Never raises."""
+        return render_optic(self)
 
     def _extend(self, *steps: Step) -> Any:
         """A new optic of the same class with ``steps`` appended and the same root.
@@ -617,8 +622,8 @@ class Lens[S, A](_Optic):
         ``get(s)`` returns the focus (raising ``KeyError`` means missing);
         ``set(s, a)`` returns a new ``s``. Write the type explicitly, since unannotated
         lambdas can't infer it: ``Lens[User, int].of(lambda u: u.age,
-        lambda u, n: replace(u, age=n))``. ``name`` is for the planned builder-chain
-        repr (V9; defaults to the getter's qualname). A ``Lens.of`` step can't create a missing source
+        lambda u, n: replace(u, age=n))``. ``name`` is shown by repr
+        (``Lens.of(get_age, set_age, 'age')``). A ``Lens.of`` step can't create a missing source
         (``KeyError``) and can't be unset (``TypeError``); the updater's ``key``
         under it is ``None``. Compose it with ``then`` or builders like any lens.
         """

@@ -244,12 +244,12 @@ def test_frozen_equality_hash_and_slots() -> None:
         hash(at({"a": 1}))  # an unhashable root: no hash
 
 
-def test_repr_elides_the_root() -> None:
-    assert repr(LEG) == "at(<Map, 1 key>) / 'A' / 'B'"
-    assert repr(at(Map(a=1, b=2))) == "at(<Map, 2 keys>)"
-    assert repr((at(Map(a=(1, 2))) / "a").index(0)) == "at(<Map, 1 key>) / 'a'.index(0)"
-    assert repr(at(Totals(1, 2))) == "at(<Totals>)"
-    assert repr(at((1, 2, 3))) == "at(<tuple, 3 items>)"
+def test_repr_shows_the_value_and_the_builder_chain() -> None:
+    assert repr(LEG) == "at(Map({'A': Map({'B': Totals(total=10, count=1)})})).path('A.B')"
+    assert repr(at(Map(a=1, b=2))) == "at(Map({'a': 1, 'b': 2}))"
+    assert repr((at(Map(a=(1, 2))) / "a").index(0)) == "at(Map({'a': (1, 2)})).path('a[0]')"
+    assert repr(at(Totals(1, 2))) == "at(Totals(total=1, count=2))"
+    assert repr(at((1, 2, 3))) == "at((1, 2, 3))"
 
 
 # ---- merge / merge_with at the focus (triefocals-4az.55)
@@ -406,4 +406,4 @@ def test_raw_paths_still_create_maps_like_pydash() -> None:
 
 
 def test_focus_repr_spells_attribute_steps_as_attr() -> None:
-    assert repr((at(R) / "b").field(lambda r: r.x)) == "at(<Map, 1 key>) / 'b'.attr('x')"
+    assert repr((at(R) / "b").field(lambda r: r.x)) == "at(Map({'a': Rec(x=immutables.Map({'k': 1}))})).key('b').attr('x')"

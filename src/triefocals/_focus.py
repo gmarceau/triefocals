@@ -26,7 +26,7 @@ Not here yet: bound traversals ``FocusEach`` (V6, triefocals-4az.59), ``.check``
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Hashable, Mapping, Sized
+from collections.abc import Callable, Hashable
 from typing import Any, cast, overload
 
 from immutables import Map
@@ -35,22 +35,11 @@ from triefocals._containers import lookup, resolve_key
 from triefocals._merge import Combine, _mergeable, merge, merge_with
 from triefocals._optics import Lens, Traversal
 from triefocals._paths import PathLike
+from triefocals._repr import render_focus
 from triefocals._sentinel import MISSING, NO_DEFAULT
 from triefocals._steps import Prop
 
 __all__ = ["Focus"]
-
-
-def _root_repr(obj: object) -> str:
-    """The root elided to its type and size: ``<Map, 2 keys>``, ``<tuple, 3 items>``."""
-    name = type(obj).__name__
-    if isinstance(obj, Mapping):
-        n = len(obj)
-        return f"<{name}, {n} key{'' if n == 1 else 's'}>"
-    if isinstance(obj, Sized) and not isinstance(obj, str | bytes):
-        n = len(obj)
-        return f"<{name}, {n} item{'' if n == 1 else 's'}>"
-    return f"<{name}>"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -262,19 +251,10 @@ class Focus[S, A]:
         return Focus(self.obj, self.lens.then(other))
 
     def __repr__(self) -> str:
-        """``at(<Map, 2 keys>) / 'A' / 'B'``: the root elided to its type and size."""
-        parts = [f"at({_root_repr(self.obj)})"]
-        for step in self.lens.steps:
-            if isinstance(step, Prop):
-                if step.seq:
-                    parts.append(f".index({step.key!r})")
-                elif step.record:
-                    parts.append(f".attr({step.key!r})")
-                else:
-                    parts.append(f" / {step.key!r}")
-            else:
-                parts.append(f" / {step!r}")
-        return "".join(parts)
+        """``at(<value>)`` plus the lens's segments (``_repr.render_focus``):
+        ``at(Map({'A': Map({'B': 1})})).path('A.B')``; the value on one line, elided
+        with ``...`` when large. Never raises."""
+        return render_focus(self)
 
 
 def _wrap(src: object, keys: list[Hashable]) -> object:
