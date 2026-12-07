@@ -245,7 +245,7 @@ def run_leaf_ops(
 
         # reads after every op
         check(tf.has(cur, path) is present, "has at the leaf")
-        check(outcome(lambda: tf.get(cur, path, DEFAULT)) == ("ok", val if present else DEFAULT), "get at the leaf")
+        check(outcome(lambda: tf.get(cur, path, default=DEFAULT)) == ("ok", val if present else DEFAULT), "get at the leaf")
         if not present:
             check(outcome(lambda: tf.get(cur, path)) == ("raise", "KeyError"), "get of a missing leaf")
         j = data.draw(st.integers(0, depth), label="prefix")
@@ -256,7 +256,7 @@ def run_leaf_ops(
             check(got_prefix is node or (isinstance(node, int) and got_prefix == node), f"get at prefix {j}")
             check(tf.has(cur, prefix), f"has at prefix {j}")
         past: Any = path.key("x") if isinstance(path, Lens) else [*path, "x"]
-        check(tf.get(cur, past, DEFAULT) is DEFAULT, "get one key past the leaf")
+        check(tf.get(cur, past, default=DEFAULT) is DEFAULT, "get one key past the leaf")
         check(not tf.has(cur, past), "has one key past the leaf")
 
     # persistence: the input is untouched

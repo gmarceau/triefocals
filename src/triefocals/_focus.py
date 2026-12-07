@@ -81,11 +81,11 @@ class Focus[S, A]:
     @overload
     def get(self) -> A: ...
     @overload
-    def get[D](self, default: D) -> A | D: ...
-    def get(self, default: object = NO_DEFAULT) -> object:
+    def get[D](self, *, default: D) -> A | D: ...
+    def get(self, *, default: object = NO_DEFAULT) -> object:
         """The focus: :meth:`Lens.get` on ``obj`` (``KeyError`` when missing and no
         ``default`` is given; ``None`` is a real default)."""
-        return self.lens.get(self.obj, default)
+        return self.lens.get(self.obj, default=default)
 
     def has(self) -> bool:
         """True when the focus exists in ``obj``: :meth:`Lens.has`."""
@@ -118,13 +118,13 @@ class Focus[S, A]:
     @overload
     def pop(self) -> tuple[A, S]: ...
     @overload
-    def pop[D](self, default: D) -> tuple[A | D, S]: ...
-    def pop(self, default: object = NO_DEFAULT) -> tuple[Any, S]:
+    def pop[D](self, *, default: D) -> tuple[A | D, S]: ...
+    def pop(self, *, default: object = NO_DEFAULT) -> tuple[Any, S]:
         """``(value, new_root)``: :meth:`Lens.pop` on ``obj``, one walk.
 
         ``entry, self.m = (at(self.m) / id).pop()``. Missing -> ``KeyError`` unless
         ``default`` is given, then ``(default, obj)`` with ``obj`` itself."""
-        return self.lens.pop(self.obj, default)
+        return self.lens.pop(self.obj, default=default)
 
     def merge(self, *sources: A) -> S:
         """The new root with ``sources`` deep-merged into the focus, left to right.
@@ -202,7 +202,7 @@ class Focus[S, A]:
         rules as through key steps, then :meth:`Lens.set` writes it back."""
         if not sources:
             return self.obj
-        cur: object = self.lens.get(self.obj, MISSING)
+        cur: object = self.lens.get(self.obj, default=MISSING)
         slot: Map[int, Any] = Map() if cur is MISSING else Map({0: cur})
         return self.lens.set(self.obj, merger(slot, *(Map({0: s}) for s in sources))[0])
 

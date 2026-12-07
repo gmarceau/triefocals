@@ -204,7 +204,7 @@ def test_attr_and_field_agree_on_every_op(s: Any, data: st.DataObject, v: Any) -
     p, _ = data.draw(near_field_paths(s))
     chain, fld = both_lenses(s, p)
     assert chain.has(s) == fld.has(s)
-    assert chain.get(s, "MISSING") == fld.get(s, "MISSING")
+    assert chain.get(s, default="MISSING") == fld.get(s, default="MISSING")
     assert chain.set(s, v) == fld.set(s, v)
     assert chain.update(s, lambda o: (o, "u"), default=None) == fld.update(
         s, lambda o: (o, "u"), default=None
@@ -308,7 +308,7 @@ def test_unset_below_a_record_field(s: Any, data: st.DataObject) -> None:
 def test_non_field_name_is_missing(rec: Any) -> None:
     lens = at().attr("zz")
     assert not lens.has(rec)
-    assert lens.get(rec, "dflt") == "dflt"
+    assert lens.get(rec, default="dflt") == "dflt"
     assert lens.unset(rec) is rec
     with pytest.raises(TypeError):
         lens.set(rec, 1)
@@ -350,7 +350,7 @@ def test_records_rebuilt_not_mutated(s: Any, data: st.DataObject, v: Any) -> Non
     on_path = _records_on(s, p)
     before = copy.deepcopy(s)
     fields_before = [(rec, rec.a, rec.b) for _, rec in on_path]
-    assume(chain_lens(s, p).get(s, object()) is not v)
+    assume(chain_lens(s, p).get(s, default=object()) is not v)
     for lens in both_lenses(s, p):
         t = lens.set(s, v)
         assert s == before

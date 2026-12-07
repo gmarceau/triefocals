@@ -75,7 +75,7 @@ class Solution:
         result: list[list[str]] = []
         node: Node | None = trie
         for c in searchWord:
-            node = None if node is None else tf.get(node, tf.at / c, None)
+            node = None if node is None else tf.get(node, tf.at / c, default=None)
             result.append([] if node is None else list(tf.get(node, "words")))
         return result
 

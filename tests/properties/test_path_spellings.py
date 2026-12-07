@@ -91,7 +91,7 @@ def test_get_agrees(data: st.DataObject, s: Any) -> None:
 @given(st.data(), containers(), leaves())
 def test_get_default_agrees(data: st.DataObject, s: Any, d: Any) -> None:
     toks = data.draw(paths_for(s), label="tokens")
-    assert_agree(s, toks, lambda p: get(s, p, d))
+    assert_agree(s, toks, lambda p: get(s, p, default=d))
 
 
 @given(st.data(), containers())

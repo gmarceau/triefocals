@@ -194,7 +194,7 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
 
     # -- reads and writes need no value argument; writes return the root S
     assert_type(leg.get(), Totals)
-    assert_type(leg.get(None), Totals | None)
+    assert_type(leg.get(default=None), Totals | None)
     assert_type(leg.has(), bool)
     assert_type(leg.set(Totals(0, 0)), Trips)
     assert_type(leg.update(lambda t: t + Totals(1, 1), default=Totals(0, 0)), Trips)
@@ -251,21 +251,21 @@ def _pop_typing(trips: Trips, loose: Map[str, Any]) -> None:  # pragma: no cover
     # P1 Lens.pop: (A, S), the order of get then unset
     assert_type(LEG.pop(trips), tuple[Totals, Trips])
     # P2 with a default: A | D, like get
-    assert_type(LEG.pop(trips, None), tuple[Totals | None, Trips])
-    d, _ = LEG.pop(trips, None)
+    assert_type(LEG.pop(trips, default=None), tuple[Totals | None, Trips])
+    d, _ = LEG.pop(trips, default=None)
     assert_type(d, Totals | None)
     # P3 Focus.pop: S comes from the bound value
     assert_type(leg.pop(), tuple[Totals, Trips])
-    assert_type(leg.pop(None), tuple[Totals | None, Trips])
-    fd, _ = leg.pop(None)
+    assert_type(leg.pop(default=None), tuple[Totals | None, Trips])
+    fd, _ = leg.pop(default=None)
     assert_type(fd, Totals | None)
     # P4 tf.pop: lens typed; with a default a union of tuples, which unpacks to A | D
     assert_type(pop(trips, LEG), tuple[Totals, Trips])
-    assert_type(pop(trips, LEG, None), tuple[Totals, Trips] | tuple[None, Trips])
-    pd, _ = pop(trips, LEG, None)
+    assert_type(pop(trips, LEG, default=None), tuple[Totals, Trips] | tuple[None, Trips])
+    pd, _ = pop(trips, LEG, default=None)
     assert_type(pd, Totals | None)
     assert_type(pop(trips, ["A", "B"]), tuple[Any, Trips])  # raw path: value Any, root kept
-    assert_type(pop(trips, "A.B", 0), tuple[Any, Trips])
+    assert_type(pop(trips, "A.B", default=0), tuple[Any, Trips])
     # P5 untyped spellings stay untyped
     assert_type((at() // "A.B").pop(trips), tuple[Any, Any])
     assert_type((at(trips) // "A.B").pop(), tuple[Any, Trips])
@@ -282,7 +282,7 @@ def _pop_typing(trips: Trips, loose: Map[str, Any]) -> None:  # pragma: no cover
     lr: Map[str, Any]
     lr, lv = (at(loose) / "x").pop()
     # P9 a default of another type widens, it is not an error (as get)
-    w, _ = LEG.pop(trips, 0)
+    w, _ = LEG.pop(trips, default=0)
     assert_type(w, Totals | int)
     # P10 a record field types fine (TypeError at run time, as unset)
     assert_type(leg.field(lambda x: x.count).pop(), tuple[int, Trips])
@@ -291,6 +291,22 @@ def _pop_typing(trips: Trips, loose: Map[str, Any]) -> None:  # pragma: no cover
     # the root argument is checked against the lens's S
     LEG.pop(3)  # type: ignore[call-overload]
     del t, r, n, lr, lv, bad, d, fd, w, pd
+
+
+def _default_is_keyword_only(trips: Trips, m: Map[str, Any]) -> None:  # pragma: no cover - mypy only
+    """``default`` is keyword-only on get and pop, every spelling (triefocals-4az.85)."""
+    LEG: Lens[Trips, Totals] = at[Trips] / "A" / "B"
+    leg = at(trips) / "A" / "B"
+    LEG.get(trips, None)  # type: ignore[call-overload]
+    leg.get(None)  # type: ignore[call-overload]
+    get(trips, LEG, None)  # type: ignore[call-overload]
+    get(m, "a.b", 0)  # type: ignore[call-overload]
+    LEG.pop(trips, None)  # type: ignore[call-overload]
+    leg.pop(None)  # type: ignore[call-overload]
+    pop(trips, LEG, None)  # type: ignore[call-overload]
+    pop(m, "a.b", 0)  # type: ignore[call-overload]
+    leg.update(lambda x: x, Totals(0, 0))  # type: ignore[call-overload]
+    update(m, "a", lambda x: x, 0)  # type: ignore[call-overload]
 
 
 def test_typing_suite_module_imports() -> None:

@@ -219,6 +219,12 @@ updater must be callable; use `set_` to write a constant. An opt-in default
 keeps `get` typed as the focus type `A` instead of `A | None`, and lets an
 updater rely on getting an `A`, never `None` for "missing".
 
+The default is keyword-only everywhere: `get(m, p, default=d)`,
+`pop(m, p, default=d)`, `m.get_path(p, default=d)`, and on lenses and focuses
+(`lens.get(s, default=d)`, `focus.get(default=d)`, and the same for `pop`). pydash's
+`get(obj, path, default)` takes it positionally; here a third positional
+argument is a `TypeError` (and a mypy error), so a default always reads as one.
+
 ```python
 import pytest
 from immutables import Map
@@ -227,8 +233,10 @@ from triefocals import get, update
 
 with pytest.raises(KeyError):
     get(Map(), "a")
-assert get(Map(), "a", None) is None
-assert get(Map(), "a", 0) == 0
+assert get(Map(), "a", default=None) is None
+assert get(Map(), "a", default=0) == 0
+with pytest.raises(TypeError):
+    get(Map(), "a", 0)  # type: ignore[call-overload]  # pydash: 0
 
 with pytest.raises(KeyError):
     update(Map(), "n", lambda n: n + 1)

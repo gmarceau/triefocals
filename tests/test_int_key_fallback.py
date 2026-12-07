@@ -43,7 +43,7 @@ def test_default_is_on() -> None:
 
 def test_global_setter() -> None:
     tf.set_int_key_fallback(False)
-    assert tf.get(Map({7: "x"}), ["7"], None) is None
+    assert tf.get(Map({7: "x"}), ["7"], default=None) is None
     tf.set_int_key_fallback(True)
     assert tf.get(Map({7: "x"}), ["7"]) == "x"
 
@@ -79,7 +79,7 @@ def test_reads_by_mode(obj: object) -> None:
     assert tf.get(obj, ["0"]) == "x"
     assert tf.has(obj, "0")
     with off():
-        assert tf.get(obj, ["0"], "d") == "d"
+        assert tf.get(obj, ["0"], default="d") == "d"
         assert not tf.has(obj, "0")
         assert tf.get(obj, [0]) == "x"  # int keys/indexes are unaffected
 
@@ -94,9 +94,9 @@ def test_off_keeps_the_other_pydash_rules() -> None:
     with off():
         assert tf.get(P(1, 2), "y") == 2  # getattr on a namedtuple
         assert tf.get(P(1, 2), [1]) == 2  # int index
-        assert tf.get(P(1, 2), ["1"], None) is None  # no int fallback
+        assert tf.get(P(1, 2), ["1"], default=None) is None  # no int fallback
         assert tf.get(["a", "b"], [-1]) == "b"
-        assert tf.get(["a"], [5], None) is None
+        assert tf.get(["a"], [5], default=None) is None
         with pytest.raises(KeyError):
             tf.get(P(1, 2), "__class__")  # restricted dunder
         assert tf.get(Map(a=[Map(b=1)]), "a[0].b") == 1
@@ -146,11 +146,11 @@ def test_nested_dotted_path_off() -> None:
 def test_lens_focus_and_patch_obey_the_switch() -> None:
     m: Map[Any, Any] = Map({7: "x"})
     with off():
-        assert tf.get(m, at / "7", None) is None
-        assert tf.get(m, at().key("7"), None) is None
+        assert tf.get(m, at / "7", default=None) is None
+        assert tf.get(m, at().key("7"), default=None) is None
         assert tf.set_(m, at // "7", 1) == Map({7: "x", "7": 1})
         assert at(m).key("7").set(1) == Map({7: "x", "7": 1})
-        assert m.get_path(["7"], None) is None  # type: ignore[attr-defined]
+        assert m.get_path(["7"], default=None) is None  # type: ignore[attr-defined]
     assert tf.get(m, at / "7") == "x"
     assert m.get_path(["7"]) == "x"  # type: ignore[attr-defined]
 

@@ -53,9 +53,9 @@ m = Map(a=Map(b=None), xs=(10, 20))
 assert get(m, "xs[1]") == 20
 with pytest.raises(KeyError):
     get(m, "a.c")
-assert get(m, "a.c", "none here") == "none here"
-assert get(m, "a.c", None) is None
-assert get(m, "a.b", "default") is None  # present, and None
+assert get(m, "a.c", default="none here") == "none here"
+assert get(m, "a.c", default=None) is None
+assert get(m, "a.b", default="default") is None  # present, and None
 assert has(m, "a.b")
 assert not has(m, "a.c.d")
 assert has_all(m, ["xs", 0])
@@ -92,7 +92,7 @@ assert unset(m, "a.zzz") is m
 
 value, rest = pop(m, "a.b")
 assert (value, rest) == (1, Map(a=Map(c=2)))
-assert pop(m, "a.zzz", None) == (None, m)
+assert pop(m, "a.zzz", default=None) == (None, m)
 ```
 
 ### Write semantics
@@ -215,8 +215,9 @@ with pytest.raises(FieldRecordError):
 
 The operations behave like the functions on raw paths:
 
-- `get(s)` raises `KeyError` when the focus is missing; `get(s, default)`
-  returns the default instead. A `None` value is present.
+- `get(s)` raises `KeyError` when the focus is missing; `get(s, default=d)`
+  returns the default instead. A `None` value is present. `default` is always
+  passed by name, never by position, on `get`, `pop` and `update`.
 - `set(s, v)` creates missing intermediates (`Map()` for a key, a `tuple` for
   an index), and returns `s` itself when `v` is already there.
 - `update(s, f)` raises `KeyError` on a missing focus unless you pass
@@ -238,7 +239,7 @@ m = Map(apples=3)
 
 with pytest.raises(KeyError):
     pears.get(m)
-assert pears.get(m, 0) == 0
+assert pears.get(m, default=0) == 0
 assert not pears.has(m)
 assert pears.update(m, lambda n: n + 1, default=0) == Map(apples=3, pears=1)
 assert pears.update(Map(pears=1), lambda n, key: n + len(key)) == Map(pears=6)
@@ -685,7 +686,7 @@ from immutables import Map
 
 m = Map(a=Map(b=1))
 assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
-assert m.get_path("a.c", "none here") == "none here"  # type: ignore[attr-defined]
+assert m.get_path("a.c", default="none here") == "none here"  # type: ignore[attr-defined]
 assert m.has_path("a.b")  # type: ignore[attr-defined]
 assert m.set_path("a.b", 2) == Map(a=Map(b=2))  # type: ignore[attr-defined]
 assert m.set_path("x.y[1]", "hi") == Map(a=Map(b=1), x=Map(y=(None, "hi")))  # type: ignore[attr-defined]

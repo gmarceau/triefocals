@@ -79,7 +79,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # lens ops
     assert_type(apples.get(inv), int)
-    assert_type(apples.get(inv, None), int | None)
+    assert_type(apples.get(inv, default=None), int | None)
     assert_type(apples.set(inv, 3), Inventory)
     assert_type(apples.update(inv, lambda n: n + 1), Inventory)
     assert_type(apples.update(inv, lambda n, k: n + 1, default=0), Inventory)
@@ -93,9 +93,9 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # pydash-style functions with a typed lens keep S and check A, like the methods
     assert_type(get(inv, apples), int)
-    assert_type(get(inv, apples, None), int | None)
-    assert_type(get(inv, apples, 0), int)
-    assert_type(get(inv, apples, "x"), int | str)
+    assert_type(get(inv, apples, default=None), int | None)
+    assert_type(get(inv, apples, default=0), int)
+    assert_type(get(inv, apples, default="x"), int | str)
     assert_type(has(inv, apples), bool)
     assert_type(has_all(inv, apples), bool)
     assert_type(set_(inv, apples, 3), Inventory)

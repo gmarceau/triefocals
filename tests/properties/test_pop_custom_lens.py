@@ -91,7 +91,7 @@ def custom_chains(draw: st.DrawFn) -> tuple[Any, list[Token], Lens[Any, Any], li
         toks = draw(existing_paths(s))  # cases() draws "any" paths most of the time; favour present foci
     # each step's parent as the token path itself reads it (a raw '0' indexes a tuple,
     # which step_choices doesn't model), _ABSENT when missing
-    nodes: list[object] = [get(s, list(toks[:i]), _ABSENT) for i in range(len(toks))]
+    nodes: list[object] = [get(s, list(toks[:i]), default=_ABSENT) for i in range(len(toks))]
     eligible = [_eligible(n, k) for n, k in zip(nodes, toks, strict=True)]
     assume(any(eligible))  # no Lens.of step possible (empty path, tuple/record-only chain): covered elsewhere
     customs = [e and draw(st.booleans()) for e in eligible]
@@ -135,11 +135,11 @@ def test_lens_of_chain_reads_like_the_tokens(case: tuple[Any, list[Token], Lens[
 def test_pop_on_lens_of_chains(case: tuple[Any, list[Token], Lens[Any, Any], list[bool]], with_default: bool) -> None:
     s, toks, lens, customs = case
     want = want_pop(s, toks, customs, with_default)
-    extra = (DEFAULT,) if with_default else ()
+    extra = {"default": DEFAULT} if with_default else {}
     calls: dict[str, Any] = {
-        "lens method": lambda: lens.pop(s, *extra),
-        "lens free": lambda: pop(s, lens, *extra),
-        "focus": lambda: root(s).then(lens).pop(*extra),
+        "lens method": lambda: lens.pop(s, **extra),
+        "lens free": lambda: pop(s, lens, **extra),
+        "focus": lambda: root(s).then(lens).pop(**extra),
     }
     for name, call in calls.items():
         assert outcome(call) == want, name
@@ -160,10 +160,10 @@ def test_pop_and_unset_agree_on_lens_of_chains(
 ) -> None:
     """``pop`` == ``(get, unset)`` computed through the same ``Lens.of`` chain."""
     s, _, lens, _ = case
-    extra = (DEFAULT,) if with_default else ()
+    extra = {"default": DEFAULT} if with_default else {}
     got = outcome(lambda: lens.get(s))
     removed = outcome(lambda: lens.unset(s))
-    popped = outcome(lambda: lens.pop(s, *extra))
+    popped = outcome(lambda: lens.pop(s, **extra))
     if got == ("raise", "KeyError"):
         assert popped == (("ok", tag((DEFAULT, s))) if with_default else got)
         assert removed == ("ok", tag(s))
@@ -185,7 +185,7 @@ def test_absent_lens_of_focus_returns_the_root_itself(case: tuple[Any, list[Toke
     assert lens.unset(s) is s
     assert unset(s, lens) is s
     assert root(s).then(lens).unset() is s
-    value, new = lens.pop(s, DEFAULT)
+    value, new = lens.pop(s, default=DEFAULT)
     assert value is DEFAULT and new is s
-    value, new = root(s).then(lens).pop(DEFAULT)
+    value, new = root(s).then(lens).pop(default=DEFAULT)
     assert value is DEFAULT and new is s

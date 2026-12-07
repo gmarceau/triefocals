@@ -89,7 +89,7 @@ def run_op(op: str, s: object, p: Spelling, value: object) -> object:
     """One op; a raise is an allowed outcome (returned as the exception)."""
     try:
         if op == "get":
-            return tf.get(s, p, None)
+            return tf.get(s, p, default=None)
         if op == "get_strict":
             return tf.get(s, p)
         if op == "has":

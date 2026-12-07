@@ -77,7 +77,7 @@ class AuthenticationManager:
 
     @tf.int_key_fallback(False)
     def renew(self, tokenId: str, currentTime: int) -> None:
-        if (at(self.tokens) / tokenId).get(EXPIRED).expiry > currentTime:
+        if (at(self.tokens) / tokenId).get(default=EXPIRED).expiry > currentTime:
             self._set_expiry(tokenId, currentTime + self.ttl)
         self._collect_garbage(currentTime)
 
@@ -90,7 +90,7 @@ class AuthenticationManager:
         """Give the token a new expiry: drop its old queue entry, enqueue a new one."""
         q = self.queue.to_map()
         token = at(self.tokens) / tokenId
-        old = token.get(None)
+        old = token.get(default=None)
         if old is not None:
             q = tf.unset(q, [old.slot])  # a hole; absolute keys never move
         slot = self.queue.start + len(self.queue)

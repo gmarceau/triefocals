@@ -3,7 +3,7 @@
 Side-effect module. Importing it installs, on the ``immutables.Map`` type itself,
 these methods (all instances, including existing ones, see them)::
 
-    m.get_path(path[, default])                 # triefocals.get(m, path[, default])
+    m.get_path(path[, default=d])               # triefocals.get(m, path[, default=d])
     m.has_path(path)                            # triefocals.has(m, path)
     m.set_path(path, value)                     # triefocals.set_(m, path, value)
     m.update_path(path, updater[, default=d])   # triefocals.update(m, path, updater[, default=d])
@@ -42,13 +42,13 @@ __all__: list[str] = []
 """Nothing to star-import: the point of this module is its side effect."""
 
 
-def get_path(self: Map[Any, Any], path: PathLike, default: Any = NO_DEFAULT) -> Any:
-    """``m.get_path(path[, default])`` = ``triefocals.get(m, path[, default])``.
+def get_path(self: Map[Any, Any], path: PathLike, *, default: Any = NO_DEFAULT) -> Any:
+    """``m.get_path(path[, default=d])`` = ``triefocals.get(m, path[, default=d])``.
 
     The value at ``path``. A missing segment returns ``default`` if given, else
     raises ``KeyError``; a ``None`` leaf returns ``None``.
     """
-    return get(self, path, default)
+    return get(self, path, default=default)
 
 
 def has_path(self: Map[Any, Any], path: PathLike) -> bool:

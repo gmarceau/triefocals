@@ -55,8 +55,8 @@ class Twitter:
         self.tweets = (at(self.tweets) / userId).update(lambda ts: ts.append(tweet), default=PArray())
 
     def getNewsFeed(self, userId: int) -> list[int]:
-        uids = {userId, *(at(self.following) / userId).get(Map())}
-        newest_first = (reversed((at(self.tweets) / u).get(PArray())) for u in uids)
+        uids = {userId, *(at(self.following) / userId).get(default=Map())}
+        newest_first = (reversed((at(self.tweets) / u).get(default=PArray())) for u in uids)
         merged = heapq.merge(*newest_first, reverse=True)
         return [tid for _, tid in itertools.islice(merged, FEED)]
 

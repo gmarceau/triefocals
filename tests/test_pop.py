@@ -77,17 +77,17 @@ def test_pop_missing_raises_key_error(p: Any) -> None:
 
 def test_pop_missing_with_default_returns_the_root_itself() -> None:
     gone = at(TRIPS) / "A" / "Z"
-    d, same = gone.pop(None)
+    d, same = gone.pop(default=None)
     assert d is None and same is TRIPS
     with pytest.raises(KeyError):
         gone.pop()
-    d2, same2 = (at[Trips] / "Z" / "B").pop(TRIPS, 0)
+    d2, same2 = (at[Trips] / "Z" / "B").pop(TRIPS, default=0)
     assert d2 == 0 and same2 is TRIPS
 
 
 def test_pop_none_intermediate_is_missing_and_creates_nothing() -> None:
     holey = Map(a=None)
-    v, root = pop(holey, "a.b", 0)
+    v, root = pop(holey, "a.b", default=0)
     assert v == 0 and root is holey
     with pytest.raises(KeyError):
         pop(holey, "a.b")
@@ -95,7 +95,7 @@ def test_pop_none_intermediate_is_missing_and_creates_nothing() -> None:
 
 def test_pop_none_leaf_is_a_value() -> None:
     assert pop(Map(a=None), "a") == (None, Map())
-    assert pop(Map(a=None), "a", 0) == (None, Map())
+    assert pop(Map(a=None), "a", default=0) == (None, Map())
 
 
 def test_pop_key_after_slash_is_one_exact_key() -> None:
@@ -110,7 +110,7 @@ def test_pop_empty_path_raises_type_error(p: Any) -> None:
     with pytest.raises(TypeError, match="empty path"):
         pop(TRIPS, p)
     with pytest.raises(TypeError, match="empty path"):
-        pop(TRIPS, p, None)  # a default does not make the root removable
+        pop(TRIPS, p, default=None)  # a default does not make the root removable
 
 
 def test_focus_pop_identity_raises_type_error() -> None:

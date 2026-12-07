@@ -108,7 +108,7 @@ def test_get_path_is_get(case: tuple[Map[Any, Any], Spelling]) -> None:
 def test_get_path_default_is_get_default(case: tuple[Map[Any, Any], Spelling], d: Any) -> None:
     m, p = case
     mm: Any = m
-    got, want = outcome(lambda: mm.get_path(p, d)), outcome(lambda: get(m, p, d))
+    got, want = outcome(lambda: mm.get_path(p, default=d)), outcome(lambda: get(m, p, default=d))
     assert got[0] == want[0]
     if got[0] == "ok":
         assert got[1] is want[1]

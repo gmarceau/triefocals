@@ -26,7 +26,7 @@ def focus_op(op: str, f: Focus[Any, Any]) -> Outcome:
         case "get":
             return outcome(lambda: f.get())
         case "get_default":
-            return outcome(lambda: f.get(DEFAULT))
+            return outcome(lambda: f.get(default=DEFAULT))
         case "has":
             return outcome(lambda: f.has())
         case "set":

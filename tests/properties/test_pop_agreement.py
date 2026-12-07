@@ -47,17 +47,17 @@ def test_pop_is_get_then_unset(data: st.DataObject, with_default: bool) -> None:
     sp = spellings(toks, s)
     lens = sp["lens"]
     assert isinstance(lens, Lens)
-    extra = (DEFAULT,) if with_default else ()
+    extra = {"default": DEFAULT} if with_default else {}
     calls: dict[str, Any] = {
-        "tokens": lambda: pop(s, list(toks), *extra),
-        "lens method": lambda: lens.pop(s, *extra),
-        "lens free": lambda: pop(s, lens, *extra),
-        "focus": lambda: bound_focus(s, toks, slash=False).pop(*extra),
+        "tokens": lambda: pop(s, list(toks), **extra),
+        "lens method": lambda: lens.pop(s, **extra),
+        "lens free": lambda: pop(s, lens, **extra),
+        "focus": lambda: bound_focus(s, toks, slash=False).pop(**extra),
     }
     for name in RAW_SPELLINGS:
         if name in sp:
             raw = sp[name]
-            calls[name] = lambda raw=raw: pop(s, raw, *extra)
+            calls[name] = lambda raw=raw: pop(s, raw, **extra)
     for name, call in calls.items():
         assert outcome(call) == want, name
 
@@ -67,5 +67,5 @@ def test_pop_missing_with_default_returns_the_root_itself(data: st.DataObject) -
     s, toks = data.draw(cases())
     if outcome(lambda: get(s, list(toks)))[1] != "KeyError":
         return
-    value, root = pop(s, list(toks), DEFAULT)
+    value, root = pop(s, list(toks), default=DEFAULT)
     assert value is DEFAULT and root is s

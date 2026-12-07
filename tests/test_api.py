@@ -6,13 +6,14 @@ pydash is a test oracle only; triefocals never calls pydash.get/has/set_.
 import copy
 import dataclasses
 from collections import namedtuple
+from collections.abc import Callable
 from typing import Any, assert_type
 
 import pydash
 import pytest
 from immutables import Map
 
-from triefocals import at, get, has, has_all, path, set_, unset, update
+from triefocals import at, get, has, has_all, path, pop, set_, unset, update
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,17 +51,17 @@ def test_get_missing_raises_key_error(path: Any) -> None:
 
 
 def test_get_missing_returns_default() -> None:
-    assert get(NESTED, "a.x", "d") == "d"
-    assert get(NESTED, "a.b[9]", "d") == "d"
-    assert get(NESTED, "n.q", "d") == "d"  # None intermediate
+    assert get(NESTED, "a.x", default="d") == "d"
+    assert get(NESTED, "a.b[9]", default="d") == "d"
+    assert get(NESTED, "n.q", default="d") == "d"  # None intermediate
 
 
 def test_get_explicit_none_default() -> None:
-    assert get(NESTED, "a.x", None) is None
+    assert get(NESTED, "a.x", default=None) is None
 
 
 def test_get_none_leaf_is_a_value() -> None:
-    assert get(NESTED, "n", "d") is None
+    assert get(NESTED, "n", default="d") is None
 
 
 def test_has() -> None:
@@ -264,7 +265,7 @@ def test_get_has_parity(path: Any) -> None:
     # compare only present paths, and everything with an explicit default.
     if pydash.has(DATA, path):
         assert get(DATA, path) == pydash.get(DATA, path)
-    assert get(DATA, path, "D") == pydash.get(DATA, path, "D")
+    assert get(DATA, path, default="D") == pydash.get(DATA, path, "D")
     assert has(DATA, path) == pydash.has(DATA, path)
 
 
@@ -335,7 +336,7 @@ def test_set_update_unset_get_depth_1000() -> None:
     for i in range(998, -1, -1):
         expected = Map({f"k{i}": expected})
     assert u == expected
-    assert get(u, keys, "d") == "d"
+    assert get(u, keys, default="d") == "d"
 
 
 def test_set_unchanged_depth_1000_is_identity() -> None:
@@ -343,3 +344,31 @@ def test_set_unchanged_depth_1000_is_identity() -> None:
     m: Map[Any, Any] = set_(Map(), keys, 1)
     assert set_(m, keys, 1) is m  # same value -> the very object
     assert update(m, keys, lambda n: n) is m
+
+
+def test_default_is_keyword_only() -> None:
+    """``default`` is never positional on get/pop/update, any spelling (triefocals-4az.85)."""
+    import triefocals.patch  # noqa: F401  (installs Map.get_path)
+
+    m = Map(a=1)
+    lens = at[Map[str, int]] / "zz"
+    focus = at(m) / "zz"
+    calls: list[Callable[[], object]] = [
+        lambda: get(m, "zz", 0),  # type: ignore[call-overload]
+        lambda: get(m, lens, 0),  # type: ignore[call-overload]
+        lambda: lens.get(m, 0),  # type: ignore[call-overload]
+        lambda: focus.get(0),  # type: ignore[call-overload]
+        lambda: pop(m, "zz", 0),  # type: ignore[call-overload]
+        lambda: pop(m, lens, 0),  # type: ignore[call-overload]
+        lambda: lens.pop(m, 0),  # type: ignore[call-overload]
+        lambda: focus.pop(0),  # type: ignore[call-overload]
+        lambda: m.get_path("zz", 0),  # type: ignore[attr-defined]
+        lambda: update(m, "zz", lambda n: n, 0),  # type: ignore[call-overload]
+        lambda: lens.update(m, lambda n: n, 0),  # type: ignore[call-overload]
+        lambda: focus.update(lambda n: n, 0),  # type: ignore[call-overload]
+    ]
+    for call in calls:
+        with pytest.raises(TypeError, match="positional"):
+            call()
+    assert get(m, "zz", default=0) == lens.get(m, default=0) == focus.get(default=0) == 0
+    assert pop(m, lens, default=0) == lens.pop(m, default=0) == focus.pop(default=0) == (0, m)

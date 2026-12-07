@@ -204,7 +204,7 @@ def test_get_with_default_parity(case: tuple[Any, list[Token], Any]) -> None:
     data, toks, p = case
     label(data, toks, "get", ignore=frozenset({"missing-keyerror"}))
     assert_same(
-        _run(lambda: tf.get(copy.deepcopy(data), p, DEFAULT)),
+        _run(lambda: tf.get(copy.deepcopy(data), p, default=DEFAULT)),
         _run(lambda: pydash.get(copy.deepcopy(data), p, DEFAULT)),
     )
 

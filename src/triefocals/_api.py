@@ -238,14 +238,14 @@ def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
 @overload
 def get[S, A](obj: S, path: Lens[S, A]) -> A: ...
 @overload
-def get[S, A, D](obj: S, path: Lens[S, A], default: D) -> A | D: ...
+def get[S, A, D](obj: S, path: Lens[S, A], *, default: D) -> A | D: ...
 @overload
 def get[S, A](obj: S, path: Traversal[S, A]) -> list[A]: ...
 @overload
-def get(obj: object, path: PathLike, default: Any = ...) -> Any: ...
+def get(obj: object, path: PathLike, *, default: Any = ...) -> Any: ...
 # NO_DEFAULT marks "no default passed", so None is a real default.
 def get(
-    obj: object, path: PathLike | Lens[Any, Any] | Traversal[Any, Any], default: object = NO_DEFAULT
+    obj: object, path: PathLike | Lens[Any, Any] | Traversal[Any, Any], *, default: object = NO_DEFAULT
 ) -> Any:
     """The value at ``path`` in ``obj``.
 
@@ -259,7 +259,7 @@ def get(
 
     >>> get(Map(a=Map(b=(1, 2))), "a.b[1]")
     2
-    >>> get(Map(), "a.b", 0)
+    >>> get(Map(), "a.b", default=0)
     0
     """
     if isinstance(path, Traversal):
@@ -267,7 +267,7 @@ def get(
             raise TypeError("get with a Traversal takes no default (it returns a list)")
         return path.get(obj)
     if isinstance(path, Lens):
-        return path.get(obj, default)
+        return path.get(obj, default=default)
     found = next(iter(collect(parse(path), obj)), MISSING)
     if found is not MISSING:
         return found
@@ -423,11 +423,11 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
 @overload
 def pop[S, A](obj: S, path: Lens[S, A]) -> tuple[A, S]: ...
 @overload
-def pop[S, A, D](obj: S, path: Lens[S, A], default: D) -> tuple[A, S] | tuple[D, S]: ...
+def pop[S, A, D](obj: S, path: Lens[S, A], *, default: D) -> tuple[A, S] | tuple[D, S]: ...
 @overload
-def pop[S](obj: S, path: PathLike, default: Any = ...) -> tuple[Any, S]: ...
+def pop[S](obj: S, path: PathLike, *, default: Any = ...) -> tuple[Any, S]: ...
 # NO_DEFAULT marks "no default passed", so None is a real default.
-def pop(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAULT) -> tuple[Any, Any]:
+def pop(obj: object, path: PathLike | Lens[Any, Any], *, default: object = NO_DEFAULT) -> tuple[Any, Any]:
     """``(value, new_obj)``: the value at ``path`` and ``obj`` without it, in one walk.
 
     ``get`` then ``unset`` at the same location: ``pop(obj, p) == (get(obj, p),
@@ -448,5 +448,5 @@ def pop(obj: object, path: PathLike | Lens[Any, Any], default: object = NO_DEFAU
     if isinstance(path, Traversal):
         raise NotImplementedError("pop with a Traversal arrives with V6")
     if isinstance(path, Lens):
-        return path.pop(obj, default)
+        return path.pop(obj, default=default)
     return _pop_steps(parse(path), obj, default, path)

@@ -167,7 +167,7 @@ def test_of_getter_key_error_means_missing() -> None:
 
     head = Lens[tuple[int, ...], int].of(first, lambda t, v: (v, *t[1:]))
     assert not head.has(())
-    assert head.get((), -1) == -1
+    assert head.get((), default=-1) == -1
     with pytest.raises(KeyError):
         head.get(())
     with pytest.raises(KeyError):

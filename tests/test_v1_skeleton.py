@@ -35,7 +35,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # reads
     assert_type(get(m, "a.b"), Any)
-    assert_type(get(m, "a.b", 0), Any)
+    assert_type(get(m, "a.b", default=0), Any)
     assert_type(has(m, "a.b"), bool)
     assert_type(has_all(m, ["a", "b"]), bool)
 

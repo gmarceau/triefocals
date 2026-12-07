@@ -152,7 +152,7 @@ def test_at_brackets_with_a_path_like_raises(p: Any) -> None:
 
 def pops(do_pop: Callable[..., Any]) -> list[Outcome]:
     """``pop`` without and with a default."""
-    return [outcome(lambda: do_pop()), outcome(lambda: do_pop(DEFAULT))]
+    return [outcome(lambda: do_pop()), outcome(lambda: do_pop(default=DEFAULT))]
 
 
 def focus_ops(f: Focus[Any, Any]) -> list[Outcome]:
@@ -160,13 +160,13 @@ def focus_ops(f: Focus[Any, Any]) -> list[Outcome]:
 
 
 def raw_ops(s: Any, p: Any) -> list[Outcome]:
-    return [raw_op(op, s, p) for op in OPS] + pops(lambda *d: pop(s, p, *d))
+    return [raw_op(op, s, p) for op in OPS] + pops(lambda **d: pop(s, p, **d))
 
 
 def lens_ops(s: Any, lens: Lens[Any, Any]) -> list[Outcome]:
     """Every op through the lens method and through the free function: they must agree."""
-    by_method = [lens_method_op(op, s, lens) for op in OPS] + pops(lambda *d: lens.pop(s, *d))
-    by_free = [lens_free_op(op, s, lens) for op in OPS] + pops(lambda *d: pop(s, lens, *d))
+    by_method = [lens_method_op(op, s, lens) for op in OPS] + pops(lambda **d: lens.pop(s, **d))
+    by_free = [lens_free_op(op, s, lens) for op in OPS] + pops(lambda **d: pop(s, lens, **d))
     assert by_method == by_free
     return by_method
 

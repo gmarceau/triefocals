@@ -146,7 +146,7 @@ def test_has_false_exactly_when_get_raises(case: tuple[Any, Spelling]) -> None:
 def test_has_false_exactly_when_get_returns_default(case: tuple[Any, Spelling]) -> None:
     s, p = case
     sentinel = object()
-    assert has(s, p) is (get(s, p, sentinel) is not sentinel)
+    assert has(s, p) is (get(s, p, default=sentinel) is not sentinel)
 
 
 @given(existing_case())

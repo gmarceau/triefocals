@@ -111,7 +111,7 @@ LEG = at(TRIPS) / "A" / "B"
 def test_reads() -> None:
     assert LEG.get() == Totals(10, 1)
     assert LEG.has() and not (at(TRIPS) / "X").has()
-    assert (at(TRIPS) / "X" / "Y").get(None) is None
+    assert (at(TRIPS) / "X" / "Y").get(default=None) is None
     with pytest.raises(KeyError):
         (at(TRIPS) / "X").get()
 
@@ -166,7 +166,7 @@ def test_a_focus_is_stale_after_a_write() -> None:
 def test_each_op_agrees_with_lens_and_free_functions(focus: Focus[Any, Any], lens: Lens[Any, Any]) -> None:
     s = TRIPS
     assert focus.lens == lens
-    assert focus.get(None) == lens.get(s, None) == get(s, lens, None)
+    assert focus.get(default=None) == lens.get(s, default=None) == get(s, lens, default=None)
     assert focus.has() == lens.has(s)
     assert focus.set(Totals(7, 7)) == lens.set(s, Totals(7, 7)) == set_(s, lens, Totals(7, 7))
     inc = lambda t: Totals(t.total + 1, t.count) if isinstance(t, Totals) else t + 1  # noqa: E731
@@ -387,7 +387,7 @@ def test_write_through_a_missing_record_parent_raises_key_error(write: Callable[
 def test_missing_record_parent_no_change_cases_keep_identity() -> None:
     assert _rec_missing().merge() is R  # no sources: nothing to write
     assert unset(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x)) is R
-    assert _rec_missing().get(None) is None
+    assert _rec_missing().get(default=None) is None
 
 
 def test_present_record_parent_writes_and_merges_as_before() -> None:

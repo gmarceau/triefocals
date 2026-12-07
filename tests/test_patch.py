@@ -41,8 +41,8 @@ def test_methods_work_after_import() -> None:
         import triefocals.patch
 
         assert m.get_path("a.b") == 1
-        assert m.get_path("a.zz", 7) == 7
-        assert m.get_path("a.zz", None) is None
+        assert m.get_path("a.zz", default=7) == 7
+        assert m.get_path("a.zz", default=None) is None
         try:
             m.get_path("a.zz")
         except KeyError:

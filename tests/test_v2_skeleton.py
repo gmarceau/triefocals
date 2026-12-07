@@ -18,7 +18,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     m: Map[str, Map[str, int]] = Map()
 
     assert_type(get_path(m, "a.b"), Any)
-    assert_type(get_path(m, ["a", "b"], 0), Any)
+    assert_type(get_path(m, ["a", "b"], default=0), Any)
     assert_type(has_path(m, "a.b"), bool)
     assert_type(set_path(m, "a.b", 1), Map[Any, Any])
     assert_type(update_path(m, "a.b", lambda n: n + 1), Map[Any, Any])

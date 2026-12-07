@@ -100,9 +100,9 @@ def test_near_paths(data: st.DataObject, s: Any) -> None:
     if n:
         assert is_container(focus) and not is_record(focus)
         assert not has(s, list(toks))
-        assert get(s, list(toks), MISS) is MISS
+        assert get(s, list(toks), default=MISS) is MISS
         for name, sp in spellings(toks, s).items():
-            assert get(s, sp, MISS) is MISS, name
+            assert get(s, sp, default=MISS) is MISS, name
     elif toks:
         assert get(s, list(toks)) == focus
 
@@ -111,15 +111,15 @@ def test_near_paths(data: st.DataObject, s: Any) -> None:
 def test_any_path_spellings_agree_with_the_token_list(s: Any, toks: list[Token]) -> None:
     """Even across None, leaves and records, every spelling reads like the list."""
     try:
-        want = get(s, list(toks), MISS)
+        want = get(s, list(toks), default=MISS)
     except Exception as e:  # noqa: BLE001 - the spellings must fail the same way
         for sp in spellings(toks, s).values():
             with pytest.raises(type(e)):
-                get(s, sp, MISS)
+                get(s, sp, default=MISS)
         return
     assert len(toks) <= MAX_PATH_LEN
     for name, sp in spellings(toks, s).items():
-        got = get(s, sp, MISS)
+        got = get(s, sp, default=MISS)
         assert got is want if want is MISS else got == want, name
 
 

@@ -51,7 +51,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(counts.key("apples"), Lens[Map[str, Any], int])
     apples = at[Inventory].path("counts.apples", int)
     assert_type(apples.get(inv), int)
-    assert_type(apples.get(inv, None), int | None)
+    assert_type(apples.get(inv, default=None), int | None)
     assert_type(apples.set(inv, 3), Inventory)
     assert_type(apples.update(inv, lambda n: n + 1, default=0), Inventory)
     assert_type(get(inv, apples), int)

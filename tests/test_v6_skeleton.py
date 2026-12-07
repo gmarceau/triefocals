@@ -119,7 +119,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     names.set(org, 1)  # type: ignore[arg-type]
     names.update(org, lambda n: len(n))  # type: ignore[arg-type, return-value]
     set_(org, names, 1)  # type: ignore[misc]  # A can't be both str and int
-    get(org, names, "default")  # type: ignore[call-overload]  # no default with a Traversal
+    get(org, names, default="default")  # type: ignore[call-overload]  # no default with a Traversal
     check_traversal_laws(names, org, 1, 2)  # type: ignore[misc]
     _: Lens[Org, User] = users.then(each_user)  # type: ignore[assignment]
 

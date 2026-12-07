@@ -69,7 +69,7 @@ class SnapshotArray:
 
     def get(self, index: int, snap_id: int) -> int:
         _check_index(index, self.length)
-        return (at(self.snaps.get(snap_id)) / index).get(0)  # untaken snap_id: IndexError
+        return (at(self.snaps.get(snap_id)) / index).get(default=0)  # untaken snap_id: IndexError
 
 
 # -- test helpers ----------------------------------------------------------------

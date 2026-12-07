@@ -146,7 +146,7 @@ def test_get(case: tuple[Any, list[Token], Spelling]) -> None:
 def test_get_with_default(case: tuple[Any, list[Token], Spelling]) -> None:
     s, _, p = case
     assert_equivalent(
-        _run(lambda: tf.get(freeze(s), p, DEFAULT)), _run(lambda: tf.get(s, p, DEFAULT))
+        _run(lambda: tf.get(freeze(s), p, default=DEFAULT)), _run(lambda: tf.get(s, p, default=DEFAULT))
     )
 
 

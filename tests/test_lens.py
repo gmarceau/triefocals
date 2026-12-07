@@ -131,8 +131,8 @@ def test_optics_are_hashable_values() -> None:
 def test_get() -> None:
     m = Map(a=Map(b=1))
     assert AB.get(m) == 1
-    assert AB.get(Map(a=Map()), 0) == 0
-    assert ABX.get(Map(a=None), None) is None
+    assert AB.get(Map(a=Map()), default=0) == 0
+    assert ABX.get(Map(a=None), default=None) is None
     with pytest.raises(KeyError):
         AB.get(Map(a=Map()))
     with pytest.raises(KeyError):
@@ -141,7 +141,7 @@ def test_get() -> None:
     assert at().get(m) is m
     assert path("b[1]").get(Map(b=(5, 6))) == 6
     assert at().index(-1).get((1, 2, 3)) == 3
-    assert at().index(-9).get((1, 2), "d") == "d"
+    assert at().index(-9).get((1, 2), default="d") == "d"
     assert at().key(3).get(Map({3: "x"})) == "x"
     assert at().attr("x").get(Point(1, 2)) == 1
 
@@ -252,7 +252,7 @@ def test_free_functions_match_lens_and_raw_path(s: Any) -> None:
             return KeyError
 
     assert outcome(lambda: get(s, lens)) == outcome(lambda: lens.get(s)) == outcome(lambda: get(s, "a.b"))
-    assert get(s, lens, "d") == lens.get(s, "d") == get(s, "a.b", "d")
+    assert get(s, lens, default="d") == lens.get(s, default="d") == get(s, "a.b", default="d")
     assert has(s, lens) == lens.has(s) == has(s, "a.b") == pydash.has(s, "a.b")
     assert has_all(s, lens) == lens.has_all(s)
     assert set_(s, lens, 7) == lens.set(s, 7) == set_(s, "a.b", 7)
@@ -262,7 +262,7 @@ def test_free_functions_match_lens_and_raw_path(s: Any) -> None:
 
 
 def test_free_get_none_default_is_real() -> None:
-    assert get(Map(), path("a"), None) is None
+    assert get(Map(), path("a"), default=None) is None
     with pytest.raises(KeyError):
         get(Map(), path("a"))
 

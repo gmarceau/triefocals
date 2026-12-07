@@ -214,10 +214,10 @@ class Lens[S, A](_Optic):
     @overload
     def get(self, s: S) -> A: ...
     @overload
-    def get[D](self, s: S, default: D) -> A | D: ...
+    def get[D](self, s: S, *, default: D) -> A | D: ...
     # The runtime implementation behind the overloads above (mypy checks callers
     # against those). NO_DEFAULT marks "no default passed", so None is a real default.
-    def get(self, s: S, default: object = NO_DEFAULT) -> object:
+    def get(self, s: S, *, default: object = NO_DEFAULT) -> object:
         """The focus in ``s``.
 
         Missing focus (absent key, index past the end, missing or ``None``
@@ -344,8 +344,8 @@ class Lens[S, A](_Optic):
     @overload
     def pop(self, s: S) -> tuple[A, S]: ...
     @overload
-    def pop[D](self, s: S, default: D) -> tuple[A | D, S]: ...
-    def pop(self, s: S, default: object = NO_DEFAULT) -> tuple[Any, S]:
+    def pop[D](self, s: S, *, default: D) -> tuple[A | D, S]: ...
+    def pop(self, s: S, *, default: object = NO_DEFAULT) -> tuple[Any, S]:
         """``(value, new_s)``: the focus and ``s`` without it, in one walk.
 
         ``get`` and :meth:`unset` combined: ``l.pop(s) == (l.get(s), l.unset(s))``.

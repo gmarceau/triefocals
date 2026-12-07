@@ -133,7 +133,7 @@ def run(op: str, s: Any, p: Any) -> Any:
         case "get":
             return tf.get(s, p)
         case "get_default":
-            return tf.get(s, p, DEFAULT)
+            return tf.get(s, p, default=DEFAULT)
         case "has":
             return tf.has(s, p)
         case "set":
@@ -147,7 +147,7 @@ def run(op: str, s: Any, p: Any) -> Any:
         case "pop":
             return tf.pop(s, p)
         case "pop_default":
-            return tf.pop(s, p, DEFAULT)
+            return tf.pop(s, p, default=DEFAULT)
     raise AssertionError(op)
 
 
@@ -198,7 +198,7 @@ def test_off_equals_on_unless_switch_sensitive(data: st.DataObject, op: str) -> 
             assert tf.unset(s, list(toks)) is s
     elif op == "pop_default":
         with tf.int_key_fallback(False):
-            value, rest = tf.pop(s, list(toks), DEFAULT)
+            value, rest = tf.pop(s, list(toks), default=DEFAULT)
         assert value is DEFAULT and rest is s
     else:
         written = VALUE if op == "set" else mark(DEFAULT)
@@ -243,7 +243,7 @@ def focus_run(op: str, f: Focus[Any, Any]) -> Any:
         case "get":
             return f.get()
         case "get_default":
-            return f.get(DEFAULT)
+            return f.get(default=DEFAULT)
         case "has":
             return f.has()
         case "set":
@@ -257,7 +257,7 @@ def focus_run(op: str, f: Focus[Any, Any]) -> Any:
         case "pop":
             return f.pop()
         case "pop_default":
-            return f.pop(DEFAULT)
+            return f.pop(default=DEFAULT)
     raise AssertionError(op)
 
 
@@ -266,7 +266,7 @@ def lens_run(op: str, s: Any, lens: Lens[Any, Any]) -> Any:
         case "get":
             return lens.get(s)
         case "get_default":
-            return lens.get(s, DEFAULT)
+            return lens.get(s, default=DEFAULT)
         case "has":
             return lens.has(s)
         case "set":
@@ -280,7 +280,7 @@ def lens_run(op: str, s: Any, lens: Lens[Any, Any]) -> Any:
         case "pop":
             return lens.pop(s)
         case "pop_default":
-            return lens.pop(s, DEFAULT)
+            return lens.pop(s, default=DEFAULT)
     raise AssertionError(op)
 
 
@@ -289,7 +289,7 @@ def patch_run(op: str, m: Any, p: Any) -> Any:
         case "get":
             return m.get_path(p)
         case "get_default":
-            return m.get_path(p, DEFAULT)
+            return m.get_path(p, default=DEFAULT)
         case "has":
             return m.has_path(p)
         case "set":
@@ -343,7 +343,7 @@ def test_slash_with_a_numeric_str_follows_the_switch() -> None:
     with tf.int_key_fallback(True):
         assert tf.get(m, at / "7") == "x"
     with tf.int_key_fallback(False):
-        assert tf.get(m, at / "7", None) is None
+        assert tf.get(m, at / "7", default=None) is None
 
 
 # ---- property: nested blocks restore

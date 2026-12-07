@@ -118,7 +118,7 @@ def raw_op(op: str, s: Any, p: PathLike) -> Outcome:
         case "get":
             return outcome(lambda: get(s, p))
         case "get_default":
-            return outcome(lambda: get(s, p, DEFAULT))
+            return outcome(lambda: get(s, p, default=DEFAULT))
         case "has":
             return outcome(lambda: has(s, p))
         case "set":
@@ -137,7 +137,7 @@ def lens_method_op(op: str, s: Any, lens: Lens[Any, Any]) -> Outcome:
         case "get":
             return outcome(lambda: lens.get(s))
         case "get_default":
-            return outcome(lambda: lens.get(s, DEFAULT))
+            return outcome(lambda: lens.get(s, default=DEFAULT))
         case "has":
             return outcome(lambda: lens.has(s))
         case "set":
@@ -156,7 +156,7 @@ def lens_free_op(op: str, s: Any, lens: Lens[Any, Any]) -> Outcome:
         case "get":
             return outcome(lambda: get(s, lens))
         case "get_default":
-            return outcome(lambda: get(s, lens, DEFAULT))
+            return outcome(lambda: get(s, lens, default=DEFAULT))
         case "has":
             return outcome(lambda: has(s, lens))
         case "set":

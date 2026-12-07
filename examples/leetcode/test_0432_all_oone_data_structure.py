@@ -65,7 +65,7 @@ class AllOne:
         self.buckets = b
 
     def inc(self, key: str) -> None:
-        old = (at(self.counts) / key).get(0)
+        old = (at(self.counts) / key).get(default=0)
         self._move(key, old, old + 1)
 
     def dec(self, key: str) -> None:

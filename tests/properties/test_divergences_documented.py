@@ -307,8 +307,8 @@ def check_get(data: Any, toks: list[Token], p: Any) -> None:
         assert expected is MISSING
         with pytest.raises(KeyError):
             tf.get(data, p)
-        assert tf.get(data, p, DEFAULT) == DEFAULT
-        assert tf.get(data, p, None) is None  # an explicit None is a real default
+        assert tf.get(data, p, default=DEFAULT) == DEFAULT
+        assert tf.get(data, p, default=None) is None  # an explicit None is a real default
         assert tf.has(data, p) is False
     else:
         # the one-way int(key) fallback: the same value pydash's base_get reads
@@ -613,7 +613,7 @@ def test_doc7_empty_path_is_the_whole_object() -> None:
 def test_doc8_missing_values_raise_without_a_default() -> None:
     with pytest.raises(KeyError):
         tf.get(Map(), "a")
-    assert tf.get(Map(), "a", None) is None
+    assert tf.get(Map(), "a", default=None) is None
     with pytest.raises(KeyError):
         tf.get(Map(a=None), "a.b")
     with pytest.raises(KeyError):
