@@ -3,30 +3,30 @@
 Design a cache of fixed capacity with O(1) ``get`` and ``put``; a ``put`` past
 capacity evicts the least recently used key.
 
-The whole cache is ONE ``immutables.Map`` of linked-list nodes keyed by cache
-key; pointers are cache KEYS, so every rewiring is a path write::
+The whole cache is ONE ``immutables.Map`` of linked-list ``Node`` records
+keyed by cache key; pointers are cache KEYS, so every rewiring is a write::
 
     Map({
-        HEAD: Map(prev=NIL, next=k1),               # sentinel, most recent side
-        k1:   Map(value=v1, prev=HEAD, next=k2),
+        HEAD: Node(prev=NIL, next=k1),              # sentinel, most recent side
+        k1:   Node(prev=HEAD, next=k2, value=v1),
         ...
-        TAIL: Map(prev=kn, next=NIL),               # sentinel, least recent side
+        TAIL: Node(prev=kn, next=NIL),              # sentinel, least recent side
     })
 
 What this shows:
 
 - ``tf.merge`` as a one-walk relinker: moving key ``k`` to the front is ONE
   ``tf.merge(nodes, unlink_source, to_front_source)``. Each source is a small
-  nested ``Map`` stating the after-state of the touched nodes; sources apply
-  left to right, and when two of them touch the same node the deep merge
-  combines the field writes. Insert and move are the same expression (a
-  missing key places the source node).
+  ``Map`` stating the after-state of the touched nodes: ``Map(next=n)``
+  overwrites one field of a ``Node``, a whole ``Node`` is placed for a key
+  that may be new. Sources apply left to right, and when two of them touch
+  the same node the deep merge combines the field writes. Insert and move
+  are the same expression.
 - Plain ``merge`` (not ``merge_with``): a source scalar REPLACES, which is
   exactly pointer assignment.
-- A value-bound focus and ``/`` for every pointer access:
-  ``(at(nodes) / k / "next").get()`` is typed ``int`` from ``nodes: Nodes``,
-  so reads need no annotations. Each ``/`` is one exact Map key, never
-  parsed. The sentinels are negative ints so the Map stays int-keyed.
+- Nodes are a frozen dataclass, so reads are plain attribute access
+  (``nodes[k].next``). The sentinels are negative ints so the Map stays
+  int-keyed.
 - What merge cannot do: delete. Eviction is ``(at(relinked) / lru).unset()``
   on the merged Map.
 
@@ -36,6 +36,7 @@ Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -48,24 +49,34 @@ HEAD = -1  # sentinel before the most recently used key
 TAIL = -2  # sentinel after the least recently used key
 NIL = -3  # the sentinels' outward pointers; never followed
 
-Nodes = Map[int, Map[str, int]]
+@dataclass(frozen=True)
+class Node:
+    prev: int
+    next: int
+    value: int = 0  # the sentinels carry no value
 
-EMPTY: Nodes = Map({HEAD: Map(prev=NIL, next=TAIL), TAIL: Map(prev=HEAD, next=NIL)})
+
+Nodes = Map[int, Node]
+# A merge source: per node, a Map of the fields to overwrite, or a whole Node
+# (needed for a key that may be new: a missing key gets the source as-is).
+Patch = Map[int, Map[str, int] | Node]
+
+EMPTY: Nodes = Map({HEAD: Node(prev=NIL, next=TAIL), TAIL: Node(prev=HEAD, next=NIL)})
 
 
 def _prev(nodes: Nodes, k: int) -> int:
-    return (at(nodes) / k / "prev").get()
+    return nodes[k].prev
 
 
 def _next(nodes: Nodes, k: int) -> int:
-    return (at(nodes) / k / "next").get()
+    return nodes[k].next
 
 
 def _value(nodes: Nodes, k: int) -> int:
-    return (at(nodes) / k / "value").get()
+    return nodes[k].value
 
 
-def _unlink(nodes: Nodes, k: int) -> Nodes:
+def _unlink(nodes: Nodes, k: int) -> Patch:
     """Merge source splicing k out: its neighbours point at each other."""
     p, n = _prev(nodes, k), _next(nodes, k)
     return Map({p: Map(next=n), n: Map(prev=p)})
@@ -80,9 +91,14 @@ def _first_after_unlink(nodes: Nodes, k: int) -> int:
     return _next(nodes, k) if _prev(nodes, k) == HEAD else _next(nodes, HEAD)
 
 
-def _to_front(k: int, value: int, first: int) -> Nodes:
+def _to_front(k: int, value: int, first: int) -> Patch:
     """Merge source placing k (with value) between HEAD and ``first``."""
-    return Map({HEAD: Map(next=k), k: Map(value=value, prev=HEAD, next=first), first: Map(prev=k)})
+    fields: dict[int, Map[str, int] | Node] = {
+        HEAD: Map(next=k),
+        k: Node(prev=HEAD, next=first, value=value),
+        first: Map(prev=k),
+    }
+    return Map(fields)
 
 
 class LRUCache:
@@ -147,7 +163,7 @@ class RefLRU:
 def order(c: LRUCache) -> list[int]:
     """Keys most- to least-recent, checking the forward and backward walks agree."""
     m = c.nodes
-    assert all(isinstance(node, Map) for node in m.values())  # no dict slipped in
+    assert all(isinstance(node, Node) for node in m.values())  # no Map placed as a node
     fwd, k = [], _next(m, HEAD)
     while k != TAIL:
         fwd.append(k)
@@ -245,7 +261,7 @@ def test_an_old_snapshot_is_untouched_and_restorable() -> None:
     c.put(2, 2)
     c.put(3, 3)
     assert snap == Map(
-        {HEAD: Map(prev=NIL, next=1), 1: Map(value=1, prev=HEAD, next=TAIL), TAIL: Map(prev=1, next=NIL)}
+        {HEAD: Node(prev=NIL, next=1), 1: Node(prev=HEAD, next=TAIL, value=1), TAIL: Node(prev=1, next=NIL)}
     )
     c.nodes = snap  # restore, then continue from it
     assert c.get(1) == 1 and c.get(2) == -1
@@ -259,7 +275,7 @@ def test_two_sources_touching_one_node_combine_their_fields() -> None:
         c.put(k, k)
     unlink, front = _unlink(c.nodes, 2), _to_front(2, 2, _first_after_unlink(c.nodes, 2))
     assert (at(unlink) / 1).get() == Map(next=3) and (at(front) / 1).get() == Map(prev=2)
-    assert (at(tf.merge(c.nodes, unlink, front)) / 1).get() == Map(value=1, prev=2, next=3)
+    assert (at(tf.merge(c.nodes, unlink, front)) / 1).get() == Node(prev=2, next=3, value=1)
 
 
 _ops = st.lists(st.tuples(st.booleans(), st.integers(0, 9), st.integers(0, 10**5)), max_size=60)

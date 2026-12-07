@@ -475,6 +475,14 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
     Membership is `(at(self.nodes) / key).has()` and eviction
     `(at(relinked) / lru).unset()`. Merges stay `tf.merge` (multi-source
     at the root).
+  - *2026-12-07, review (`triefocals-4az.50.6`):* nodes are a frozen
+    dataclass `Node(prev, next, value=0)`, so reads are `nodes[k].prev`.
+    Merge relinking is unchanged: a partial `Map(next=n)` source overwrites
+    one field of a `Node`, and `_to_front` places a whole `Node` for `k` (a
+    missing key gets its source as-is, so a partial Map there would land as
+    a Map). A source mixing partial Maps and Nodes needs a typed local: mypy
+    joins the dict display's values to `object`, even with the return type
+    as context.
 
 ## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
 
