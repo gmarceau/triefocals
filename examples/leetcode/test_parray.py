@@ -155,7 +155,7 @@ def test_parray_matches_a_list_reference(ops: list[tuple[str, int, int]]) -> Non
         if ref:
             assert arr.last() == ref[-1]
         history.append((arr, ref))
-    assert list(arr) == ref
+    assert list(arr) == ref and list(reversed(arr)) == ref[::-1]
     # Persistence: every older version still reads as its snapshot.
     for old, snap in history:
         assert list(old) == snap and old == PArray(snap)

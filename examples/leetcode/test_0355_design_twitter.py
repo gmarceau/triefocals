@@ -7,18 +7,20 @@ State, two ``immutables.Map`` attributes on the class::
 
     self.tweets:    Map[int uid -> Tweets]
     self.following: Map[int uid -> Following]
-    Tweets    = tuple[tuple[int time, int tweetId], ...]   # oldest first, <= 10
-    Following = Map[int followee -> bool]                  # a Map used as a set
+    Tweets    = PArray[tuple[int time, int tweetId]]   # oldest first
+    Following = Map[int followee -> bool]              # a Map used as a set
 
 What this shows:
 
 - A value-bound focus on each attribute, typed from its declaration:
   ``at(self.tweets) / uid`` is a ``Focus[Map[int, Tweets], Tweets]``.
-- Post as ``.update(..., default=())``: create-or-append in one call.
+- Post as ``.update(lambda ts: ts.append(tweet), default=PArray())``:
+  create-or-append in one call.
 - Follow as ``(at(self.following) / f / e).set(True)``, which creates the
   inner Map for a new follower; unfollow as ``.unset()``, where a missing
   path is a no-op - exactly LeetCode's semantics.
-- Reads with a default: ``(at(self.tweets) / u).get(())``.
+- The feed reads each timeline newest first, lazily: ``heapq.merge`` plus
+  ``islice`` touch only the 10 tweets it returns (and one per timeline).
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -31,10 +33,11 @@ import itertools
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from immutables import Map
+from parray import PArray
 
 from triefocals import at
 
-type Tweets = tuple[tuple[int, int], ...]
+type Tweets = PArray[tuple[int, int]]
 type Following = Map[int, bool]
 
 FEED = 10
@@ -49,11 +52,11 @@ class Twitter:
     def postTweet(self, userId: int, tweetId: int) -> None:
         self._clock += 1
         tweet = (self._clock, tweetId)
-        self.tweets = (at(self.tweets) / userId).update(lambda ts: (*ts, tweet)[-FEED:], default=())
+        self.tweets = (at(self.tweets) / userId).update(lambda ts: ts.append(tweet), default=PArray())
 
     def getNewsFeed(self, userId: int) -> list[int]:
         uids = {userId, *(at(self.following) / userId).get(Map())}
-        newest_first = (reversed((at(self.tweets) / u).get(())) for u in uids)
+        newest_first = (reversed((at(self.tweets) / u).get(PArray())) for u in uids)
         merged = heapq.merge(*newest_first, reverse=True)
         return [tid for _, tid in itertools.islice(merged, FEED)]
 
@@ -117,17 +120,15 @@ def test_unknown_users_and_noop_unfollows() -> None:
     assert tw.getNewsFeed(3) == []  # following someone who never posted
 
 
-def test_feed_interleaves_by_recency_and_each_user_keeps_ten() -> None:
+def test_feed_interleaves_by_recency_and_shows_ten() -> None:
     tw = Twitter()
     for i in range(15):
         tw.postTweet(1 + i % 2, i)  # tweet id 0 is ordinary
     tw.follow(1, 2)
     assert tw.getNewsFeed(1) == list(range(14, 4, -1))
     assert tw.getNewsFeed(2) == [13, 11, 9, 7, 5, 3, 1]
-    assert len(tw.tweets[1]) == 8
     for i in range(15, 30):
         tw.postTweet(1, i)
-    assert len(tw.tweets[1]) == FEED  # capped on post
     assert tw.getNewsFeed(1) == list(range(29, 19, -1))
 
 

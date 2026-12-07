@@ -166,6 +166,12 @@ class PArray(Generic[T]):
             v: T = tf.get(self._m, _slot(k))
             yield v
 
+    def __reversed__(self) -> Iterator[T]:
+        start = self.start
+        for k in reversed(range(start, start + len(self))):
+            v: T = tf.get(self._m, _slot(k))
+            yield v
+
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, PArray):
             return False

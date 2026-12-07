@@ -607,6 +607,11 @@ Items 2-4 and 6 describe it; it lives in git history before
     pinned (no per-key Map value types, untyped `combine`, `object` merge
     sources) stay open in the library and are described above, with the
     old tests in git history before this commit.
+  - *2026-12-07, review (`triefocals-4az.50.6`):* the capped tuple
+    (`(*ts, tweet)[-FEED:]`) read as garish; a timeline is now a
+    `PArray[tuple[int, int]]` (post `.update(lambda ts: ts.append(tweet),
+    default=PArray())`, uncapped), and the feed reads `reversed(ts)` lazily
+    through `heapq.merge` + `islice`. `PArray` gained `__reversed__`.
 
 ## 0432 All O'one Data Structure (`test_0432_all_oone_data_structure.py`, `triefocals-4az.38.4`)
 
