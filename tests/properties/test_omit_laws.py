@@ -19,9 +19,8 @@ dict/list, records) and every path spelling:
 * every spelling of a path (token list, lens, dotted/bracket strings, bare int,
   ``path()``, ``at().path``, ``at() // ...``) gives the same ``omit`` result.
 
-A top-level namedtuple record is caught by the sequence rule (pydash parity, but
-it silently keeps the field ``unset`` refuses to remove): bug triefocals-5l3.17,
-pinned by the strict xfail at the bottom and skipped by the other laws.
+A top-level namedtuple is a record, not a sequence (triefocals-5l3.17): ``omit``
+follows ``unset`` on it (a field can't be removed) and ``omit_by`` raises.
 """
 
 from functools import partial, reduce
@@ -52,13 +51,6 @@ from strategies.paths import (
 )
 from test_lens_path_equivalence import Outcome, cases, outcome, tag
 from triefocals import omit, omit_by, set_, unset
-
-NT_BUG = "triefocals-5l3.17"
-
-
-def is_namedtuple(x: object) -> bool:
-    return isinstance(x, tuple) and is_record(x)
-
 
 def is_seq(x: object) -> bool:
     """A plain list/tuple (the containers ``omit`` turns into a Map at the top)."""
@@ -97,7 +89,7 @@ def multi_cases(draw: st.DrawFn) -> tuple[Any, list[list[Token]]]:
 
 def shallow(s: object, paths: list[list[Token]]) -> bool:
     """``omit`` switches ``s`` to a Map of its indices (every path one token)."""
-    return isinstance(s, (list, tuple)) and all(len(p) == 1 for p in paths)
+    return is_seq(s) and all(len(p) == 1 for p in paths)
 
 
 def unset_fold(s: Any, paths: list[list[Token]]) -> Outcome:
@@ -115,7 +107,6 @@ def unset_fold(s: Any, paths: list[list[Token]]) -> Outcome:
 @example((Map(a=Map(b=1), b=2), ["a", "b"]))  # wrapped: one path a.b, b stays
 def test_omit_one_path_is_unset(case: tuple[Any, list[Token]]) -> None:
     s, toks = case
-    assume(not is_namedtuple(s))  # triefocals-5l3.17
     got = outcome(lambda: omit(s, [list(toks)]))
     if shallow(s, [toks]):
         event("omit one path: sequence -> Map")
@@ -158,7 +149,6 @@ def test_trap_example() -> None:
 
 @given(containers())
 def test_omit_nothing(s: Any) -> None:
-    assume(not is_namedtuple(s))  # triefocals-5l3.17
     r = omit(s)
     if is_seq(s):
         assert isinstance(r, Map) and r is not s
@@ -175,7 +165,6 @@ def test_nothing_removed_is_s_itself_and_untouched_subtrees_are_shared(
     case: tuple[Any, list[list[Token]]],
 ) -> None:
     s, paths = case
-    assume(not is_namedtuple(s))  # triefocals-5l3.17
     before = tag(s)
     got = outcome(lambda: omit(s, [list(p) for p in paths]))
     assert tag(s) == before  # nothing mutated
@@ -319,7 +308,6 @@ def test_sequence_parent_then_child_hits_the_shifted_sibling() -> None:
 @given(multi_cases())
 def test_omit_is_the_unset_fold(case: tuple[Any, list[list[Token]]]) -> None:
     s, paths = case
-    assume(not is_namedtuple(s))  # triefocals-5l3.17
     want = unset_fold(s, paths)
     assert outcome(lambda: omit(s, *[[list(p)] for p in paths])) == want  # one arg per path
     assert outcome(lambda: omit(s, [list(p) for p in paths])) == want  # one list of paths
@@ -389,11 +377,18 @@ def test_omit_by_is_omit_of_flagged_keys(s: Any, drop: set[Token]) -> None:
 # ---- triefocals-5l3.17: a top-level namedtuple record is not a sequence
 
 
-@pytest.mark.xfail(strict=True, reason=NT_BUG)
 @given(st.builds(NTRec, a=values(8), b=values(8)), any_path(max_size=2))
-@example(NTRec(1, 2), ["a"])  # Map({0: 1, 1: 2}); unset raises TypeError
+@example(NTRec(1, 2), ["a"])  # was Map({0: 1, 1: 2}); unset raises TypeError
 @example(NTRec(1, 2), [])
 def test_omit_on_top_level_namedtuple_follows_unset(s: Any, toks: list[Token]) -> None:
     assert omit(s) is s
     if toks:
         assert outcome(lambda: omit(s, [list(toks)])) == outcome(lambda: unset(s, list(toks)))
+
+
+@given(st.builds(NTRec, a=values(8), b=values(8)))
+def test_omit_by_on_top_level_namedtuple_raises(s: Any) -> None:
+    with pytest.raises(TypeError):
+        omit_by(s, lambda v: True)
+    with pytest.raises(TypeError):
+        omit_by(s, lambda v: False)

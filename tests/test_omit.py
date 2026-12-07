@@ -101,11 +101,21 @@ def test_several_indexes_in_argument_order() -> None:
     assert tf.omit(data, "a.0.p", "a.0", "a.0.p") == {"a": [{}]}
 
 
+def test_top_level_namedtuple_is_a_record_not_a_sequence() -> None:
+    # triefocals-5l3.17: follows unset; pydash gives {1: 2}
+    p = P(1, 2)
+    assert tf.omit(p) is p
+    assert tf.omit(p, "z") is p  # missing path: nothing removed
+    with pytest.raises(TypeError, match="cannot remove field"):
+        tf.omit(p, 0)
+    with pytest.raises(TypeError, match="cannot remove field"):
+        tf.omit(p, "x")
+
+
 def test_top_level_sequence_gives_map_of_remaining_indices() -> None:
     assert tf.omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})
     assert tf.omit((1, 2, 3), 1) == Map({0: 1, 2: 3})
     assert tf.omit([1, 2, 3]) == Map({0: 1, 1: 2, 2: 3})  # even when nothing goes
-    assert tf.omit(P(1, 2), 0) == Map({1: 2})  # a namedtuple is a tuple here, as pydash
     assert tf.omit([1, 2], at / 0) == Map({1: 2})  # a one-step lens counts as one token
     # a deeper path keeps the sequence, shifting like unset
     assert tf.omit([[1, 2], 3], "0.0") == [[2], 3]
@@ -195,8 +205,10 @@ def test_omit_by_predicate_raising_propagates() -> None:
             tf.omit_by(obj, boom)
 
 
-def test_omit_by_namedtuple_is_a_tuple() -> None:
-    assert tf.omit_by(P(1, 2), lambda v: v == 1) == Map({1: 2})
+def test_omit_by_namedtuple_raises() -> None:
+    # a record, not a sequence (triefocals-5l3.17); pydash gives {1: 2}
+    with pytest.raises(TypeError):
+        tf.omit_by(P(1, 2), lambda v: v == 1)
 
 
 def test_omit_by_dict_subclass_kept() -> None:

@@ -8,13 +8,14 @@ one ``unset`` after another, in argument order. ``omit_by(obj, pred)`` is
 
 from collections.abc import Callable
 from functools import reduce
-from typing import Any, cast, overload
+from typing import Any, TypeIs, cast, overload
 
 import immutables
 from pydash import helpers as _pydash_helpers
 
 from triefocals import _containers
 from triefocals._api import unset
+from triefocals._containers import _is_namedtuple
 from triefocals._optics import Lens, Traversal
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE
@@ -27,6 +28,11 @@ _getargcount = cast("Callable[..., int]", _pydash_helpers.getargcount)
 type OmitArg = PathLike | tuple[Any, ...] | Lens[Any, Any] | Traversal[Any, Any]
 """One positional argument of :func:`omit`: a path, a lens or traversal, or a
 ``list``/``tuple`` of them (several paths, flattened one level like pydash)."""
+
+
+def _plain_sequence(obj: object) -> TypeIs[list[Any] | tuple[Any, ...]]:
+    """A ``list``/``tuple`` that isn't a namedtuple record."""
+    return isinstance(obj, (list, tuple)) and not _is_namedtuple(obj)
 
 
 def _one_token(p: object) -> bool:
@@ -61,13 +67,14 @@ def omit(obj: object, *paths: OmitArg) -> object:
     persistent analogue, an ``immutables.Map`` (``omit([1, 2, 3, 4], 0, 3) ==
     Map({1: 2, 2: 3})``), even when nothing is removed. With a deeper path the
     sequence stays a sequence, hence the ``Any`` return type for a sequence
-    ``obj``; ``obj``'s own type otherwise.
+    ``obj``; ``obj``'s own type otherwise. A namedtuple is a record, not a
+    sequence: it follows ``unset`` (a field can't be removed).
 
     >>> omit(Map(a=Map(b=1, c=2), d=3), "a.b", "d")
     immutables.Map({'a': immutables.Map({'c': 2})})
     """
     flat = [q for p in paths for q in (p if isinstance(p, (list, tuple)) else (p,))]
-    if isinstance(obj, (list, tuple)) and all(_one_token(p) for p in flat):
+    if _plain_sequence(obj) and all(_one_token(p) for p in flat):
         obj = immutables.Map(enumerate(obj))
     return reduce(lambda acc, p: unset(acc, cast("Any", p)), flat, obj)
 
@@ -98,7 +105,8 @@ def omit_by(obj: object, predicate: Callable[..., object]) -> object:
     ``Map`` and a ``dict`` a ``dict`` (its type kept), rebuilt once, and ``obj``
     itself when nothing is dropped. A ``list``/``tuple`` gives, like pydash's dict
     of the remaining indices, an ``immutables.Map`` of them (``omit_by([1, "x",
-    3], is_int) == Map({1: "x"})``). Unlike pydash, ``predicate`` must be callable
+    3], is_int) == Map({1: "x"})``). A record (namedtuple, dataclass) has no
+    removable fields: ``TypeError``. Unlike pydash, ``predicate`` must be callable
     (``TypeError`` otherwise): pass paths to :func:`omit`.
 
     >>> omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int))
@@ -107,7 +115,9 @@ def omit_by(obj: object, predicate: Callable[..., object]) -> object:
     if not callable(predicate):
         raise TypeError(f"omit_by needs a callable predicate, got {predicate!r}; use omit for paths")
     argcount = _getargcount(predicate, maxargs=2)
-    if isinstance(obj, (list, tuple)):
+    if _is_namedtuple(obj):
+        raise TypeError(f"omit_by can't remove fields from a {type(obj).__name__} record")
+    if _plain_sequence(obj):
         return immutables.Map(
             (i, v) for i, v in enumerate(obj) if not _callit(predicate, v, i, argcount=argcount)
         )
