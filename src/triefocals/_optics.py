@@ -66,7 +66,9 @@ Typing
   need the builtins must spell ``builtins.set[...]``.
 
 Later verticals extend this module in place: ``.find``/``.find_last`` (V7),
-``customizer=`` on ``set``/``update`` (V8), the builder-chain repr (V9).
+``customizer=`` on ``set``/``update`` (V8), the builder-chain repr (V9:
+``_repr.render_optic``, installed as ``_Optic.__repr__`` by triefocals-4az.14.1;
+until then optics keep the dataclass repr).
 """
 
 from __future__ import annotations
