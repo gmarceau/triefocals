@@ -87,9 +87,9 @@ assert unset(m, "a.zzz") is m
 `omit(obj, *paths)` removes several paths in one call, and `omit_by(obj, pred)`
 removes the top-level entries where `pred(value)` or `pred(value, key)` is
 truthy, as pydash's `omit`/`omit_by`. A list argument is several paths, as in
-pydash (`omit(m, ["a", "c"])`). The containers on a shared prefix are rebuilt
-once, and nothing removed returns `obj` itself. Indexes into one sequence apply
-in argument order, each after the previous shift. A top-level `list`/`tuple`
+pydash (`omit(m, ["a", "c"])`). Like pydash, `omit` is one `unset` per path in
+argument order, so indexes into one sequence apply each after the previous
+shift, and nothing removed returns `obj` itself. A top-level `list`/`tuple`
 with one-token paths becomes an `immutables.Map` of the remaining indices,
 where pydash gives a `dict`.
 
