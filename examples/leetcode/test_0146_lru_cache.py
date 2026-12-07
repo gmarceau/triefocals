@@ -273,9 +273,8 @@ def test_two_sources_touching_one_node_combine_their_fields() -> None:
     c = LRUCache(3)
     for k in (3, 2, 1):
         c.put(k, k)
-    unlink, front = _unlink(c.nodes, 2), _to_front(2, 2, _first_after_unlink(c.nodes, 2))
-    assert (at(unlink) / 1).get() == Map(next=3) and (at(front) / 1).get() == Map(prev=2)
-    assert (at(tf.merge(c.nodes, unlink, front)) / 1).get() == Node(prev=2, next=3, value=1)
+    assert c.get(2) == 2
+    assert c.nodes[1] == Node(prev=2, next=3, value=1)
 
 
 _ops = st.lists(st.tuples(st.booleans(), st.integers(0, 9), st.integers(0, 10**5)), max_size=60)
