@@ -64,21 +64,9 @@ Patch = Map[int, Map[str, int] | Node]
 EMPTY: Nodes = Map({HEAD: Node(prev=NIL, next=TAIL), TAIL: Node(prev=HEAD, next=NIL)})
 
 
-def _prev(nodes: Nodes, k: int) -> int:
-    return nodes[k].prev
-
-
-def _next(nodes: Nodes, k: int) -> int:
-    return nodes[k].next
-
-
-def _value(nodes: Nodes, k: int) -> int:
-    return nodes[k].value
-
-
 def _unlink(nodes: Nodes, k: int) -> Patch:
     """Merge source splicing k out: its neighbours point at each other."""
-    p, n = _prev(nodes, k), _next(nodes, k)
+    p, n = nodes[k].prev, nodes[k].next
     return Map({p: Map(next=n), n: Map(prev=p)})
 
 
@@ -88,7 +76,7 @@ def _first_after_unlink(nodes: Nodes, k: int) -> int:
     Both merge sources are computed from the OLD nodes (a batched write sees
     one snapshot), so when k is itself first the new first is k's successor.
     """
-    return _next(nodes, k) if _prev(nodes, k) == HEAD else _next(nodes, HEAD)
+    return nodes[k].next if nodes[k].prev == HEAD else nodes[HEAD].next
 
 
 def _to_front(k: int, value: int, first: int) -> Patch:
@@ -112,7 +100,7 @@ class LRUCache:
     def get(self, key: int) -> int:
         if not (at(self.nodes) / key).has():
             return -1
-        v = _value(self.nodes, key)
+        v = self.nodes[key].value
         self._touch(key, v)
         return v
 
@@ -120,10 +108,10 @@ class LRUCache:
         if (at(self.nodes) / key).has():
             self._touch(key, value)
         elif len(self) < self.capacity:
-            first = _next(self.nodes, HEAD)
+            first = self.nodes[HEAD].next
             self.nodes = tf.merge(self.nodes, _to_front(key, value, first))
         else:
-            lru = _prev(self.nodes, TAIL)
+            lru = self.nodes[TAIL].prev
             first = _first_after_unlink(self.nodes, lru)
             relinked = tf.merge(self.nodes, _unlink(self.nodes, lru), _to_front(key, value, first))
             self.nodes = (at(relinked) / lru).unset()  # merge cannot delete
@@ -164,15 +152,15 @@ def order(c: LRUCache) -> list[int]:
     """Keys most- to least-recent, checking the forward and backward walks agree."""
     m = c.nodes
     assert all(isinstance(node, Node) for node in m.values())  # no Map placed as a node
-    fwd, k = [], _next(m, HEAD)
+    fwd, k = [], m[HEAD].next
     while k != TAIL:
         fwd.append(k)
-        assert _next(m, _prev(m, k)) == k
-        k = _next(m, k)
-    back, k = [], _prev(m, TAIL)
+        assert m[m[k].prev].next == k
+        k = m[k].next
+    back, k = [], m[TAIL].prev
     while k != HEAD:
         back.append(k)
-        k = _prev(m, k)
+        k = m[k].prev
     assert fwd == back[::-1] and len(fwd) == len(m) - 2 <= c.capacity
     return fwd
 
