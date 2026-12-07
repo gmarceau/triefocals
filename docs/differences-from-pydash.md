@@ -329,3 +329,59 @@ for word in ("moneypot", "monitor", "mouse", "mousepad"):
     t = merge_with(t, Map(w=(word,)), combine=lambda d, s: tuple(sorted(set(d) | set(s)))[:3])
 assert t == Map(w=("mobile", "moneypot", "monitor"))  # capped during construction
 ```
+
+## 12. Smaller differences at the edges
+
+These follow from the sections above. They are listed so that nothing found
+by the side-by-side pydash test (`tests/properties/test_divergence.py`) is
+left off this page.
+
+- **`unset` steps through records the way `get` does** (section 5). pydash's
+  `unset` only subscripts, so it can't step through a namedtuple or dataclass
+  field by name and does nothing. triefocals resolves each segment as `get`
+  does, so it removes the key.
+- **The second `'0'` key turns up at intermediates as well** (section 5). pydash
+  `set_` adds the string key `'0'` next to an existing int key `0` at an
+  intermediate as well as at the leaf, and the write lands in the new branch.
+  triefocals writes into the existing branch.
+- **A name that isn't a field raises** (section 3). On a mutable dataclass,
+  pydash `set_` uses `setattr` to add a new attribute. triefocals rebuilds
+  records and doesn't mutate them, so a name that isn't a field raises
+  `TypeError`.
+- **`unset` of a character raises** (sections 3 and 6). A `str` is a value and
+  you can't delete from it, so `unset` of one of its characters raises
+  `TypeError`. pydash returns `False`.
+- **Exception types differ when both raise.** Writing below an int or str leaf
+  raises `TypeError` in triefocals and `AttributeError` in pydash. `update` of
+  a missing leaf below a non-container raises `KeyError` (section 8) where
+  pydash raises `AttributeError`. Catch the triefocals types.
+
+```python
+import dataclasses
+from collections import namedtuple
+
+import pytest
+
+from triefocals import set_, unset, update
+
+NT = namedtuple("NT", "x y")
+assert unset({"a": NT({"x": 1}, 2)}, ["a", "x", "x"]) == {"a": NT({}, 2)}  # pydash: no-op
+
+assert set_({"a": {0: {"b": 1}}}, "a.0.b", 2) == {"a": {0: {"b": 2}}}
+# pydash: {"a": {0: {"b": 1}, "0": {"b": 2}}}
+
+
+@dataclasses.dataclass
+class Mut:
+    w: int
+
+
+with pytest.raises(TypeError):
+    set_({"a": Mut(1)}, "a.z", 2)  # pydash: setattr(a, "z", 2)
+with pytest.raises(TypeError):
+    unset({"a": "xy"}, "a.0")  # pydash: False
+with pytest.raises(TypeError):
+    set_({"a": 1}, "a.b", 2)  # pydash: AttributeError
+with pytest.raises(KeyError):
+    update({"a": 1}, "a.b", lambda n: n)  # pydash: AttributeError
+```

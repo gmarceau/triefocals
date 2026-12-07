@@ -17,8 +17,8 @@ What each class asserts (doc section in brackets):
 - ``immutable-write`` [3]: the write succeeds, and every ``tuple``, namedtuple
   and frozen dataclass on the path keeps its type; ``unset`` removes the element
   from a ``tuple`` (later ones shift down).
-- ``leaf-write`` [3], ``unset-field`` [6]: ``TypeError``.
-- ``slot-difference`` [5]: wherever a ``str`` token read an int key through the
+- ``leaf-write`` [3, 12], ``unset-field`` [6]: ``TypeError``.
+- ``slot-difference`` [5, 12]: wherever a ``str`` token read an int key through the
   ``int(key)`` fallback, the result's dict/Map has the same keys as before (no
   second ``'0'`` key) and the write landed on the int key; if that int key
   leads somewhere the rest of the write can't go (a scalar, a str, a
