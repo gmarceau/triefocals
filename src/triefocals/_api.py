@@ -96,6 +96,13 @@ def _is_type_form(v: object) -> bool:
     )
 
 
+def _path_hint(p: str | int | list[Any]) -> str:
+    """How to spell ``p`` as a path (and, when it is hashable, as one exact key),
+    for the ``TypeError`` of ``at(p)`` / ``at[p]``. A list can't be a key."""
+    hint = f"For a lens over a raw path use at // {p!r} or path({p!r})"
+    return hint + "." if isinstance(p, list) else f"{hint}; for one exact key, at / {p!r}."
+
+
 class UseAtBracketsForAType:
     """What mypy infers for ``at(T)`` with a type: no operations, so ``at(T) / k`` or
     ``at(T).get(s)`` is a static error naming this class. The runtime raises
@@ -144,11 +151,7 @@ class _At:
     @staticmethod
     def _root(tp: object, spelling: str) -> Lens[Any, Any]:
         if isinstance(tp, (str, int, list)):
-            raise TypeError(
-                f"{spelling} takes a type, not a path: got {tp!r}. "
-                f"For a lens over a raw path use at // {tp!r} or path({tp!r}); "
-                f"for one exact key, at / {tp!r}."
-            )
+            raise TypeError(f"{spelling} takes a type, not a path: got {tp!r}. {_path_hint(tp)}")
         return Lens((), root=tp)
 
     @overload
@@ -168,11 +171,14 @@ class _At:
             name = v.__qualname__ if isinstance(v, type) else repr(v)
             raise TypeError(f"at() takes a value, not a type: got {name}. For a lens over a type use at[{name}].")
         if isinstance(v, (str, int, list)):
-            raise TypeError(
-                f"at() takes a value to focus, not a path: got {v!r}. "
-                f"For a lens over a raw path use at // {v!r} or path({v!r}); "
-                f"for one exact key, at / {v!r}."
-            )
+            if isinstance(v, list):
+                meant_value = (
+                    "To focus a list value, pass it as a tuple, at(tuple(xs)), or call the "
+                    "functions on raw paths, e.g. set_(xs, 0, v)."
+                )
+            else:
+                meant_value = f"A value of type {type(v).__name__} has nothing inside to focus."
+            raise TypeError(f"at() takes a value to focus, not a path: got {v!r}. {_path_hint(v)} {meant_value}")
         return focus_root(v)
 
     @overload

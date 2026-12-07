@@ -90,6 +90,18 @@ def test_at_value_rejects_path_likes(bad: Any) -> None:
         at(bad)
 
 
+def test_at_list_value_hint() -> None:
+    """A list can't be a key, so the hint offers no ``at / [..]``; it says how to
+    focus a list value instead (a tuple, or the raw-path functions)."""
+    with pytest.raises(TypeError) as exc:
+        at([1, 2])
+    msg = str(exc.value)
+    assert "at / " not in msg
+    assert "at(tuple(xs))" in msg and "set_(xs, 0, v)" in msg
+    with pytest.raises(TypeError, match=r"for one exact key, at / 'grid'\. A value of type str has nothing inside"):
+        at("grid")
+
+
 # ---- ops: each is the lens op on obj
 
 
