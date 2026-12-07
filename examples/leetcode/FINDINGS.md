@@ -410,11 +410,9 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   **146**: every access is single-shot, and the relinker is a root-level
   multi-key `tf.merge`; `(at(m) / p / "next").set(n)` is no clearer than
   `tf.set_(m, NODES / p / "next", n)`, and the `NODES` root reads as a
-  schema name. **1146**: state is `Map[str, Any]`, and the annotated field
-  lenses `CUR`/`SNAPS`/`SNAP_ID`/`HIST` are its schema. `at(self._state) /
-  "cur"` focuses `Any`, so a typed Focus needs `at(self._state) / CUR /
-  i`, which is longer than `tf.set_(self._state, CUR / i, v)` for no gain.
-  It wants records (`triefocals-4az.51`). **432, 341, 1476, 199, 1268,
+  schema name. **1146**: was `Map[str, Any]` with annotated field lenses;
+  later ported to plain attributes `self.cur` / `self.snaps` with
+  `at(self.x) / k` (`triefocals-4az.50.8`, its item 9). **432, 341, 1476, 199, 1268,
   `parray.py`**: untyped or raw-path state (`Map[str, Any]`/`Any`
   roots, int/token-list paths, record fields via `//`); a focus over `Any`
   types nothing, and swapping `tf.get(s, p)` for `(at(s) // p).get()` only
@@ -684,6 +682,17 @@ example, the best one. Item 2 describes it; it lives in git history before
    against the field types too). `validate` keeps raw reads on purpose: it
    checks what is stored, not what the lens claims. Still no record type for
    the root (0355 item 1).
+9. *2026-12-07, class-is-the-record port (`triefocals-4az.50.8`):* item 8's
+   `State = Map[str, Any]` and its `CUR`/`SNAPS` field lenses are gone. The
+   class itself is the record: `self.cur: Arr` and `self.snaps: Map[int,
+   Arr]`, addressed with a value-bound focus: set is `(at(self.cur) /
+   i).set(v)` (`.unset()` for 0), snap is `(at(self.snaps) / sid).set(
+   self.cur)` with `sid = len(self.snaps)`, get is `(at(self.snaps) /
+   snap_id / i).get(0)`. No `Any`, no annotations at the read sites, no
+   schema constants; the attributes' declared types do the typing. The
+   no-record-type problem (item 7) disappears for this example rather than
+   being solved: plain instance attributes are the record. `validate` checks
+   the two attributes. Items 1, 3, 4 and 6 stand unchanged.
 
 ## 1476 Subrectangle Queries (`test_1476_subrectangle_queries.py`, `triefocals-4az.38.6`)
 
