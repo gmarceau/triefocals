@@ -722,6 +722,12 @@ example, the best one. Item 2 describes it; it lives in git history before
    no-record-type problem (item 7) disappears for this example rather than
    being solved: plain instance attributes are the record. `validate` checks
    the two attributes. Items 1, 3, 4 and 6 stand unchanged.
+- *2026-12-07, review (`triefocals-4az.50.6`):* snapshot ids are dense and
+  append-only, so `self.snaps` is a `PArray[Arr]`: snap is
+  `self.snaps.append(self.cur)`, get is `(at(self.snaps.get(snap_id)) /
+  i).get(0)`, and an untaken `snap_id` raises from `PArray.get`, replacing
+  the hand-written check (and the "default covers any missing segment"
+  test). `cur` stays a sparse Map: a PArray is dense by design.
 
 ## 1476 Subrectangle Queries (`test_1476_subrectangle_queries.py`, `triefocals-4az.38.6`)
 

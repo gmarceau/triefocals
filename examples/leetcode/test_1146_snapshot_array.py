@@ -7,14 +7,14 @@ that snapshot.
 ``SnapshotArray`` - the persistence solution the library makes natural. The
 class itself is the record::
 
-    self.cur: Map[int index -> int val]                     # sparse: missing = 0
-    self.snaps: Map[int snap_id -> Map[int index -> int val]]
+    self.cur: Map[int index -> int val]       # sparse: missing = 0
+    self.snaps: PArray[Map[int index -> int val]]   # indexed by snap_id
 
 * set  = ``(at(self.cur) / i).set(v)`` (``.unset()`` when v == 0, so equal
   arrays are equal Maps)
-* snap = ``(at(self.snaps) / n).set(self.cur)`` - the snapshot KEEPS the
-  current Map object: no copy, structural sharing.
-* get  = ``(at(self.snaps) / snap_id / i).get(0)``
+* snap = ``self.snaps.append(self.cur)`` - the snapshot KEEPS the current
+  Map object: no copy, structural sharing.
+* get  = ``(at(self.snaps.get(snap_id)) / i).get(0)``
 
 What this shows:
 
@@ -23,9 +23,8 @@ What this shows:
   store the very same object, and a later set leaves snapshots untouched.
 - ``set`` of an unchanged value and ``unset`` of a missing key return the
   SAME Map, so sharing survives no-op writes.
-- ``get(0)`` as the sparse read - and its catch: the default covers ANY
-  missing segment, so an untaken ``snap_id`` would also read 0. The class
-  checks bounds before reading.
+- ``get(0)`` as the sparse read; an untaken ``snap_id`` raises from
+  ``PArray.get`` instead of reading 0.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -36,6 +35,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from immutables import Map
+from parray import PArray
 from pydantic import TypeAdapter
 
 from triefocals import at
@@ -54,7 +54,7 @@ class SnapshotArray:
     def __init__(self, length: int) -> None:
         self.length = length  # constructor constant for bounds checks only
         self.cur: Arr = Map()
-        self.snaps: Map[int, Arr] = Map()
+        self.snaps: PArray[Arr] = PArray()
 
     def set(self, index: int, val: int) -> None:
         _check_index(index, self.length)
@@ -64,27 +64,23 @@ class SnapshotArray:
             self.cur = (at(self.cur) / index).set(val)
 
     def snap(self) -> int:
-        sid = len(self.snaps)
-        self.snaps = (at(self.snaps) / sid).set(self.cur)
-        return sid
+        self.snaps = self.snaps.append(self.cur)
+        return len(self.snaps) - 1
 
     def get(self, index: int, snap_id: int) -> int:
         _check_index(index, self.length)
-        if not 0 <= snap_id < len(self.snaps):  # get(0) would hide this
-            raise IndexError(f"snap_id {snap_id} not taken yet")
-        return (at(self.snaps) / snap_id / index).get(0)
+        return (at(self.snaps.get(snap_id)) / index).get(0)  # untaken snap_id: IndexError
 
 
 # -- test helpers ----------------------------------------------------------------
 
 _ARR = TypeAdapter(Arr)
-_SNAPS = TypeAdapter(Map[int, Arr])
 
 
 def validate(sa: SnapshotArray) -> None:
-    """Strict schema check of the two attributes (what is stored, not declared)."""
-    _ARR.validate_python(sa.cur, strict=True)
-    _SNAPS.validate_python(sa.snaps, strict=True)
+    """Strict schema check of cur and every snapshot (what is stored, not declared)."""
+    for arr in (sa.cur, *sa.snaps):
+        _ARR.validate_python(arr, strict=True)
 
 
 def run(ops: list[str], args: list[list[int]]) -> list[int | None]:
@@ -162,12 +158,6 @@ def test_bad_index_or_untaken_snap_raises_instead_of_reading_zero() -> None:
         sa.set(-1, 1)
 
 
-def test_why_the_bounds_check_comes_first() -> None:
-    # default= covers ANY missing segment, not just the last one.
-    snaps: Map[int, Arr] = Map({0: Map({1: 5})})
-    assert (at(snaps) / 99 / 1).get(0) == 0  # snap 99 was never taken
-
-
 def test_snapshots_share_the_current_map() -> None:
     sa = SnapshotArray(4)
     sa.set(0, 1)
@@ -177,11 +167,11 @@ def test_snapshots_share_the_current_map() -> None:
     sa.set(0, 1)  # redundant set: set_ returns the same Map
     sa.snap()
     snaps = sa.snaps
-    s0, s1, s2 = (snaps[k] for k in range(3))
+    s0, s1, s2 = snaps
     assert s0 is s1 is s2  # shared, not copied
     assert s2 is sa.cur  # snap stored the very cur Map
     sa.set(0, 2)
-    assert snaps[0] == Map({0: 1})  # snapshot untouched by the later set
+    assert snaps.get(0) == Map({0: 1})  # snapshot untouched by the later set
     assert sa.cur == Map({0: 2}) and sa.get(0, 2) == 1
     sa.set(0, 0)
     assert sa.cur == Map()  # sparse and canonical
@@ -215,4 +205,4 @@ def test_matches_a_full_copy_per_snap(length: int, ops: list[tuple[str, int, int
         assert [sa.get(i, s) for i in range(length)] == snap
     # Each stored snapshot IS the sparse reference.
     for s, snap in enumerate(ref_snaps):
-        assert sa.snaps[s] == Map({i: v for i, v in enumerate(snap) if v})
+        assert sa.snaps.get(s) == Map({i: v for i, v in enumerate(snap) if v})
