@@ -25,13 +25,10 @@ What this shows:
   exactly pointer assignment.
 - A typed root and ``/`` for every pointer access: ``NODES / k / "next"`` is a
   ``Lens[Nodes, int]`` (``NODES = tf.at[Nodes]``), so reads come back typed
-  with no annotations and ``set_`` checks that a pointer is an int. Each ``/``
+  with no annotations. Each ``/``
   is one exact Map key, never parsed. The sentinels are negative ints so the
   Map stays int-keyed.
 - What merge cannot do: delete. Eviction is ``tf.unset(tf.merge(...), NODES / lru)``.
-- For contrast, ``LRUCacheSetChain`` rewires the same list with chained
-  ``tf.set_`` calls; there, ORDER matters (each read must see earlier writes).
-  The two build equal Maps op by op.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -40,7 +37,6 @@ from __future__ import annotations
 
 import random
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from immutables import Map
@@ -123,53 +119,7 @@ class LRUCache:
         self.nodes = tf.merge(self.nodes, _unlink(self.nodes, key), _to_front(key, value, first))
 
 
-class LRUCacheSetChain:
-    """Secondary: the same list rewired with chained ``set_`` calls.
-
-    Each write re-walks from the root, and the calls must be ordered so that
-    every read sees the earlier writes (``_push_front`` reads ``HEAD.next``
-    AFTER the unlink). The merge version states the target shape instead.
-    """
-
-    def __init__(self, capacity: int) -> None:
-        self.capacity = capacity
-        self.nodes: Nodes = EMPTY
-
-    def get(self, key: int) -> int:
-        if not tf.has(self.nodes, NODES / key):
-            return -1
-        v = _value(self.nodes, key)
-        self.nodes = self._push_front(self._unlink(self.nodes, key), key, v)
-        return v
-
-    def put(self, key: int, value: int) -> None:
-        m = self.nodes
-        if tf.has(m, NODES / key):
-            m = self._unlink(m, key)
-        elif len(m) - 2 == self.capacity:
-            lru = _prev(m, TAIL)
-            m = tf.unset(self._unlink(m, lru), NODES / lru)
-        self.nodes = self._push_front(m, key, value)
-
-    @staticmethod
-    def _unlink(m: Nodes, k: int) -> Nodes:
-        p, n = _prev(m, k), _next(m, k)
-        m = tf.set_(m, NODES / p / "next", n)
-        return tf.set_(m, NODES / n / "prev", p)
-
-    @staticmethod
-    def _push_front(m: Nodes, k: int, value: int) -> Nodes:
-        first = _next(m, HEAD)  # must be read AFTER the unlink
-        m = tf.set_(m, NODES / k, Map(value=value, prev=HEAD, next=first))
-        m = tf.set_(m, NODES / first / "prev", k)
-        return tf.set_(m, NODES / HEAD / "next", k)
-
-
 # -- test helpers ----------------------------------------------------------------
-
-AnyLRU = LRUCache | LRUCacheSetChain
-IMPLS = pytest.mark.parametrize("cls", [LRUCache, LRUCacheSetChain])
-
 
 class RefLRU:
     """Plain list/dict reference: list order = most recent first."""
@@ -195,7 +145,7 @@ class RefLRU:
         self.vals[key] = value
 
 
-def order(c: AnyLRU) -> list[int]:
+def order(c: LRUCache) -> list[int]:
     """Keys most- to least-recent, checking the forward and backward walks agree."""
     m = c.nodes
     assert all(isinstance(node, Map) for node in m.values())  # no dict slipped in
@@ -212,7 +162,7 @@ def order(c: AnyLRU) -> list[int]:
     return fwd
 
 
-def run(cls: type[AnyLRU], ops: list[str], args: list[list[int]]) -> list[int | None]:
+def run(ops: list[str], args: list[list[int]]) -> list[int | None]:
     """Replay a LeetCode-style op list; the first op is the constructor.
 
     Each op's arg list is destructured by a ``match`` into a direct method call.
@@ -220,7 +170,7 @@ def run(cls: type[AnyLRU], ops: list[str], args: list[list[int]]) -> list[int | 
     assert ops[0] == "LRUCache"
     match args[0]:
         case [capacity]:
-            c = cls(capacity)
+            c = LRUCache(capacity)
         case _:
             raise ValueError(f"bad constructor args: {tuple(args[0])}")
     out: list[int | None] = [None]
@@ -241,19 +191,16 @@ def run(cls: type[AnyLRU], ops: list[str], args: list[list[int]]) -> list[int | 
 # -- tests -----------------------------------------------------------------------
 
 
-@IMPLS
-def test_official_example(cls: type[AnyLRU]) -> None:
+def test_official_example() -> None:
     assert run(
-        cls,
         ["LRUCache", "put", "put", "get", "put", "get", "put", "get", "get", "get"],
         [[2], [1, 1], [2, 2], [1], [3, 3], [2], [4, 4], [1], [3], [4]],
     ) == [None, None, None, 1, None, -1, None, -1, 3, 4]
 
 
-@IMPLS
-def test_capacity_one_evicts_the_front_key(cls: type[AnyLRU]) -> None:
+def test_capacity_one_evicts_the_front_key() -> None:
     # The evicted key is also the first key: the _first_after_unlink case.
-    c = cls(1)
+    c = LRUCache(1)
     c.put(5, 50)
     c.put(6, 60)
     assert c.get(5) == -1 and c.get(6) == 60
@@ -261,9 +208,8 @@ def test_capacity_one_evicts_the_front_key(cls: type[AnyLRU]) -> None:
     assert c.get(6) == 61 and order(c) == [6]
 
 
-@IMPLS
-def test_put_on_an_existing_key_refreshes_recency(cls: type[AnyLRU]) -> None:
-    c = cls(2)
+def test_put_on_an_existing_key_refreshes_recency() -> None:
+    c = LRUCache(2)
     c.put(1, 1)
     c.put(2, 2)
     c.put(1, 10)
@@ -271,9 +217,8 @@ def test_put_on_an_existing_key_refreshes_recency(cls: type[AnyLRU]) -> None:
     assert c.get(2) == -1 and c.get(1) == 10 and c.get(3) == 3
 
 
-@IMPLS
-def test_get_moves_to_front_and_a_miss_changes_nothing(cls: type[AnyLRU]) -> None:
-    c = cls(3)
+def test_get_moves_to_front_and_a_miss_changes_nothing() -> None:
+    c = LRUCache(3)
     for k in (1, 2, 3):
         c.put(k, k * 100)
     before = c.nodes
@@ -286,18 +231,16 @@ def test_get_moves_to_front_and_a_miss_changes_nothing(cls: type[AnyLRU]) -> Non
     assert order(c) == [4, 1, 2] and c.get(3) == -1
 
 
-@IMPLS
-def test_boundary_keys_and_values(cls: type[AnyLRU]) -> None:
-    c = cls(2)
+def test_boundary_keys_and_values() -> None:
+    c = LRUCache(2)
     c.put(0, 0)
     assert c.get(0) == 0
     c.put(10**4, 10**5)
     assert c.get(10**4) == 10**5 and c.get(0) == 0
 
 
-@IMPLS
-def test_an_old_snapshot_is_untouched_and_restorable(cls: type[AnyLRU]) -> None:
-    c = cls(2)
+def test_an_old_snapshot_is_untouched_and_restorable() -> None:
+    c = LRUCache(2)
     c.put(1, 1)
     snap = c.nodes
     c.put(2, 2)
@@ -326,16 +269,14 @@ _ops = st.lists(st.tuples(st.booleans(), st.integers(0, 9), st.integers(0, 10**5
 @settings(max_examples=200, deadline=None, derandomize=True)
 @given(st.integers(1, 6), _ops)
 def test_matches_a_list_reference(capacity: int, ops: list[tuple[bool, int, int]]) -> None:
-    c, s, ref = LRUCache(capacity), LRUCacheSetChain(capacity), RefLRU(capacity)
+    c, ref = LRUCache(capacity), RefLRU(capacity)
     for is_get, k, v in ops:
         if is_get:
-            assert c.get(k) == s.get(k) == ref.get(k)
+            assert c.get(k) == ref.get(k)
         else:
             c.put(k, v)
-            s.put(k, v)
             ref.put(k, v)
         assert order(c) == ref.order
-        assert c.nodes == s.nodes  # the merge and set_-chain Maps agree op by op
 
 
 def test_scale_capacity_3000() -> None:

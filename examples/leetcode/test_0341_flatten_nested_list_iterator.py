@@ -19,11 +19,8 @@ What this shows:
   path`` steps into one key, then appends the raw index path.
 - Why ``NestedIterator`` keeps a stack of ``Frame`` records instead of an
   absolute index path: every tf path stays <= 3 long, so a step is O(1) at
-  any depth. ``PathCursorIterator`` (secondary, for contrast) keeps the
-  obvious ``cursor=(2, 0, 1)`` index path and looks up ``["root", *cursor]``
-  each step - readable, with neat negative-index edits (``update(["cursor",
-  -1], inc)`` bumps the last token, ``unset(["cursor", -1])`` pops it), but
-  every lookup re-walks from the root: quadratic in depth.
+  any depth (an absolute path re-walked from the root each step would be
+  quadratic in depth).
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -102,51 +99,9 @@ class NestedIterator:
         return v
 
 
-class PathCursorIterator:
-    """Secondary: ``Map(root=..., cursor=index path)``. O(depth) per step."""
-
-    def __init__(self, nestedList: NestedTuple) -> None:
-        self._s: Map[str, Any] = Map(root=nestedList, cursor=(0,))
-
-    def _path(self, s: Map[str, Any]) -> list[Any]:
-        # The cursor is naturally a tuple, but a bare tuple is ONE key, not a path.
-        return ["root", *tf.get(s, "cursor")]
-
-    def _settle(self) -> None:
-        s = self._s
-        while True:
-            path = self._path(s)
-            if tf.has(s, path):
-                v = tf.get(s, path)
-                if isinstance(v, int):
-                    break
-                if not isinstance(v, tuple):
-                    raise TypeError(f"expected int or tuple, got {type(v).__name__}")
-                s = tf.set_(s, ["cursor", len(path) - 1], 0)  # push token 0 (no append op)
-            elif len(path) == 2:
-                break  # past the end of the root: exhausted
-            else:  # pop the last token, step the new last one
-                s = tf.update(tf.unset(s, ["cursor", -1]), ["cursor", -1], _inc)
-        self._s = s
-
-    def hasNext(self) -> bool:
-        self._settle()
-        return tf.has(self._s, self._path(self._s))
-
-    def next(self) -> int:
-        self._settle()
-        v: int = tf.get(self._s, self._path(self._s))  # KeyError when exhausted
-        self._s = tf.update(self._s, ["cursor", -1], _inc)
-        return v
-
-
 # -- test helpers ----------------------------------------------------------------
 
-AnyIter = NestedIterator | PathCursorIterator
-IMPLS = pytest.mark.parametrize("cls", [NestedIterator, PathCursorIterator])
-
-
-def drain(it: AnyIter) -> list[int]:
+def drain(it: NestedIterator) -> list[int]:
     """The judge's loop."""
     res: list[int] = []
     while it.hasNext():
@@ -177,18 +132,19 @@ def chain(depth: int, leaf: int) -> NestedTuple:
     return x
 
 
-def both(xs: NestedTuple) -> list[int]:
-    a, b = drain(NestedIterator(xs)), drain(PathCursorIterator(xs))
-    assert a == b == reference_flatten(xs)
-    return a
+def checked(xs: NestedTuple) -> list[int]:
+    """Drain a ``NestedIterator`` over ``xs``, checked against the eager flatten."""
+    got = drain(NestedIterator(xs))
+    assert got == reference_flatten(xs)
+    return got
 
 
 # -- tests -----------------------------------------------------------------------
 
 
 def test_official_examples() -> None:
-    assert both(from_lists([[1, 1], 2, [1, 1]])) == [1, 1, 2, 1, 1]
-    assert both(from_lists([1, [4, [6]]])) == [1, 4, 6]
+    assert checked(from_lists([[1, 1], 2, [1, 1]])) == [1, 1, 2, 1, 1]
+    assert checked(from_lists([1, [4, [6]]])) == [1, 4, 6]
 
 
 @pytest.mark.parametrize(
@@ -204,21 +160,20 @@ def test_official_examples() -> None:
     ],
 )
 def test_empty_sublists_are_skipped(nested: NestedList, flat: list[int]) -> None:
-    assert both(from_lists(nested)) == flat
+    assert checked(from_lists(nested)) == flat
 
 
 def test_a_wide_level() -> None:
     wide = tuple(range(500))
-    assert both((wide, (wide,))) == [*wide, *wide]
+    assert checked((wide, (wide,))) == [*wide, *wide]
 
 
-@IMPLS
-def test_hasnext_is_idempotent_and_next_past_the_end_raises(cls: type[AnyIter]) -> None:
-    it = cls(from_lists([[], [5, []], [[6]]]))
+def test_hasnext_is_idempotent_and_next_past_the_end_raises() -> None:
+    it = NestedIterator(from_lists([[], [5, []], [[6]]]))
     assert it.hasNext() and it.hasNext() and it.next() == 5
     assert it.hasNext() and it.hasNext() and it.next() == 6
     assert not it.hasNext() and not it.hasNext()
-    with pytest.raises((StopIteration, KeyError)):
+    with pytest.raises(StopIteration):
         it.next()
 
 
@@ -231,11 +186,10 @@ def test_a_mid_iteration_snapshot_replays_the_rest() -> None:
     assert drain(it) == [3, 4, 5]
 
 
-@IMPLS
 @pytest.mark.parametrize("bad", [("ab",), ([1],)])
-def test_non_int_non_tuple_leaves_are_refused(cls: type[AnyIter], bad: object) -> None:
+def test_non_int_non_tuple_leaves_are_refused(bad: object) -> None:
     with pytest.raises(TypeError):
-        cls(cast(NestedTuple, bad)).hasNext()
+        NestedIterator(cast(NestedTuple, bad)).hasNext()
 
 
 def test_index_paths_into_tuples() -> None:
@@ -244,11 +198,6 @@ def test_index_paths_into_tuples() -> None:
     assert tf.has(t, [2, 1]) and not tf.has(t, [3])
     assert not tf.has(t, [1, 0])  # through an int: False, not a crash
     assert tf.get(t, [-1, -1, -1]) == 5  # negative indexes, Python-style
-    # Push and pop on a tuple-valued field, as PathCursorIterator does:
-    s = Map(cursor=(2, 0))
-    assert tf.set_(s, ["cursor", 2], 0) == Map(cursor=(2, 0, 0))
-    assert tf.unset(s, ["cursor", -1]) == Map(cursor=(2,))
-    assert tf.update(s, ["cursor", -1], _inc) == Map(cursor=(2, 1))
 
 
 def test_paths_cross_map_dataclass_and_tuple() -> None:
@@ -270,13 +219,7 @@ def test_reads_at_depth_2000() -> None:
 def test_frame_iterator_walks_depth_2000_in_linear_time() -> None:
     t0 = time.perf_counter()
     assert drain(NestedIterator((chain(2000, 7), 8, chain(2000, 9)))) == [7, 8, 9]
-    assert time.perf_counter() - t0 < 2.0  # ~0.35 s; the path cursor would take ~20 s
-
-
-def test_path_cursor_iterator_at_moderate_depth() -> None:
-    # Quadratic in depth (0.6 s / 2.3 s / 9.6 s at 500 / 1000 / 2000 when
-    # measured), so the default run keeps it shallow.
-    assert drain(PathCursorIterator((chain(300, 7), 8))) == [7, 8]
+    assert time.perf_counter() - t0 < 2.0  # ~0.35 s
 
 
 @st.composite
@@ -296,7 +239,7 @@ def nested_tuples(draw: st.DrawFn) -> NestedTuple:
 @settings(max_examples=200, deadline=None, derandomize=True)
 @given(nested_tuples(), st.lists(st.integers(0, 2), max_size=40))
 def test_matches_an_eager_flatten(xs: NestedTuple, extra_hasnext: list[int]) -> None:
-    expected = both(xs)
+    expected = checked(xs)
     # Interleave extra hasNext calls: settling must be idempotent.
     it, got, calls = NestedIterator(xs), [], iter(extra_hasnext)
     while True:

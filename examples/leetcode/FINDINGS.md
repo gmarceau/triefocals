@@ -431,7 +431,9 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
 2. Batch subtlety: both sources are computed from the OLD nodes, so when k
    (or the evicted key) is itself first the post-unlink first is `k.next`
    (`_first_after_unlink`). No "already at front" branch remains.
-3. Set-chain comparison (`LRUCacheSetChain`, kept as the secondary class): a
+3. Set-chain comparison (`LRUCacheSetChain`, a secondary class, REMOVED
+   2026-12-07 (gmarceau): examples show only the best spelling; it lives in
+   git history before `triefocals-4az.49`): a
    move is 5 `set_` calls (6 for insert), each re-walking from the root, and
    ORDER matters (read-after-write constraint across six lines instead of
    rule 2). Verdict: merge reads better (declarative, one Map per node);
@@ -467,6 +469,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    Eviction is now `tf.unset(..., NODES / lru)` (item 4).
 
 ## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
+
+2026-12-07 (gmarceau): the secondary `PathCursorIterator` (absolute index-path
+cursor, quadratic in depth) is REMOVED: examples show only the best spelling.
+Items 2-4 and 6 describe it; it lives in git history before
+`triefocals-4az.49`.
 
 1. Index paths into tuples read well: `tf.get(t, [2, 0, 1])` is `t[2][0][1]`,
    `tf.has` answers "in range?", a path through an int is False, not a crash.
@@ -621,6 +628,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
 
 ## 1146 Snapshot Array (`test_1146_snapshot_array.py`, `triefocals-4az.38.1`)
 
+2026-12-07 (gmarceau): the secondary `SnapshotArrayHistory` (per-index
+history + bisect, set as one `merge_with`) is REMOVED: one solution per
+example, the best one. Item 2 describes it; it lives in git history before
+`triefocals-4az.49`.
+
 1. Persistence makes it trivial: snap() keeps the Map you already have, no
    history, no bisect. With a HAMT the "copy" is free, so the obvious-but-
    slow solution becomes the right one. Verified (`snaps[0] is snaps[1]`,
@@ -664,6 +676,14 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    the root (0355 item 1).
 
 ## 1476 Subrectangle Queries (`test_1476_subrectangle_queries.py`, `triefocals-4az.38.6`)
+
+2026-12-07 (gmarceau): the secondaries `SubrectangleQueriesMerge` (one
+grid-shaped `tf.merge` per update, ~14x slower than per-row `set_`) and
+`SubrectangleQueriesLazy` (rectangle history appended by `merge_with`, scanned
+on read), with their pins `test_merge_on_sequences_is_index_wise` and
+`test_merge_with_on_sequences_is_one_combine_call`, are REMOVED: one solution
+per example, the best one. Items 2-4, 7 and 8 describe them; they live in git
+history before `triefocals-4az.49`.
 
 1. Index paths into tuples just work: `["grid", r, c]`, `"grid[1][2]"`,
    `"grid.1.2"` read the same cell; `set_` shares untouched rows (`is`);
