@@ -1,45 +1,52 @@
-"""Builder-chain repr for optics (V9): ``repr(lens)`` is code you can paste back.
+"""Builder-chain repr for optics and focuses (V9): ``repr(lens)`` is code you can paste back.
 
-Skeleton (triefocals-4az.14.3): signatures and the notation below are the spec;
-bodies raise ``NotImplementedError`` and are filled in by triefocals-4az.14.1.
-Nothing calls these yet: ``Lens``/``Traversal`` keep the dataclass repr until
-14.1 wires :func:`render_optic` in as ``_Optic.__repr__`` (a raising ``__repr__``
-would break every message that prints a lens, e.g. ``KeyError(lens)``).
+Skeleton (triefocals-4az.14.3, amended by 14.6 with the V9 review decisions):
+signatures and the notation below are the spec; bodies raise
+``NotImplementedError`` and are filled in by triefocals-4az.14.1. Nothing calls
+these yet: ``Lens``/``Traversal`` keep the dataclass repr and ``Focus`` its
+current repr until 14.1 wires :func:`render_optic` in as ``_Optic.__repr__`` and
+:func:`render_focus` as ``Focus.__repr__``.
 
 Notation
 --------
 
 A method chain: the root, then one builder call per segment::
 
-    at[Inventory].attr('counts').path('apples')
-    at().path('users').filter({'active': True}).path('email')
+    at[Inventory].attr('counts').key('apples')
+    at().key('users').filter({'active': True}).key('email')
     at().path('a.b').check(int)
-    at().path('a').key(3)                  # int Map key: never '.3' or '[3]'
-    at().path(['a', ('x', 1)])             # a tuple key: list form
-    at().path('a\\\\.b')                     # the one key 'a.b' (repr doubles the \\)
+    at().key('a').key(3)                   # int Map key: never '.3' or '[3]'
+    at().key('x').key('a.b').path('y.z')   # 'a.b' is one key: never escaped
+    at(Map({'a': Map({'b': (1, Map({'c': 2}))})})).path('a.b')   # a Focus
 
 * **Root**: ``at[T]`` for a lens built from ``at[T]`` (``T`` rendered by
   :func:`render_form`, so ``at[Map[str, int]]``), ``at()`` when ``root`` is ``None``
   (``at()``, ``at / k``, ``at // p``, ``path(p)``). A chain whose root is ``None``
   and whose first step is a ``Custom`` starts with ``Lens.of(...)`` instead of
-  ``at().then(Lens.of(...))`` (equal optics).
+  ``at().then(Lens.of(...))`` (equal optics). A ``Focus`` prints
+  ``at(<value>)`` (:func:`render_focus`, the value by :func:`render_value`).
+* **Segments** come from :func:`render_steps`, shared by optics and focuses, so
+  ``at(v) / 'a' / 'b'`` and ``at / 'a' / 'b'`` print the same tail
+  ``.path('a.b')``.
 * **Props** (``.key``/``.index``/``.attr``/``.field``/``.path`` and ``/``/``//``
-  all make the same ``Prop`` steps) are merged by :func:`merge_props`: the longest
-  ``.path('...')`` string that parses back (``_paths.parse``) to exactly the same
-  ``Prop`` tuple, else the longest ``.path([...])`` list that does, else one
-  ``.key(k)`` / ``.index(i)`` / ``.attr(name)`` call. Round-tripping through the
-  parser is the only escape rule, so every tricky key falls out of it:
+  all make the same ``Prop`` steps) are grouped by :func:`merge_props`:
 
-  - an int Map key (``Prop(3)``, from ``/ 3`` or ``.key(3)``) parses neither as
-    ``'a.3'`` (the string key ``'3'``) nor as ``['a', 3]`` (an index), so it
-    prints ``.key(3)``;
-  - a record attribute (``Prop(name, record=True)``, from ``.attr``/``.field``)
-    has no path spelling: ``.attr('name')``. So ``.field(lambda i: i.counts)``
-    prints ``.attr('counts')``, which builds an equal lens;
-  - a dot in a key is escaped (``'a\\\\.b'`` in the repr) when that round-trips;
-  - a ``'[0]'``-looking string key, a key with brackets or backslashes the
-    grammar rewrites, a non-``str`` key (tuple, ``None``, float) fall back to the
-    list form or to ``.key(k)``, whichever round-trips first.
+  - a *lone* Prop prints as its own builder: ``.key(k)``, ``.index(i)`` for a
+    ``seq`` Prop, ``.attr(name)`` for a ``record`` Prop. So ``at / 'a'`` prints
+    ``at().key('a')`` and ``at / 'a' / 3`` prints ``at().key('a').key(3)``;
+  - only a run of **2 or more** *plain* keys merges into ``.path('a.b')``
+    (``at // 'a.b'`` -> ``at().path('a.b')``); a plain key is a ``str`` key that
+    a path string spells as itself, with no escaping and no brackets. ``seq``
+    Props inside a run print as ``[i]`` (``.path('a[0].b')``);
+  - **never escape**: a key that would need escaping or brackets in a path
+    string (it contains ``.``, ``[`` or ``]``, or ``\\``, or looks like
+    ``'[0]'``), a non-``str`` key (an int Map key, a tuple, ``None``...) and a
+    ``record`` Prop split the run and print as a lone ``.key(k)`` /
+    ``.attr(name)``. Steps ``'x', 'a.b', 'y', 'z'`` -> ``.key('x').key('a.b')
+    .path('y.z')``. There is no list form (``.path([...])``).
+  - ``.field(lambda i: i.counts)`` makes ``Prop('counts', record=True)``, so
+    ``at[Inventory].field(lambda i: i.counts).key('apples')`` prints
+    ``at[Inventory].attr('counts').key('apples')``, which builds an equal lens.
 
 * **Other steps** print as the builder that made them (:func:`render_step`):
   ``.each()``, ``.filter(pred)``, ``.reject(pred)`` (``Select``, V6),
@@ -51,6 +58,16 @@ A method chain: the root, then one builder call per segment::
   for a lambda, else ``repr``. **Predicates** as the shorthand the user passed
   (:func:`render_pred`: ``{'active': True}``, ``['name', 'bob']``, ``'active'``).
 
+Not round-trippable parts print inline, in the same chain: a callable predicate
+(``at().filter(<lambda>).key('email')``), a ``TypeAdapter`` form, an elided Focus
+value (``...``). The repr stays one readable line rather than switching to a
+different notation.
+
+**Never raises.** These functions feed ``__repr__``, which error messages call
+(``KeyError(lens)``, assertion rewriting, debuggers). Every renderer falls back
+to ``repr()`` of the piece it cannot render, and that ``repr`` failing to
+``<unrepresentable TYPE>``; 14.1 tests this with objects whose ``__repr__`` raises.
+
 Round trip: ``eval(repr(l)) == l`` for every *shorthand-only* optic, i.e. one made
 of ``Prop`` steps, ``Select``/``Find`` steps whose predicate is a shorthand (not a
 callable), and ``Check`` steps whose form is a plain type or a parametrized
@@ -58,31 +75,35 @@ generic (not a ``TypeAdapter``, which compares by identity), evaluated where
 ``at``, ``Lens`` and the named types are in scope. ``root`` is excluded from
 equality, so the root never breaks the round trip. Names print bare
 (``Inventory``, not ``mymod.Inventory``): the repr is meant to be pasted where the
-user's own names are imported.
+user's own names are imported. A ``Focus`` round-trips too (with ``Map`` in scope)
+when its value is not elided and every leaf's repr evaluates back.
 """
 
 from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from triefocals._steps import FrozenPred, Prop, Step
 
 if TYPE_CHECKING:
+    from triefocals._focus import Focus
     from triefocals._optics import _Optic
 
 __all__ = [
     "Call",
     "merge_props",
-    "path_list",
     "path_string",
     "render_callable",
+    "render_focus",
     "render_form",
     "render_optic",
     "render_pred",
     "render_root",
     "render_step",
+    "render_steps",
+    "render_value",
 ]
 
 
@@ -110,11 +131,63 @@ class Call:
 
 def render_optic(optic: _Optic) -> str:
     """The full builder-chain repr of a ``Lens`` or ``Traversal`` (see the module
-    docstring): :func:`render_root` followed by the segments of its steps, Prop runs
-    merged by :func:`merge_props`, every other step by :func:`render_step`.
+    docstring): :func:`render_root` followed by :func:`render_steps` of its steps.
 
     ``at()`` and ``at[T]`` (no steps) print as just the root. 14.1 installs this
-    as ``_Optic.__repr__``.
+    as ``_Optic.__repr__``. Never raises.
+    """
+    raise NotImplementedError
+
+
+def render_focus(focus: Focus[Any, Any]) -> str:
+    """The repr of a ``Focus``: ``at(<render_value(focus.obj)>)`` followed by
+    :func:`render_steps` of ``focus.lens.steps``, e.g.
+    ``at(Map({'a': Map({'b': (1, Map({'c': 2}))})})).path('a.b')``.
+
+    The segments are exactly the ones the focus's lens prints (its root is not
+    shown: the value stands in for it). 14.1 installs this as ``Focus.__repr__``
+    (replacing today's ``at(<Map, 2 keys>) / 'A'`` form). Never raises.
+    """
+    raise NotImplementedError
+
+
+def render_steps(steps: Sequence[Step]) -> str:
+    """The segments of a chain, without a root: ``".key('a').each().path('b.c')"``.
+
+    Consecutive ``Prop`` steps go through :func:`merge_props`, every other step
+    through :func:`render_step`; the calls are concatenated (``str`` of each
+    :class:`Call`). Empty ``steps`` -> ``''``. Shared by :func:`render_optic` and
+    :func:`render_focus`. Never raises.
+    """
+    raise NotImplementedError
+
+
+VALUE_MAX_CHARS = 200
+"""Length budget of :func:`render_value` (characters, ``...`` included)."""
+
+
+def render_value(obj: object, *, max_chars: int = VALUE_MAX_CHARS) -> str:
+    """A ``Focus`` value on ONE line, in full when it fits in ``max_chars``.
+
+    The one-line form is the pretty printer's (``_pretty._PrettyPrinter.format``
+    with ``sort_dicts=True``): ``Map`` as ``Map({...})`` / ``Map()`` at any depth,
+    ``tuple``/``dict``/``list`` and scalars as ``repr``, so
+    ``Map({'a': Map({'b': (1, Map({'c': 2}))})})``. Never ``immutables.Map``, never
+    wrapped.
+
+    Size rule (pprint-depth style, then a hard cut):
+
+    1. the full form (``depth=None``) if it is at most ``max_chars`` long;
+    2. else the deepest ``depth`` (from the full depth down to ``1``) whose form
+       fits: containers below that level print as ``...`` the way ``pprint``
+       cuts them (``Map({...})``, ``(...)``, ``{...}``, ``[...]``), e.g.
+       ``Map({'a': Map({...}), 'b': 1})``;
+    3. else the ``depth=1`` form cut to ``max_chars - 3`` characters plus
+       ``'...'`` (a huge flat Map or a long string leaf).
+
+    An elided value doesn't evaluate back; it is printed inline anyway (accepted
+    in the V9 review). Never raises: a leaf whose ``repr`` raises prints as
+    ``<unrepresentable TYPE>``.
     """
     raise NotImplementedError
 
@@ -126,49 +199,44 @@ def render_root(root: object) -> str:
 
 
 def merge_props(props: Sequence[Prop]) -> tuple[Call, ...]:
-    """Render a run of consecutive ``Prop`` steps as few builder calls as possible.
+    """Render a run of consecutive ``Prop`` steps as builder calls (V9 review, Q4).
 
-    Greedy from the left: take the longest prefix whose :func:`path_string`
-    exists, and emit ``.path('<string>')``; if not even the first Prop has one,
-    the longest prefix whose :func:`path_list` exists, ``.path([...])``; if
-    neither, one call for the first Prop: ``.attr(name)`` for a ``record`` Prop,
-    ``.index(i)`` for a ``seq`` Prop, ``.key(k)`` otherwise. Repeat on the rest.
+    Greedy from the left:
 
-    A prefix that is a lone index Prop prints ``.index(i)`` rather than
-    ``.path('[i]')``. Concatenating the calls rebuilds ``props`` exactly
-    (``seq``/``record`` flags included): that is the invariant tests check. Empty
-    ``props`` -> ``()``.
+    * if the next two or more Props have a :func:`path_string`, take the longest
+      such prefix and emit ``.path('<string>')``;
+    * else emit one call for the next Prop alone: ``.attr(name)`` for a
+      ``record`` Prop, ``.index(i)`` for a ``seq`` Prop, ``.key(k)`` otherwise
+      (any key, ``str`` or not, passed as ``repr(k)``: never escaped).
 
-    Examples: ``(Prop('a'), Prop('b'))`` -> ``.path('a.b')``;
+    Repeat on the rest. A lone Prop never prints as ``.path(...)``, even when a
+    path string would spell it (``Prop('a')`` -> ``.key('a')``). Concatenating
+    the calls rebuilds ``props`` exactly (``seq``/``record`` flags included):
+    that is the invariant tests check. Empty ``props`` -> ``()``.
+
+    Examples: ``(Prop('a'),)`` -> ``.key('a')``;
+    ``(Prop('a'), Prop('b'))`` -> ``.path('a.b')``;
     ``(Prop('a'), Prop(0, seq=True))`` -> ``.path('a[0]')``;
-    ``(Prop('a'), Prop(3))`` -> ``.path('a')``, ``.key(3)``;
-    ``(Prop('a'), Prop(('x', 1)))`` -> ``.path(['a', ('x', 1)])``;
+    ``(Prop('a'), Prop(3))`` -> ``.key('a')``, ``.key(3)``;
+    ``(Prop('x'), Prop('a.b'), Prop('y'), Prop('z'))`` -> ``.key('x')``,
+    ``.key('a.b')``, ``.path('y.z')``;
+    ``(Prop('a'), Prop(('x', 1)))`` -> ``.key('a')``, ``.key(('x', 1))``;
     ``(Prop('counts', record=True), Prop('apples'))`` -> ``.attr('counts')``,
-    ``.path('apples')``.
+    ``.key('apples')``.
     """
     raise NotImplementedError
 
 
 def path_string(props: Sequence[Prop]) -> str | None:
-    """The pydash path string for ``props``, or ``None`` if there is none.
+    """The pydash path string for ``props`` without any escaping, or ``None``.
 
-    Builds the candidate (``str`` keys joined by ``.`` with dots escaped as
-    ``\\.``, ``seq`` int keys as ``[i]``) and returns it only if
-    ``_paths.parse(candidate) == tuple(props)``. A non-``str`` non-``seq`` key, a
-    ``record`` Prop, or a key the grammar rewrites (``'[0]'``, some backslash
-    and bracket mixes) -> ``None``. Empty ``props`` -> ``None`` (``''`` parses to
-    the one key ``''``).
-    """
-    raise NotImplementedError
-
-
-def path_list(props: Sequence[Prop]) -> list[object] | None:
-    """The pydash list path for ``props`` (``['a', ('x', 1), 0]``), or ``None``.
-
-    One element per Prop, its key; returned only if
-    ``_paths.parse(candidate) == tuple(props)``. Fails for a non-``seq`` int key
-    (a list ``int`` is an index), a ``seq`` non-int key, a ``record`` Prop, and a
-    ``'[0]'``-looking or backslashed string key. Empty ``props`` -> ``None``.
+    ``str`` keys joined by ``.``, ``seq`` int keys as ``[i]`` (``'a[0].b'``).
+    ``None`` when any Prop is not *plain*: a ``record`` Prop, a non-``str``
+    non-``seq`` key, a ``str`` key that contains ``.``, ``[``, ``]`` or ``\\``
+    (it would need escaping or brackets), or the empty key. Then, as a safety
+    net, the candidate is returned only if ``_paths.parse(candidate) ==
+    tuple(props)``. A leading ``seq`` Prop is allowed (``'[0].a'``). Empty
+    ``props`` -> ``None``.
     """
     raise NotImplementedError
 

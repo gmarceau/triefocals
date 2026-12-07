@@ -11,9 +11,10 @@ compactly as ``Map({...})`` (``Map()`` when empty), wrapped and indented when a
 line exceeds ``width``, nested at any depth and mixed with ``tuple``, ``dict``,
 ``list`` and scalars. A one-element tuple prints ``(x,)``.
 
-Nothing global changes: ``Map.__repr__`` is untouched (an opt-in hook that makes
-``Map`` print this way is an open question for the V9 review, not part of this
-module). The implementation reuses stdlib ``pprint`` (:class:`_PrettyPrinter`, a
+Nothing global changes: ``Map.__repr__`` is untouched, and there is no hook to
+make ``Map`` print this way (V9 review, Q1): call :func:`pformat` / :func:`pprint`.
+The one-line form (:meth:`_PrettyPrinter.format`) is also what ``Focus`` prints
+its value with (``_repr.render_value``). The implementation reuses stdlib ``pprint`` (:class:`_PrettyPrinter`, a
 ``pprint.PrettyPrinter`` that knows ``Map``) rather than a layout engine of its
 own.
 """
@@ -80,7 +81,9 @@ class _PrettyPrinter(_pprint.PrettyPrinter):
         self, object: Any, context: dict[int, int], maxlevels: int, level: int
     ) -> tuple[str, bool, bool]:
         """The one-line form (stdlib ``PrettyPrinter.format`` contract), with ``Map``
-        rendered as ``Map({...})`` at any depth, including inside other containers."""
+        rendered as ``Map({...})`` at any depth, including inside other containers.
+        A level cut by ``maxlevels`` prints ``Map({...})``. ``_repr.render_value``
+        reuses it for ``Focus`` values."""
         raise NotImplementedError
 
     def _pprint_map(
