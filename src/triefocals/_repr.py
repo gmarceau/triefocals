@@ -85,6 +85,7 @@ import dataclasses
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from triefocals._pretty import _PrettyPrinter
 from triefocals._steps import FrozenPred, Prop, Step
 
 if TYPE_CHECKING:
@@ -189,7 +190,32 @@ def render_value(obj: object, *, max_chars: int = VALUE_MAX_CHARS) -> str:
     in the V9 review). Never raises: a leaf whose ``repr`` raises prints as
     ``<unrepresentable TYPE>``.
     """
-    raise NotImplementedError
+    try:
+        full = _one_line(obj, None)
+        if len(full) <= max_chars:
+            return full
+        # Lengths grow with depth: the first depth that overflows (or reaches the
+        # full form) ends the search, and the one before it is the deepest that fits.
+        best = None
+        depth = 1
+        while True:
+            form = _one_line(obj, depth)
+            if len(form) > max_chars or form == full:
+                break
+            best = form
+            depth += 1
+        if best is not None:
+            return best
+        return _one_line(obj, 1)[: max(max_chars - 3, 0)] + "..."
+    except Exception:
+        return f"<unrepresentable {type(obj).__name__}>"
+
+
+def _one_line(obj: object, depth: int | None) -> str:
+    """The pretty printer's one-line form of ``obj`` cut at ``depth``, never raising
+    for a leaf whose ``repr`` raises."""
+    printer = _PrettyPrinter(depth=depth, safe=True)
+    return printer.format(obj, {}, depth or 0, 0)[0]
 
 
 def render_root(root: object) -> str:
