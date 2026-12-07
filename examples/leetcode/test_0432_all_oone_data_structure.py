@@ -34,8 +34,9 @@ What this shows:
 - merge's variadic sources as the fix for colliding keys: each pointer write
   is its own small source (``_link``), because a combined literal
   ``Map({a: ..., b: ...})`` silently drops one write when ``a == b``.
-- What merge cannot do: delete. Leaving the old bucket and dropping an
-  emptied bucket are ``tf.unset`` calls.
+- What merge cannot do: delete. Dropping the count and leaving the old
+  bucket are one ``tf.omit`` over the paths that apply; dropping an emptied
+  bucket is a ``tf.unset`` after the merge that re-links its neighbours.
 - Why not ``merge_with(combine=add)``: combine sees values only, so it cannot
   tell a counter (add) from a pointer (replace) - pinned by a test.
 - ``/`` key steps for user-supplied key text (``tf.at / "counts" / key``:
@@ -102,15 +103,17 @@ class AllOne:
         # ONE merge: the move needs the old count anyway, so every scalar
         # collision (count or pointer) is a value we computed: REPLACE is right.
         st = tf.merge(st, *sources)
-        if new == SENTINEL:
-            st = tf.unset(st, tf.at / "counts" / key)
+        # merge cannot delete: one omit drops the count of a key that fell to
+        # zero and takes the key out of its old bucket.
+        gone = [tf.at / "counts" / key] if new == SENTINEL else []
         if old != SENTINEL:
-            # merge cannot delete: leave the old bucket, drop it if now empty.
-            st = tf.unset(st, tf.at / "buckets" / old / "keys" / key)
-            if not tf.get(st, ["buckets", old, "keys"]):
-                p: int = tf.get(st, ["buckets", old, "prev"])
-                n: int = tf.get(st, ["buckets", old, "next"])
-                st = tf.unset(tf.merge(st, *_link(p, n)), ["buckets", old])
+            gone.append(tf.at / "buckets" / old / "keys" / key)
+        st = tf.omit(st, *gone)
+        if old != SENTINEL and not tf.get(st, ["buckets", old, "keys"]):
+            # The old bucket is now empty: re-link its neighbours, drop it.
+            p: int = tf.get(st, ["buckets", old, "prev"])
+            n: int = tf.get(st, ["buckets", old, "next"])
+            st = tf.unset(tf.merge(st, *_link(p, n)), ["buckets", old])
         self.state = st
 
     def inc(self, key: str) -> None:

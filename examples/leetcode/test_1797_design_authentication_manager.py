@@ -25,8 +25,9 @@ What this shows:
   absolute key (``Token.slot``), so a renew deletes the old entry eagerly
   through ``PArray.to_map`` / ``from_map`` - an edit the PArray interface
   can't express. Every op walks the front, stepping over those holes,
-  ``tf.unset``ting expired tokens. The Map holds only live tokens and the
-  count is ``len``.
+  collecting the expired tokens, then drops them all with one ``tf.omit``
+  (and their queue entries with another). The Map holds only live tokens and
+  the count is ``len``.
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -42,7 +43,7 @@ from immutables import Map
 from parray import PArray
 
 import triefocals as tf
-from triefocals import at
+from triefocals import Lens, at
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,21 +105,25 @@ class AuthenticationManager:
         slot is passed once in its lifetime, and each hole was paid for by the
         renew that made it.
         """
-        q, tokens = self.queue.to_map(), self.tokens
+        q = self.queue.to_map()
         end = self.queue.start + len(self.queue)
+        expired: list[Lens[Tokens, Token]] = []
+        expired_slots: list[int] = []
         for slot in range(self.queue.start, end):
             token_id: str | None = tf.get(q, [slot], default=None)
             if token_id is None:  # a hole left by a renew
                 continue
-            token = at(tokens) / token_id
+            token = at(self.tokens) / token_id
             if token.get().expiry > currentTime:
                 break  # slot is the first live entry
-            tokens = token.unset()
-            q = tf.unset(q, [slot])
+            expired.append(token.lens)
+            expired_slots.append(slot)
         else:  # no live entry (or an empty queue): the queue is now empty
             slot = end
+        # One batch delete each: the expired tokens, and their queue entries.
+        q = tf.omit(q, *expired_slots)
         self.queue = PArray[str].from_map(q, start=slot, size=end - slot)
-        self.tokens = tokens
+        self.tokens = tf.omit(self.tokens, *expired)
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:

@@ -345,8 +345,10 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   `slot` being the entry's absolute key in the PArray's Map; a renew deletes
   the old entry **eagerly** (`unset([slot])` via
   `PArray.to_map`/`from_map`), so the queue holds exactly one entry per live
-  token. Every op walks the front: steps over holes, unsets expired entries
-  and their tokens, stops at the first live one. Each slot is passed once;
+  token. Every op walks the front: steps over holes, collects expired entries
+  and their tokens, stops at the first live one, then removes them with one
+  `tf.omit` each (was an `unset` per key in the loop; `triefocals-4az.49`).
+  Each slot is passed once;
   each hole is paid for by the renew that made it. The Map holds only live
   tokens; earlier it grew with every distinct id.
   History: a first cut scanned all tokens per op (O(n)), rejected for its
@@ -371,7 +373,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
 - **merge cannot delete** (146 eviction, 432 key leaving a bucket and the
   emptied bucket): always `unset(merge(...), path)`. A merge-source delete
   marker or a multi-path `unset` would make each op one edit; joins wave 1's
-  multi-path-set / `pop` requests. **OPEN**.
+  multi-path-set / `pop` requests. **PARTLY RESOLVED (`triefocals-4az.49`)**:
+  `tf.omit(obj, *paths)` (and `tf.omit_by`) is the batch delete, pydash
+  parity; 432 now drops its count and bucket key with one `omit`. Merge itself
+  still can't delete, so `unset(merge(...), path)` stays where the delete
+  depends on the merge (146 eviction, 432's emptied bucket); no delete marker.
 - **Variadic sources are a batch against ONE snapshot**: any source that
   depends on another source's effect is derived by hand (146's
   `_first_after_unlink`); and keys that may coincide must go in separate
@@ -591,9 +597,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    keeps one write. Variadic sources fix it (`_link`; pinned by
    `test_a_combined_literal_would_drop_a_pointer_write`). Docs line: "several
    sources, not one combined literal, when keys may coincide."
-4. **FINDING (OPEN):** merge cannot delete: a move is 1 merge + up to 2
-   unsets with a bucket-empty `get` between. A delete marker or a
-   multi-path `unset`; dec-to-zero wants `pop(counts, key)`.
+4. **FINDING (PARTLY RESOLVED, `triefocals-4az.49`):** merge cannot delete: a
+   move was 1 merge + up to 2 unsets with a bucket-empty `get` between. The
+   two unsets are now one `tf.omit` over the paths that apply (the batch
+   delete); the emptied bucket is still `unset(merge(...))`. dec-to-zero still
+   wants `pop(counts, key)` (OPEN).
 5. Paths: LC keys are lowercase, but reads/unsets of key-derived paths use
    `.key()` lenses and writes use exact-key merge sources, so any key text
    is safe (tested with `.`, `[0]`, `\`). Int bucket counts use raw int

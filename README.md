@@ -84,6 +84,28 @@ assert unset(m, "a.b") == Map(a=Map(c=2))
 assert unset(m, "a.zzz") is m
 ```
 
+`omit(obj, *paths)` removes several paths in one call, and `omit_by(obj, pred)`
+removes the top-level entries where `pred(value)` or `pred(value, key)` is
+truthy, as pydash's `omit`/`omit_by`. A list argument is several paths, as in
+pydash (`omit(m, ["a", "c"])`). The containers on a shared prefix are rebuilt
+once, and nothing removed returns `obj` itself. Indexes into one sequence apply
+in argument order, each after the previous shift. A top-level `list`/`tuple`
+with one-token paths becomes an `immutables.Map` of the remaining indices,
+where pydash gives a `dict`.
+
+```python
+from immutables import Map
+
+from triefocals import omit, omit_by
+
+m = Map(a=Map(b=1, c=2), d=3, xs=(1, 2, 3, 4))
+assert omit(m, "a.b", "d") == Map(a=Map(c=2), xs=(1, 2, 3, 4))
+assert omit(m, "xs[0]", "xs[2]") == Map(a=Map(b=1, c=2), d=3, xs=(2, 3))  # [2] after the shift
+assert omit(m, "zzz") is m
+assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})
+assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
+```
+
 ### Write semantics
 
 - Nothing is ever mutated. `dict` and `list` are copied on write; `Map`,
@@ -542,6 +564,8 @@ Paths parse exactly as in pydash (pydash's own parser is used). What a call
 8. `get` and `update` raise `KeyError` on a missing path unless you pass a default; updaters must be callable.
 9. `[3]` is always an index; spell an int `Map` key with `at().key(3)` (or `at / 3`).
 10. `import triefocals.patch` adds `*_path` methods to `Map`.
+11. `merge` returns a new object, and refuses a source it can't merge into `obj` (`TypeError`).
+12. `omit` of a top-level sequence gives an `immutables.Map`, not a `dict`; `omit_by` takes only a callable.
 
 See [Differences from pydash](docs/differences-from-pydash.md) for each one,
 with the reason and a tested example.

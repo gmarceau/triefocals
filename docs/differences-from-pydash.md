@@ -407,3 +407,36 @@ with pytest.raises(TypeError):
 with pytest.raises(KeyError):
     update({"a": 1}, "a.b", lambda n: n)  # pydash: AttributeError
 ```
+
+## 13. `omit` and `omit_by` keep persistent types
+
+**pydash:** `omit(obj, *paths)` returns a `dict`, whatever `obj` is. With
+one-token paths only it converts `obj` to a `dict` first (`to_dict`), so a
+top-level `list` gives a `dict` of the remaining indices
+(`omit([1, 2, 3, 4], 0, 3) == {1: 2, 2: 3}`); with a deeper path it deep-copies
+`obj` and unsets one path after another. `omit_by(obj, iteratee)` also takes
+paths in place of the callable.
+
+**triefocals:** the result keeps `obj`'s type (a `Map` stays a `Map`), shares
+what wasn't removed, and is `obj` itself when nothing was. Where pydash gives a
+`dict` of remaining indices, triefocals gives the persistent analogue, an
+`immutables.Map` (for `omit_by` on a sequence too). The rest is pydash's:
+the argument flattening (a list or tuple argument is several paths), sequence
+shifts in argument order, and a parent removed with its child. Each path
+follows `unset`'s rules, so the differences above apply per path: writes go to
+the slot the read hit (section 5), a record field can't be removed and the
+empty path raises (sections 6 and 7). `omit_by` takes only a callable
+(`TypeError` otherwise): pass paths to `omit`.
+
+```python
+from immutables import Map
+
+from triefocals import omit, omit_by
+
+assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})  # pydash: {1: 2, 2: 3}
+assert omit([[1, 2], 3], "0.0") == [[2], 3]  # a deeper path keeps the list
+assert omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}  # argument order
+assert omit_by((1, "x", 3), lambda v: isinstance(v, int)) == Map({1: "x"})
+m = Map(a=1)
+assert omit(m, "b") is m  # pydash: a new dict
+```
