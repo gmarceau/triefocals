@@ -486,6 +486,16 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
     a Map). A source mixing partial Maps and Nodes needs a typed local: mypy
     joins the dict display's values to `object`, even with the return type
     as context.
+  - *2026-12-07, DList extraction (`triefocals-4az.50.12`, gmarceau):* the
+    linked list moved into `dlist.py` (`DList[K, V]`, tests in
+    `test_dlist.py`), a persistent sibling of `parray.py` shared with 0432.
+    `LRUCache` holds one `DList[int, int]`: `get` and `put` are
+    `push_front` (insert, or move with a new value), `last` and `remove`.
+    `Node`/`Nodes`/`Patch`/`EMPTY`/`HEAD`/`TAIL`/`NIL`/`_unlink`/`_to_front`/
+    `_first_after_unlink` are gone; the merge relinking (items 1, 2, 4, 5
+    above) lives in `DList._place` / `remove`. The sentinels are private
+    `_End` objects, so no negative-int keys. This answers item 8 (LinkedMap)
+    at example level, not as a library structure.
 
 ## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
 
@@ -674,6 +684,18 @@ solution's iterator).
    `check_invariants` walk asserts node types.
 7. No traversal wanted: `next(iter(tf.get(...)))` reads one key of a bucket.
 - *2026-12-07, review (`triefocals-4az.50.11`):* `test_a_combined_literal_would_drop_a_pointer_write` and `test_merge_with_add_would_sum_pointers_like_counters` are REMOVED (they called `tf.merge`/`merge_with` directly, never `AllOne`): examples test their own code only (bd memory `examples-test-own-code`). The findings they pinned stand as text above.
+- *2026-12-07, DList port (`triefocals-4az.50.12`, gmarceau):* the circular
+  single-sentinel bucket list is replaced by a conventional HEAD/TAIL list,
+  `buckets: DList[int, Map[str, True]]` from `dlist.py` (shared with 0146),
+  with `counts: Map[str, int]` a separate attribute. `getMinKey` /
+  `getMaxKey` read the first / last bucket. `SENTINEL`, `_link` and the
+  circle doctest are gone: with HEAD != TAIL no relink is a self-link, so
+  item 3's duplicate-key collision cannot arise and `DList` uses one link
+  literal per placement. A move is now a few list ops (`update` /
+  `push_front` / `insert_after` / `insert_before` / `remove`) plus
+  value-bound focus edits (`(at(keys) / key).unset()`), instead of one
+  multi-part merge into a single state Map: items 1, 2, 4 and 6 describe the
+  retired single-Map design (git history before this bead).
 
 ## 1146 Snapshot Array (`test_1146_snapshot_array.py`, `triefocals-4az.38.1`)
 
