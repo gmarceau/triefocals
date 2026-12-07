@@ -1,5 +1,6 @@
 """``omit`` / ``omit_by`` (triefocals-4az.49): pydash ``omit``/``omit_by``, persistent."""
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -175,3 +176,41 @@ def test_omit_by_static_types() -> None:
     seq: Map[int, str] = tf.omit_by(["x"], lambda v, i: i == 0)
     kept: Map[str, int] = tf.omit(m, "a")
     assert (out, seq, kept) == (Map(), Map(), Map())
+
+
+def test_omit_by_nothing_flagged_identity() -> None:
+    d = {"a": 1, "b": 2}
+    assert tf.omit_by(d, lambda v: False) is d  # a Map or dict may come back as obj itself
+    for seq in ([1, 2], (1, 2)):
+        out = tf.omit_by(seq, lambda v: False)
+        assert out == Map({0: 1, 1: 2}) and out is not seq  # a list/tuple never does
+
+
+def test_omit_by_predicate_raising_propagates() -> None:
+    def boom(v: object) -> bool:
+        raise ValueError("boom")
+
+    for obj in (Map(a=1), {"a": 1}, [1], (1,)):
+        with pytest.raises(ValueError, match="boom"):
+            tf.omit_by(obj, boom)
+
+
+def test_omit_by_namedtuple_is_a_tuple() -> None:
+    assert tf.omit_by(P(1, 2), lambda v: v == 1) == Map({1: 2})
+
+
+def test_omit_by_dict_subclass_kept() -> None:
+    out = tf.omit_by(OrderedDict(a=1, b=2, c=3), lambda v: v == 2)
+    assert type(out) is OrderedDict and list(out.items()) == [("a", 1), ("c", 3)]
+
+
+def test_omit_by_three_arg_predicate_raises_as_pydash() -> None:
+    with pytest.raises(TypeError):
+        tf.omit_by({"a": 1}, lambda v, k, o: True)
+
+
+@pytest.mark.parametrize("obj", [D(1), "abc", None])
+def test_omit_by_non_container_raises(obj: object) -> None:
+    # pydash returns {} here (divergence filed as a docs bead off triefocals-5l3.13)
+    with pytest.raises(TypeError, match="cannot iterate the entries of"):
+        tf.omit_by(obj, lambda v: True)
