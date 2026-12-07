@@ -47,12 +47,15 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 """
 
 from collections.abc import Callable, Hashable
-from typing import Any, TypeAliasType, cast, overload
+from types import GenericAlias
+from typing import Any, TypeAliasType, cast, get_origin, overload
+from warnings import deprecated
 
 from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
+from triefocals._focus import Focus, focus_root
 from triefocals._optics import Lens, Traversal, _UNSET_EMPTY
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
@@ -63,29 +66,44 @@ _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 __all__ = ["PathLike", "at", "get", "has", "has_all", "path", "set_", "unset", "update"]
 
 
+_NO_ARG: Any = object()
+"""Marks ``at()`` with no argument (``None`` is a value: ``at(None)`` is a ``Focus``)."""
+
+
+def _is_type_form(v: object) -> bool:
+    """A class, a parametrized generic (``Map[str, int]``), a PEP 695 alias or another
+    typing form: what ``at[T]`` takes and ``at(v)`` does not. A class stored as data
+    can't be a focus root (documented limitation)."""
+    return isinstance(v, type | GenericAlias | TypeAliasType) or get_origin(v) is not None
+
+
 class _At:
-    """The identity lens: the start of every builder chain.
+    """The start of every chain. Three forms:
 
-    ``at(T)`` is ``Lens[T, T]`` (``T`` may be a parametrized generic such as
-    ``Map[str, Map[str, int]]``); the builders then narrow the focus:
-    ``at(Inventory).field(lambda i: i.counts).key("apples")`` is
-    ``Lens[Inventory, int]``. ``T`` is not checked at runtime; it is kept in
-    ``Lens.root`` for repr only. ``at()`` is ``Lens[Any, Any]``, for untyped chains.
-    A PEP 695 alias (``type State = Map[int, User]``; ``at(State)``) is accepted but
-    untyped (``Lens[Any, Any]``): mypy cannot unwrap the alias to ``type[T]``.
+    * ``at[T]`` (brackets) is the identity ``Lens[T, T]``, reusable (``T`` may be a
+      parametrized generic such as ``Map[str, Map[str, int]]``); the builders then
+      narrow the focus: ``at[Inventory].field(lambda i: i.counts) / "apples"`` is
+      ``Lens[Inventory, int]``. ``T`` is not checked at runtime; it is kept in
+      ``Lens.root`` for repr only. A PEP 695 alias (``type State = Map[int, User]``;
+      ``at[State]``) is accepted but untyped (``Lens[Any, Any]``): mypy cannot unwrap
+      the alias to ``type[T]``.
+    * ``at(v)`` (call, with a value) is a :class:`~triefocals.Focus` on ``v``: the
+      value plus the identity location, typed from ``v``'s declared type, so
+      ``(at(trips) / s / e).update(f, default=Totals(0, 0))`` returns the new
+      ``trips``. A PEP 695 alias root is typed this way (``at(state) / uid`` on
+      ``state: State``). ``v`` of type ``Any`` gives ``Any`` (untyped).
+    * ``at()`` (no argument) is the untyped identity ``Lens[Any, Any]``.
 
-    ``at[T]`` is the same lens as ``at(T)``, written inline as a typed root:
-    ``at[Trips] / start / end`` is ``Lens[Trips, Totals]`` for
-    ``Trips = Map[str, Map[str, Totals]]``, with no module constant.
-
-    ``at`` takes a type, never a path: a path-like value (``str``, ``int``, ``list``,
-    e.g. ``at("grid")`` or ``at["grid"]``) raises ``TypeError``. Spell that
-    ``at // "grid"``, ``path("grid")``, or ``at / "grid"`` for one exact key.
+    ``at(T)`` with a *type* is deprecated: it still returns ``at[T]`` until
+    triefocals-4az.54 makes it an error. ``at`` never takes a path: a path-like value
+    (``str``, ``int``, ``list``, e.g. ``at("grid")`` or ``at["grid"]``) raises
+    ``TypeError``. Spell that ``at // "grid"``, ``path("grid")``, or ``at / "grid"``
+    for one exact key.
 
     ``at`` itself also takes the operators, as shorthand for ``at()`` (untyped
     focus): ``at / k`` is ``at() / k`` (one exact key, or an optic composed) and
     ``at // p`` is ``at() // p`` (a raw pydash path). For a typed chain start from
-    a typed root: ``at[T] / k``.
+    a typed root: ``at[T] / k``, or from a value: ``at(v) / k``.
 
     The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
     ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
@@ -107,18 +125,32 @@ class _At:
     @overload
     def __call__(self, /) -> Lens[Any, Any]: ...
     @overload
-    def __call__[T](self, tp: type[T], /) -> Lens[T, T]: ...
+    @deprecated("at(T) with a type is deprecated: use at[T] (triefocals-4az.54 makes it an error)")
+    def __call__[T](self, v: type[T], /) -> Lens[T, T]: ...  # type: ignore[overload-overlap]
     @overload
-    def __call__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
-    def __call__(self, tp: object = None, /) -> Lens[Any, Any]:
-        return self._root(tp, "at()")
+    @deprecated("at(T) with a type is deprecated: use at[T] (triefocals-4az.54 makes it an error)")
+    def __call__(self, v: TypeAliasType, /) -> Lens[Any, Any]: ...  # type: ignore[overload-overlap]
+    @overload
+    def __call__[S](self, v: S, /) -> Focus[S, S]: ...
+    def __call__(self, v: object = _NO_ARG, /) -> Lens[Any, Any] | Focus[Any, Any]:
+        if v is _NO_ARG:
+            return Lens(())
+        if _is_type_form(v):
+            return Lens((), root=v)  # deprecated shim: at(T) is at[T] until 4az.54
+        if isinstance(v, (str, int, list)):
+            raise TypeError(
+                f"at() takes a value to focus, not a path: got {v!r}. "
+                f"For a lens over a raw path use at // {v!r} or path({v!r}); "
+                f"for one exact key, at / {v!r}."
+            )
+        return focus_root(v)
 
     @overload
     def __getitem__[T](self, tp: type[T], /) -> Lens[T, T]: ...
     @overload
     def __getitem__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
     def __getitem__(self, tp: object, /) -> Lens[Any, Any]:
-        """``at[T]`` is ``at(T)``: the identity ``Lens[T, T]``."""
+        """``at[T]``: the identity ``Lens[T, T]`` over the type ``T``."""
         return self._root(tp, "at[]")
 
     @overload

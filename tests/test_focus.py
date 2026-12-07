@@ -1,0 +1,217 @@
+"""Runtime tests for ``at(v)`` and ``Focus`` (triefocals-4az.53).
+
+Mirrors the runtime halves of ``proposals/probes/focus/probe_typing.py``,
+``probe_at.py`` and ``probe_limits.py``; the typing halves are pinned in
+``tests/test_typing.py``. Agreement with ``Lens`` over generated data is
+``tests/properties/test_focus_agreement.py``.
+"""
+
+import dataclasses
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from immutables import Map
+
+from triefocals import Focus, Lens, at, get, path, set_, unset, update
+from triefocals._optics import Traversal
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Totals:
+    total: int
+    count: int
+
+    def __add__(self, other: "Totals") -> "Totals":
+        return Totals(self.total + other.total, self.count + other.count)
+
+
+Trips = Map[str, Map[str, Totals]]
+type State = Map[int, Map[str, int]]
+
+TRIPS: Trips = Map({"A": Map({"B": Totals(10, 1)})})
+
+
+# ---- the three forms of at
+
+
+def test_at_value_is_a_focus_on_the_value() -> None:
+    f = at(TRIPS)
+    assert isinstance(f, Focus)
+    assert f.obj is TRIPS and f.lens == at() and f.lens.steps == ()
+    assert f.lens.root is Map  # the value's runtime type, for symmetry with at[T]
+    assert f.get() is TRIPS
+
+
+def test_at_none_is_a_focus_not_the_identity_lens() -> None:
+    f = at(None)
+    assert isinstance(f, Focus) and f.obj is None
+    assert isinstance(at(), Lens)
+
+
+def test_at_brackets_and_empty_call_are_lenses() -> None:
+    assert at[Trips] == at() and at[Trips].root == Trips
+    assert isinstance(at(), Lens) and at().root is None
+
+
+@pytest.mark.parametrize("tp", [Map[str, int], Map, int, type(None), State, Totals])
+def test_at_type_is_a_deprecated_alias_of_brackets(tp: Any) -> None:
+    """Until triefocals-4az.54, ``at(T)`` with a type form is ``at[T]``."""
+    lens = at(tp)
+    assert isinstance(lens, Lens) and lens == at[tp] and lens.root == tp
+
+
+@pytest.mark.parametrize("bad", ["grid", 3, True, ["a"]])
+def test_at_value_rejects_path_likes(bad: Any) -> None:
+    with pytest.raises(TypeError, match=r"at\(\) takes a value to focus, not a path.*at // "):
+        at(bad)
+
+
+# ---- ops: each is the lens op on obj
+
+
+LEG = at(TRIPS) / "A" / "B"
+
+
+def test_reads() -> None:
+    assert LEG.get() == Totals(10, 1)
+    assert LEG.has() and not (at(TRIPS) / "X").has()
+    assert (at(TRIPS) / "X" / "Y").get(None) is None
+    with pytest.raises(KeyError):
+        (at(TRIPS) / "X").get()
+
+
+def test_writes_return_the_new_root() -> None:
+    assert LEG.set(Totals(0, 0)) == Map({"A": Map({"B": Totals(0, 0)})})
+    assert LEG.update(lambda t: t + Totals(5, 1)) == Map({"A": Map({"B": Totals(15, 2)})})
+    assert (at(TRIPS) / "X" / "Y").update(lambda t: t + Totals(1, 1), default=Totals(0, 0)) == Map(
+        {"A": Map({"B": Totals(10, 1)}), "X": Map({"Y": Totals(1, 1)})}
+    )
+    assert LEG.unset() == Map({"A": Map()})
+    assert (at(TRIPS) / "X").unset() is TRIPS
+    with pytest.raises(KeyError):
+        (at(TRIPS) / "X" / "Y").update(lambda t: t)
+    with pytest.raises(TypeError):
+        at(TRIPS).unset()  # the root itself
+
+
+def test_update_by_arity() -> None:
+    assert (LEG.update(lambda t, k: dataclasses.replace(t, total=ord(k))) == Map({"A": Map({"B": Totals(ord("B"), 1)})}))
+    seen: list[Any] = []
+
+    def spy(t: Totals, k: Any, p: Any) -> Totals:
+        seen.append((k, p))
+        return t
+
+    LEG.update(spy)
+    assert seen == [("B", TRIPS["A"])]
+
+
+def test_identity_short_circuit_carries_over() -> None:
+    assert LEG.set(LEG.get()) is TRIPS
+    assert LEG.update(lambda t: t) is TRIPS
+
+
+def test_a_focus_is_stale_after_a_write() -> None:
+    f = at(TRIPS) / "A" / "B"
+    new = f.set(Totals(0, 0))
+    assert f.get() == Totals(10, 1) and (at(new) / "A" / "B").get() == Totals(0, 0)
+
+
+@pytest.mark.parametrize(
+    "focus, lens",
+    [
+        (LEG, at() / "A" / "B"),
+        (at(TRIPS) / "X" / "Y", at() / "X" / "Y"),
+        (at(TRIPS) // "A.B", path("A.B")),
+        (at(TRIPS).key("A").key("B"), at().key("A").key("B")),
+        (LEG.field(lambda t: t.count), (at() / "A" / "B").attr("count")),
+    ],
+)
+def test_each_op_agrees_with_lens_and_free_functions(focus: Focus[Any, Any], lens: Lens[Any, Any]) -> None:
+    s = TRIPS
+    assert focus.lens == lens
+    assert focus.get(None) == lens.get(s, None) == get(s, lens, None)
+    assert focus.has() == lens.has(s)
+    assert focus.set(Totals(7, 7)) == lens.set(s, Totals(7, 7)) == set_(s, lens, Totals(7, 7))
+    inc = lambda t: Totals(t.total + 1, t.count) if isinstance(t, Totals) else t + 1  # noqa: E731
+    d = Totals(0, 0)
+    assert focus.update(inc, default=d) == lens.update(s, inc, default=d) == update(s, lens, inc, default=d)
+    assert outcome(focus.unset) == outcome(lambda: lens.unset(s)) == outcome(lambda: unset(s, lens))
+
+
+def outcome(f: Callable[[], object]) -> tuple[str, object]:
+    try:
+        return ("ok", f())
+    except Exception as e:
+        return ("raise", type(e))
+
+
+# ---- operators and builders
+
+
+def test_slash_is_one_exact_key_never_parsed() -> None:
+    m: Map[str, Any] = Map({"a.b": 1, "[0]": 2, "St. Pancras": Map({"x": 3})})
+    assert (at(m) / "a.b").get() == 1
+    assert (at(m) / "[0]").get() == 2
+    assert (at(m) / "St. Pancras" / "x").get() == 3
+    assert (at(Map({3: "x"})) / 3).get() == "x"  # an int Map key
+
+
+def test_slash_composes_a_lens() -> None:
+    leg_lens: Lens[Map[str, Totals], Totals] = at[Map[str, Totals]] / "B"
+    f = at(TRIPS) / "A" / leg_lens
+    assert f.lens == at() / "A" / "B"
+    assert f.get() is LEG.get()
+    assert (at(TRIPS) / "A").then(leg_lens) == f
+
+
+def test_slash_traversal_is_v6() -> None:
+    t: Any = Traversal(())
+    with pytest.raises(NotImplementedError, match="V6"):
+        at(TRIPS) / t
+
+
+def test_floordiv_is_a_raw_path() -> None:
+    assert (at(TRIPS) // "A.B").get() == Totals(10, 1)
+    assert (at(TRIPS) // ["A", "B"]).set(Totals(0, 0)) == LEG.set(Totals(0, 0))
+    assert (at(TRIPS).path("A.B")).lens == (at(TRIPS) // "A.B").lens
+    with pytest.raises(TypeError, match=r"focus // needs a raw path"):
+        at(TRIPS) // ("A", "B")  # type: ignore[operator]  # a tuple is not a path
+    with pytest.raises(TypeError, match=r"focus // needs a raw path"):
+        at(TRIPS) // (at() / "A")  # type: ignore[operator]  # an optic composes with /
+
+
+def test_tuple_index_and_record_builders() -> None:
+    pairs: Map[str, tuple[int, ...]] = Map(a=(1, 2, 3))
+    assert (at(pairs) / "a").index(-1).get() == 3
+    assert (at(pairs) / "a").index(5).set(9) == Map(a=(1, 2, 3, None, None, 9))
+    assert LEG.field(lambda t: t.count).update(lambda n: n + 1) == Map({"A": Map({"B": Totals(10, 2)})})
+    assert LEG.attr("total").get() == 10
+
+
+def test_alias_root_by_value() -> None:
+    state: State = Map({1: Map(x=5)})
+    assert (at(state) / 1 / "x").update(lambda n: n + 1) == Map({1: Map(x=6)})
+
+
+# ---- value semantics
+
+
+def test_frozen_equality_hash_and_slots() -> None:
+    assert at(TRIPS) / "A" == at(TRIPS) / "A"
+    assert at(TRIPS) / "A" != at(TRIPS) / "B"
+    assert hash(at(TRIPS) / "A") == hash(at(TRIPS) / "A")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        LEG.obj = Map()  # type: ignore[misc]
+    assert not hasattr(LEG, "__dict__")
+    with pytest.raises(TypeError):
+        hash(at({"a": 1}))  # an unhashable root: no hash
+
+
+def test_repr_elides_the_root() -> None:
+    assert repr(LEG) == "at(<Map, 1 key>) / 'A' / 'B'"
+    assert repr(at(Map(a=1, b=2))) == "at(<Map, 2 keys>)"
+    assert repr((at(Map(a=(1, 2))) / "a").index(0)) == "at(<Map, 1 key>) / 'a'.index(0)"
+    assert repr(at(Totals(1, 2))) == "at(<Totals>)"
+    assert repr(at((1, 2, 3))) == "at(<tuple, 3 items>)"

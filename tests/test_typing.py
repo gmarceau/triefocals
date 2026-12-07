@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, assert_type
 
 from immutables import Map
 
-from triefocals import Lens, at, get, path, set_, update
+from triefocals import Focus, Lens, at, get, path, set_, update
 from triefocals.testing import check_laws
 
 
@@ -86,7 +86,8 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
 
     addr.then(at(Inventory).field(lambda i: i.tags))  # type: ignore[arg-type]
     city.then(addr)  # type: ignore[arg-type]
-    addr / at(Inventory)  # type: ignore[arg-type]
+    inv = at[Inventory]  # a variable: inline, the / context would re-infer the root
+    addr / inv  # type: ignore[operator]
     addr / "city"  # type: ignore[operator]  # a key needs a Map focus: Addr is a record
     addr // city  # type: ignore[operator]  # an optic composes with /
 
@@ -144,6 +145,92 @@ def _check_laws_typing() -> None:  # pragma: no cover - mypy only
 
     check_laws(apples, inv, 1, "2")  # type: ignore[misc]  # "cannot infer A"
     check_laws(apples, Map(), 1, 2)  # type: ignore[misc]  # "cannot infer S"
+
+
+# ---- at[T] / at(v) / at() and Focus (triefocals-4az.53; proposals/value-bound-focus.md)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Totals:
+    total: int
+    count: int
+
+    def __add__(self, other: "Totals") -> "Totals":
+        return Totals(self.total + other.total, self.count + other.count)
+
+
+Trips = Map[str, Map[str, Totals]]
+type _AliasState = Map[int, Map[str, int]]
+
+
+def _at_forms_typing(trips: Trips, state: _AliasState, cls: type[Map[str, int]], anything: Any) -> None:  # pragma: no cover - mypy only
+    # brackets: a reusable lens over any T; a PEP 695 alias as a TYPE stays untyped
+    assert_type(at[Trips], Lens[Trips, Trips])
+    assert_type(at[Trips] / "a" / "b", Lens[Trips, Totals])
+    assert_type(at[cls], Lens[Map[str, int], Map[str, int]])
+    assert_type(at[_AliasState], Lens[Any, Any])
+    # parens with a value: a Focus typed from the value (the alias via a VALUE is typed)
+    assert_type(at(trips), Focus[Trips, Trips])
+    assert_type(at(state) / 1 / "x", Focus[_AliasState, int])
+    # no argument: the untyped identity lens
+    assert_type(at(), Lens[Any, Any])
+    # a value of type Any matches the type and value overloads: plain Any
+    assert_type(at(anything), Any)
+    # at(T) with a type: deprecated alias of at[T] until triefocals-4az.54 makes it an error
+    assert_type(at(Trips), Lens[Trips, Trips])
+
+
+def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy only
+    leg = at(trips) / "A" / "B"
+    LEG: Lens[Map[str, Totals], Totals] = at[Map[str, Totals]] / "B"
+
+    # -- the root type comes from the value; keys narrow it
+    assert_type(at(trips) / "A", Focus[Trips, Map[str, Totals]])
+    assert_type(leg, Focus[Trips, Totals])
+    assert_type((at(trips).key("A")).key("B"), Focus[Trips, Totals])
+
+    # -- reads and writes need no value argument; writes return the root S
+    assert_type(leg.get(), Totals)
+    assert_type(leg.get(None), Totals | None)
+    assert_type(leg.has(), bool)
+    assert_type(leg.set(Totals(0, 0)), Trips)
+    assert_type(leg.update(lambda t: t + Totals(1, 1), default=Totals(0, 0)), Trips)
+    assert_type(leg.update(lambda t, k: t), Trips)
+    assert_type(leg.update(lambda t, k, p: t), Trips)
+    assert_type(leg.unset(), Trips)
+
+    # -- the lambda is checked against the focus type
+    leg.update(lambda t: t.nope)  # type: ignore[attr-defined]
+    leg.update(lambda t: t.total)  # type: ignore[arg-type, return-value]
+    leg.set(3)  # type: ignore[arg-type]
+    leg.update(lambda t: t, default=0)  # type: ignore[call-overload]
+
+    # -- wrong key type, key into a non-Map focus, nothing addressable on object
+    at(trips) / 3  # type: ignore[operator]
+    leg / "total"  # type: ignore[operator]
+    at(obj) / "a"  # type: ignore[operator]
+    leg.key("total")  # type: ignore[arg-type, misc]
+
+    # -- composing a lens; recovering the lens and the root
+    assert_type(at(trips) / "A" / LEG, Focus[Trips, Totals])
+    assert_type((at(trips) / "A").then(LEG), Focus[Trips, Totals])
+    assert_type(leg.lens, Lens[Trips, Totals])
+    assert_type(leg.obj, Trips)
+    at(trips) / LEG  # type: ignore[operator]  # LEG starts at Map[str, Totals], not Trips
+
+    # -- // and the untyped builders: untyped focus, S kept
+    assert_type(at(trips) // "A.B", Focus[Trips, Any])
+    assert_type((at(trips) // "A.B").set(Totals(0, 0)), Trips)
+    assert_type(at(trips).path(["A", "B"]), Focus[Trips, Any])
+    assert_type(leg.attr("count"), Focus[Trips, Any])
+    at(trips) // LEG  # type: ignore[operator]  # an optic composes with /
+
+    # -- records: field() is typed; tuples: index() is typed, / is rejected
+    assert_type(leg.field(lambda t: t.count), Focus[Trips, int])
+    assert_type(leg.field(lambda t: t.count).update(lambda n: n + 1), Trips)
+    pairs: Map[str, tuple[int, ...]] = Map(a=(1, 2, 3))
+    assert_type((at(pairs) / "a").index(-1), Focus[Map[str, tuple[int, ...]], int])
+    (at(pairs) / "a") / 0  # type: ignore[operator]
 
 
 def test_typing_suite_module_imports() -> None:

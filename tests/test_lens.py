@@ -284,7 +284,7 @@ type _State = Map[int, Inventory]
 
 @pytest.mark.parametrize("bad", ["grid", "a.b", 0, 3, True, ["grid", 0]])
 def test_at_rejects_path_like(bad: Any) -> None:
-    with pytest.raises(TypeError, match=r"at\(\) takes a type, not a path.*at // .*path\("):
+    with pytest.raises(TypeError, match=r"at\(\) takes a value to focus, not a path.*at // .*path\("):
         at(bad)
 
 
@@ -334,5 +334,5 @@ def test_at_getitem_rejects_path_like(bad: Any) -> None:
 
 def test_at_reads_like_a_function() -> None:
     assert callable(at) and repr(at) == "at" and at.__name__ == "at"
-    assert str(inspect.signature(at)).startswith("(tp")
-    assert (at.__doc__ or "").startswith("The identity lens")
+    assert str(inspect.signature(at)).startswith("(v")
+    assert (at.__doc__ or "").startswith("The start of every chain")
