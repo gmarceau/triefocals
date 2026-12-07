@@ -8,7 +8,19 @@ Mirrors the runtime halves of ``proposals/probes/focus/probe_typing.py``,
 
 import dataclasses
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import (
+    Any,
+    ClassVar,
+    ForwardRef,
+    LiteralString,
+    NamedTuple,
+    Never,
+    NewType,
+    NoReturn,
+    Self,
+    TypeVar,
+    Union,
+)
 
 import pytest
 from immutables import Map
@@ -58,6 +70,17 @@ def test_at_brackets_and_empty_call_are_lenses() -> None:
 def test_at_type_is_an_error(tp: Any) -> None:
     """``at(T)`` with a type form raises, naming the ``at[T]`` spelling."""
     with pytest.raises(TypeError, match=r"at\(\) takes a value, not a type.*at\["):
+        at(tp)
+
+
+_T = TypeVar("_T")
+_UserId = NewType("_UserId", int)
+
+
+@pytest.mark.parametrize("tp", [_T, _UserId, Never, NoReturn, LiteralString, Self, ForwardRef("int"), Union, ClassVar])
+def test_at_typing_form_is_an_error(tp: Any) -> None:
+    """Any object of a ``typing`` type is a type form, not a value (triefocals-4az.78)."""
+    with pytest.raises(TypeError, match=r"at\(\) takes a value, not a type"):
         at(tp)
 
 

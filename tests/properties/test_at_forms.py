@@ -6,8 +6,8 @@
   ``X | Y``, ``Optional``, ``Literal``, ``Annotated``, PEP 695 aliases (plain, generic,
   parametrized) and ``type(None)``. ``TypeVar``, ``NewType``, ``Never``, ``NoReturn``,
   ``LiteralString``, ``Self``, ``ForwardRef``, bare ``Union`` and bare ``ClassVar``
-  give a ``Focus`` on the form object today, a pending design decision
-  (triefocals-4az.78): nothing is asserted for them here.
+  (any object of a ``typing`` type) also raise (triefocals-4az.78), pinned in
+  ``tests/test_focus.py``; they are not generated here.
 * ``at(v)`` rejects path-likes (``str``, ``int`` incl. ``bool``, ``list``) with
   ``TypeError`` and is ``Focus(v, identity)`` for every other value; ``at[p]`` rejects
   the same path-likes.
