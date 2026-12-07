@@ -470,6 +470,13 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    `set_` chain's values are type-checked (a str pointer fails mypy).
    Merge sources are still unchecked (item 6 stays **OPEN** for them).
    Eviction is now `tf.unset(..., NODES / lru)` (item 4).
+10. *2026-12-07, house-style port (`triefocals-4az.50.7`):* the module-level
+    `NODES = tf.at[Nodes]` constant is gone; pointer access is a value-bound
+    focus, `(at(nodes) / k / "next").get()`, typed `int` from the `nodes:
+    Nodes` parameter, so item 9's typed reads survive with no constant.
+    Membership is `(at(self.nodes) / key).has()` and eviction
+    `(at(relinked) / lru).unset()`. Merges stay `tf.merge` (multi-source
+    at the root).
 
 ## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
 

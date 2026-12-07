@@ -23,12 +23,12 @@ What this shows:
   missing key places the source node).
 - Plain ``merge`` (not ``merge_with``): a source scalar REPLACES, which is
   exactly pointer assignment.
-- A typed root and ``/`` for every pointer access: ``NODES / k / "next"`` is a
-  ``Lens[Nodes, int]`` (``NODES = tf.at[Nodes]``), so reads come back typed
-  with no annotations. Each ``/``
-  is one exact Map key, never parsed. The sentinels are negative ints so the
-  Map stays int-keyed.
-- What merge cannot do: delete. Eviction is ``tf.unset(tf.merge(...), NODES / lru)``.
+- A value-bound focus and ``/`` for every pointer access:
+  ``(at(nodes) / k / "next").get()`` is typed ``int`` from ``nodes: Nodes``,
+  so reads need no annotations. Each ``/`` is one exact Map key, never
+  parsed. The sentinels are negative ints so the Map stays int-keyed.
+- What merge cannot do: delete. Eviction is ``(at(relinked) / lru).unset()``
+  on the merged Map.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -42,6 +42,7 @@ from hypothesis import strategies as st
 from immutables import Map
 
 import triefocals as tf
+from triefocals import at
 
 HEAD = -1  # sentinel before the most recently used key
 TAIL = -2  # sentinel after the least recently used key
@@ -51,19 +52,17 @@ Nodes = Map[int, Map[str, int]]
 
 EMPTY: Nodes = Map({HEAD: Map(prev=NIL, next=TAIL), TAIL: Map(prev=HEAD, next=NIL)})
 
-NODES = tf.at[Nodes]  # typed root: NODES / k is Lens[Nodes, Map[str, int]]
-
 
 def _prev(nodes: Nodes, k: int) -> int:
-    return tf.get(nodes, NODES / k / "prev")
+    return (at(nodes) / k / "prev").get()
 
 
 def _next(nodes: Nodes, k: int) -> int:
-    return tf.get(nodes, NODES / k / "next")
+    return (at(nodes) / k / "next").get()
 
 
 def _value(nodes: Nodes, k: int) -> int:
-    return tf.get(nodes, NODES / k / "value")
+    return (at(nodes) / k / "value").get()
 
 
 def _unlink(nodes: Nodes, k: int) -> Nodes:
@@ -95,14 +94,14 @@ class LRUCache:
         return len(self.nodes) - 2  # minus the sentinels
 
     def get(self, key: int) -> int:
-        if not tf.has(self.nodes, NODES / key):
+        if not (at(self.nodes) / key).has():
             return -1
         v = _value(self.nodes, key)
         self._touch(key, v)
         return v
 
     def put(self, key: int, value: int) -> None:
-        if tf.has(self.nodes, NODES / key):
+        if (at(self.nodes) / key).has():
             self._touch(key, value)
         elif len(self) < self.capacity:
             first = _next(self.nodes, HEAD)
@@ -111,7 +110,7 @@ class LRUCache:
             lru = _prev(self.nodes, TAIL)
             first = _first_after_unlink(self.nodes, lru)
             relinked = tf.merge(self.nodes, _unlink(self.nodes, lru), _to_front(key, value, first))
-            self.nodes = tf.unset(relinked, NODES / lru)  # merge cannot delete
+            self.nodes = (at(relinked) / lru).unset()  # merge cannot delete
 
     def _touch(self, key: int, value: int) -> None:
         """Move key to the front with value: one merge, two sources."""
@@ -259,8 +258,8 @@ def test_two_sources_touching_one_node_combine_their_fields() -> None:
     for k in (3, 2, 1):
         c.put(k, k)
     unlink, front = _unlink(c.nodes, 2), _to_front(2, 2, _first_after_unlink(c.nodes, 2))
-    assert tf.get(unlink, NODES / 1) == Map(next=3) and tf.get(front, NODES / 1) == Map(prev=2)
-    assert tf.get(tf.merge(c.nodes, unlink, front), NODES / 1) == Map(value=1, prev=2, next=3)
+    assert (at(unlink) / 1).get() == Map(next=3) and (at(front) / 1).get() == Map(prev=2)
+    assert (at(tf.merge(c.nodes, unlink, front)) / 1).get() == Map(value=1, prev=2, next=3)
 
 
 _ops = st.lists(st.tuples(st.booleans(), st.integers(0, 9), st.integers(0, 10**5)), max_size=60)
