@@ -231,13 +231,8 @@ assert pears.unset(m) is m
 ```
 
 `a.then(b)` (or `a / b`) composes a `Lens[S, A]` with a `Lens[A, B]` into a
-`Lens[S, B]`. `/` with anything other than an optic steps into one exact key
-(`a / "x.y"` is `a.key("x.y")`, never parsed, typed on a `Map[K, V]` focus);
-`a // "x.y"` appends a raw path (`a.path("x.y")`, untyped focus). `at` itself
-takes both operators as shorthand for `at()`: `at // "x.y"` is
-`at().path("x.y")`. `at[T]` is `at(T)` written inline as a typed root
-(`at[Map[str, int]] / "a"` is `Lens[Map[str, int], int]`). `at()` is an untyped
-identity lens (`Lens[Any, Any]`), and `path(p)` is short for `at().path(p)`.
+`Lens[S, B]`. `at()` is an untyped identity lens (`Lens[Any, Any]`), and
+`path(p)` is short for `at().path(p)`.
 
 ```python
 from dataclasses import dataclass
@@ -262,6 +257,43 @@ assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
 assert addr / city == user_city
 assert path("addr").then(path("city")) == path("addr.city") == user_city
 ```
+
+Two operators spell paths inline. `/` is the typed one: with an optic on the
+right it composes (`a / b` is `a.then(b)`), and with anything else it steps into
+one exact key (`a / k` is `a.key(k)`). That key is never parsed, so
+`a / "x.y"`, `a / "[0]"` and `a / 3` are each a single literal key, and mypy
+checks it against a `Map[K, V]` focus. `//` is the untyped one: `a // "x.y[0]"`
+is `a.path("x.y[0]")`, a raw pydash path with an `Any` focus. A key that is
+itself a lens isn't supported, because an optic after `/` always composes, and
+`//` takes only a raw path (`str`, `int` or `list`), so a tuple is a
+`TypeError`.
+
+`at` takes both operators as shorthand for `at()`: `at / k` is `at().key(k)`
+and `at // p` is `at().path(p)`. `at[T]` is `at(T)` written inline, a typed
+root to start a chain from.
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, path
+
+m = Map({"a.b": 1, "a": Map(b=2)})
+assert (at / "a.b").get(m) == 1  # one literal key
+assert (at // "a.b").get(m) == 2  # a raw path
+assert at / "a" / "b" == at // "a.b" == path("a.b")
+
+slots = at[Map[str, Map[int, str]]]  # at(Map[str, Map[int, str]])
+slot = slots / "bob" / 3  # Lens[Map[str, Map[int, str]], str]
+assert slot.set(Map(), "x") == Map(bob=Map({3: "x"}))  # 3 is a Map key
+assert (slots / "bob" // "[0]").set(Map(), "x") == Map(bob=("x",))  # [0] is an index
+
+with pytest.raises(TypeError):
+    at // ("a", "b")  # type: ignore[operator]
+```
+
+mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
+`Any`, so `/` there takes any key.
 
 `Lens.of(get, set)` builds a lens from a getter and a setter, for a focus the
 builders can't reach. The getter signals a missing focus by raising
@@ -450,7 +482,7 @@ Paths parse exactly as in pydash (pydash's own parser is used). What a call
 6. `unset` returns the new object, not a `bool`.
 7. The empty path is `obj` itself: `set_(obj, [], v)` returns `v`, and `unset` can't remove the root (`TypeError`).
 8. `get` and `update` raise `KeyError` on a missing path unless you pass a default; updaters must be callable.
-9. `[3]` is always an index; spell an int `Map` key with `at().key(3)`.
+9. `[3]` is always an index; spell an int `Map` key with `at().key(3)` (or `at / 3`).
 10. `import triefocals.patch` adds `*_path` methods to `Map`.
 
 See [Differences from pydash](docs/differences-from-pydash.md) for each one,

@@ -18,7 +18,7 @@ below are revised to match. Only the builder names are still open (§5), and
 | # | question | decision |
 |---|----------|----------|
 | D1 | `StructLens` class, or a plain lens? | **DECIDED: no class.** Builders return `Lens[S, tuple[*Ts]]`. "StructLens" was gmarceau's alias for exactly that type. (§2.3) |
-| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) **IMPLEMENTED by `55eb6df` (`triefocals-4az.24`), independent of C1.** **SUPERSEDED 2026-12-06 (gmarceau): the operators were swapped — `/` appends a raw path only, `//` composes a lens or traversal; each raises a TypeError naming the other. §3 below describes the earlier design.** |
+| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) **IMPLEMENTED by `55eb6df` (`triefocals-4az.24`), independent of C1.** **SUPERSEDED 2026-12-06 (gmarceau), final design implemented by `7a635f3` (`triefocals-4az.50.1`): `/` is typed — it composes a lens or traversal, or steps into one exact key (`lens / k` = `lens.key(k)`, never parsed, typed on a `Map[K, V]` focus); `//` is untyped — it appends a raw pydash path only (`lens // "a.b"` = `lens.path("a.b")`, `Any` focus; a tuple is a TypeError). A key that is itself a Lens is not supported (an optic after `/` always composes). `at / k`, `at // p` and `at[T]` (= `at(T)`) start chains. An interim swap (`/` raw path, `//` composes) came between. §3 below describes the earlier design.** |
 | D3 | the three-spelling plan (typed lambda builder reusing the record proxy, free function with arity overloads, raw-path tier) | **DECIDED: accepted as the basis.** Names still open (§5). (§4) |
 | D4 | `set(s, (a, b))` with a tuple, or variadic `set(s, a, b)`? | **DECIDED: tuple**, plain `Lens`. (§2.3) |
 | D5 | G2: write through a `None`/missing record field | **DECIDED: `TypeError`.** V8 `customizer=` is the escape hatch. (§1.1) |
@@ -215,6 +215,9 @@ Return `Lens[S, tuple[*Ts]]`:
 
 ## 3. Operators `/` and `//`
 
+> **Superseded** (see D2): the final design is `/` typed (optics + exact
+> keys) and `//` untyped (raw paths). This section records the earlier analysis.
+
 With attributes already reachable, redefining either operator has no payoff.
 
 | option | `/` | `//` | cost | verdict |
@@ -248,7 +251,8 @@ is no unsafe-overlap error (verified on a mock class: `l / "a.b"` → `L[int, An
    * Disjointness is documented in the docstrings, not checked (D6).
    * The homogeneous `adjoin` case is `.fields(...).each()` once V6 lands. No
      new Traversal primitive.
-2. **`/` accepts `PathLike`** (D2). This resolves `triefocals-4az.24` as
+2. **`/` accepts `PathLike`** (D2; **SUPERSEDED**: `/` now takes optics and
+   exact keys, `//` raw paths — see D2). This resolves `triefocals-4az.24` as
    option (b). `//` stays as it is. **IMPLEMENTED** independently of C1 by
    `55eb6df` (`triefocals-4az.24`, closed): `/` routes str/int/list to
    `.path(p)` and optics to `.then`; `//` now raises a useful `TypeError` on

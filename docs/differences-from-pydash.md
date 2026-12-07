@@ -220,15 +220,19 @@ with pytest.raises(TypeError):
 
 **triefocals:** `[3]` (or `3` in a list path) is always an index, so it creates
 a `tuple` (see 2). A raw path can't spell an integer `Map` key that doesn't
-exist yet; use a lens, `at().key(3)`, for that.
+exist yet; use a lens, `at().key(3)` or `at / 3`, for that. The lens operator
+`/` steps into one exact key and never parses it; `//` appends a raw path and
+parses it like pydash.
 
 ```python
 from immutables import Map
 
-from triefocals import set_
+from triefocals import at, set_
 
 assert set_(Map(), "a[3]", 1) == Map(a=(None, None, None, 1))
 assert set_(Map(), ["a", 3], 1) == Map(a=(None, None, None, 1))
+assert (at // "a[3]").set(Map(), 1) == Map(a=(None, None, None, 1))
+assert (at / "a" / 3).set(Map(), 1) == Map(a=Map({3: 1}))
 ```
 
 ## 10. `Map` methods are named `*_path`

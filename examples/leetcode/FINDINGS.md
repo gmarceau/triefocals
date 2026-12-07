@@ -30,10 +30,18 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
   1797.
 - **`lens / "str"`** raised a bare AttributeError (`/` took only a Lens).
   **FIXED** by `triefocals-4az.24` (commit 55eb6df). See 1396.
-  **Operators swapped 2026-12-06 (gmarceau):** `/` now appends a raw path
-  only (`lens / "a.b"` = `lens.path("a.b")`) and `//` composes a lens or
-  traversal (`a // b` = `a.then(b)`); each raises a TypeError naming the
-  other. Notes below that say `/` composes describe the earlier operators.
+  **Final operators 2026-12-06 (gmarceau; `triefocals-4az.50`, implemented
+  by `7a635f3`):** `/` is typed: it composes a lens or traversal
+  (`a / b` = `a.then(b)`) or steps into one exact key (`lens / k` =
+  `lens.key(k)`, never parsed, so `lens / "a.b"` is the single key `"a.b"`;
+  typed on a `Map[K, V]` focus). `//` is untyped: it appends a raw pydash
+  path only (`lens // "a.b"` = `lens.path("a.b")`, `Any` focus; a tuple is a
+  TypeError). `at / k`, `at // p` and `at[T]` (= `at(T)`) start a chain.
+  **Decided: a key that is a Lens is not supported** — an optic after `/`
+  always composes; spell such a key with `.key(k)`. This also gives user
+  strings a literal spelling (`at / "counts" / key`), the gap the raw-path
+  token contract above left. An interim swap (`/` raw path, `//` composes)
+  came between; older notes below may use the earlier or interim operators.
 - **Examples were not type-checked.** **FIXED** by `triefocals-4az.25` (commit
   f7d4315): `task check` runs mypy over `examples/`.
 - **Dotted-path write trap** — `"items.3"` / `"45.t"` READS int key 3/45
