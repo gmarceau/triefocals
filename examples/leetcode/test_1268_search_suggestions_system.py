@@ -14,8 +14,9 @@ What this shows:
 - Why not plain ``tf.merge``: its collision rule is fixed by family, and a
   tuple leaf is a sequence, merged index by index. A custom leaf rule needs
   ``merge_with``.
-- Single-character data keys as one-token list paths (``tf.get(node, [c],
-  None)``): a bare string path is parsed, and a key like ``"."`` is path syntax.
+- Single-character data keys as ``/`` key steps (``tf.get(node, tf.at / c,
+  None)``): ``/`` is one exact key, never parsed, while a bare string path is
+  parsed, and a key like ``"."`` is path syntax.
 - ``tf.get(..., default)`` as "child or stop" in the query walk.
 
 The trie: an ``immutables.Map`` root; a node has ``'words'`` (the 3 smallest
@@ -95,7 +96,7 @@ class Solution:
         result: list[list[str]] = []
         node: Node | None = trie
         for c in searchWord:
-            node = None if node is None else tf.get(node, [c], None)
+            node = None if node is None else tf.get(node, tf.at / c, None)
             result.append([] if node is None else list(tf.get(node, "words")))
         return result
 
@@ -137,6 +138,12 @@ def test_a_dead_prefix_stays_dead() -> None:
         ["bags"],
     ]
     assert suggest(["abc"], "abx") == [["abc"], ["abc"], []]
+
+
+def test_path_syntax_characters_are_plain_keys() -> None:
+    # "." and "[" are path syntax in a raw string path; a / key step is literal.
+    assert suggest(["a.b", "a[0]", "ab"], "a.b") == [["a.b", "a[0]", "ab"], ["a.b"], ["a.b"]]
+    assert suggest(["a[0]"], "a[0]") == [["a[0]"]] * 4
 
 
 def test_search_word_longer_than_every_product() -> None:

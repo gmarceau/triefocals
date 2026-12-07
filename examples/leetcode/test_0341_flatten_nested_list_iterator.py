@@ -15,7 +15,8 @@ What this shows:
   ``tf.update(s, "top.i", inc)`` rebuilds the frozen ``Frame`` with ``i + 1``.
 - ``tf.has`` on an index path as an "in range?" test, no try/except.
 - Index paths into nested tuples at depth 2000 (``tf.get`` / ``tf.has`` on a
-  2000-token path) under the default recursion limit.
+  2000-token path) under the default recursion limit; ``tf.at / "root" //
+  path`` steps into one key, then appends the raw index path.
 - Why ``NestedIterator`` keeps a stack of ``Frame`` records instead of an
   absolute index path: every tf path stays <= 3 long, so a step is O(1) at
   any depth. ``PathCursorIterator`` (secondary, for contrast) keeps the
@@ -263,7 +264,7 @@ def test_reads_at_depth_2000() -> None:
     assert tf.get(deep, path) == 7
     assert tf.has(deep, path) and not tf.has(deep, [*path, 0])
     assert tf.get(Map(root=deep), ["root", *path]) == 7
-    assert tf.get(Map(root=deep), tf.at().key("root") // path) == 7
+    assert tf.get(Map(root=deep), tf.at / "root" // path) == 7
 
 
 def test_frame_iterator_walks_depth_2000_in_linear_time() -> None:

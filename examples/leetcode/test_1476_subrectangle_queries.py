@@ -13,7 +13,8 @@ What this shows:
   ``tf.get(state, ["grid", r, c])`` is ``grid[r][c]``, and ``tf.set_(state,
   ["grid", r], row)`` returns a new Map whose untouched rows are SHARED
   (``is``) with the old grid. ``"grid[1][2]"``, ``"grid.1.2"`` and
-  ``tf.path("grid").index(1).index(2)`` spell the same cell.
+  ``tf.path("grid").index(1).index(2)`` spell the same cell, as does
+  ``tf.at / "grid" // [1, 2]`` (one key step, then a raw index path).
 - ``SubrectangleQueries`` (the solution): one index write per updated row,
   the row rebuilt with plain tuple slicing.
 - ``SubrectangleQueriesMerge`` (secondary): one ``tf.merge`` per update with a
@@ -241,11 +242,12 @@ def test_an_old_snapshot_is_untouched_and_rows_are_shared(cls: type[AnySub]) -> 
     assert q.getValue(1, 1) == 4
 
 
-def test_four_spellings_of_one_cell() -> None:
+def test_five_spellings_of_one_cell() -> None:
     state = Map(grid=((1, 2, 1), (4, 3, 4)))
     lens = tf.path("grid").index(1).index(2)
     assert tf.get(state, ["grid", 1, 2]) == tf.get(state, "grid[1][2]") == 4
     assert tf.get(state, "grid.1.2") == tf.get(state, lens) == 4
+    assert tf.get(state, tf.at / "grid" // [1, 2]) == 4  # one key step + a raw index path
     assert tf.set_(state, lens, 9) == Map(grid=((1, 2, 1), (4, 3, 9)))
     assert tf.set_(state, ["grid", 1, 2], 4) is state  # unchanged value: same Map
 

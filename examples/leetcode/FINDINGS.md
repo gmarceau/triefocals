@@ -159,6 +159,12 @@ What it merely moves (still true underneath, **OPEN**):
   (`tf.set_(Map(), ".", 1)` -> `Map({"": Map({"": 1})})`).
 - "Get child or stop" is `tf.get(node, [c], None)` + a None check. No
   traversal needed.
+- 2026-12-07 (`triefocals-4az.50.5`): the query walk now spells the char key
+  as a `/` key step, `tf.get(node, tf.at / c, None)`: `/` is one exact key,
+  never parsed, so it says "a data key" instead of relying on the one-token
+  list trick. Pinned by `test_path_syntax_characters_are_plain_keys` (`.`,
+  `[`, `]` in products). `/` stays untyped here (`Node = Mapping[str, Any]`,
+  not a `Map`); the `"words"` reads stay raw paths.
 - Typing: nodes below the root are plain dicts (merge keeps the source's
   family for new subtrees); the alias is now the honest `Mapping[str, Any]`
   (was `Map[str, Any]`, an overstatement).
@@ -386,6 +392,12 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    back, O(1) moves); triefocals only has absolute paths from a root, so a
    deep walker caches the containers itself. A `tf.zoom`/zipper or a `get`
    returning the parent chain would close it.
+   2026-12-07 (`triefocals-4az.50.5`): the depth-2000 lens read is now
+   `tf.at / "root" // path` (one key step, then `//` appends the raw
+   2000-token path), was `tf.at().key("root") // path` under the interim
+   operators. The iterators keep raw paths: `"top.i"` and `["top", "items",
+   i]` cross a dataclass field and a tuple index, which `/` does not step
+   into (out of scope for the epic).
 4. The cursor is naturally a tuple, but a tuple is not a path: every lookup
    converts (`["root", *cursor]`). A bare tuple path is ONE key (wave-1
    `triefocals-4az.23`).
@@ -468,6 +480,12 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    `.key()` lenses and writes use exact-key merge sources, so any key text
    is safe (tested with `.`, `[0]`, `\`). Int bucket counts use raw int
    tokens.
+   2026-12-07 (`triefocals-4az.50.5`): the `_key_lens` helper (a loop of
+   `.key()` steps) is gone; key-derived paths are `tf.at / "counts" / key`
+   and `tf.at / "buckets" / old / "keys" / key` (each `/` one literal key).
+   Untyped (`Map[str, Any]` root), so no annotation or cast went away.
+   Pointer and bucket reads keep short raw lists (`["buckets", old,
+   "next"]`): int tokens, no user text, and `/` would gain no typing.
 6. Typing: `Map[str, Any]` root (heterogeneous values); raw-path reads
    return Any, so the class annotates them (`old: int = tf.get(...)`)
    instead of `int(...)`/`str(...)` casts. Slip-in risk: a dict literal for a NEW bucket lands verbatim;
@@ -564,6 +582,11 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    `tf.path("grid").index(r).index(c)` or `tf.at().key("grid")...`.
    **FIXED** by `triefocals-4az.40` (`cd4309f`): `at("grid")` now raises
    TypeError pointing at `path()` / `at().key()`.
+   2026-12-07 (`triefocals-4az.50.5`): a further spelling is `tf.at / "grid"
+   // [1, 2]` (one key step, then a raw index path), added to
+   `test_five_spellings_of_one_cell`. The solution classes keep raw index
+   paths: `/` does not index tuples (out of scope for the epic), and
+   `State = Map[str, Any]` gives `/` nothing to type.
 7. Typing: `State = Map[str, Any]` (the lazy variant mixes grid and
    history); nothing stops a str `newValue` landing in a cell. V5 check or
    checked merge (`triefocals-4az.35`). **OPEN**.

@@ -38,8 +38,9 @@ What this shows:
   emptied bucket are ``tf.unset`` calls.
 - Why not ``merge_with(combine=add)``: combine sees values only, so it cannot
   tell a counter (add) from a pointer (replace) - pinned by a test.
-- ``Lens.key()`` steps for user-supplied key text (always literal), raw-path
-  int tokens for the int bucket counts.
+- ``/`` key steps for user-supplied key text (``tf.at / "counts" / key``:
+  each ``/`` is one exact key, never parsed, so "a.b" and "[0]" stay
+  literal), raw-path int tokens for the int bucket counts.
 
 Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -58,14 +59,6 @@ from immutables import Map
 import triefocals as tf
 
 SENTINEL = 0  # count-0 bucket: the circular list's head; next = min, prev = max
-
-
-def _key_lens(*steps: object) -> tf.Lens[Any, Any]:
-    """A lens of literal ``.key()`` steps: safe for any key text ("[0]", "a.b")."""
-    lens: tf.Lens[Any, Any] = tf.at()
-    for s in steps:
-        lens = lens.key(s)
-    return lens
 
 
 def _link(a: int, b: int) -> tuple[Map[str, Any], Map[str, Any]]:
@@ -110,10 +103,10 @@ class AllOne:
         # collision (count or pointer) is a value we computed: REPLACE is right.
         st = tf.merge(st, *sources)
         if new == SENTINEL:
-            st = tf.unset(st, _key_lens("counts", key))
+            st = tf.unset(st, tf.at / "counts" / key)
         if old != SENTINEL:
             # merge cannot delete: leave the old bucket, drop it if now empty.
-            st = tf.unset(st, _key_lens("buckets", old, "keys", key))
+            st = tf.unset(st, tf.at / "buckets" / old / "keys" / key)
             if not tf.get(st, ["buckets", old, "keys"]):
                 p: int = tf.get(st, ["buckets", old, "prev"])
                 n: int = tf.get(st, ["buckets", old, "next"])
@@ -121,11 +114,11 @@ class AllOne:
         self.state = st
 
     def inc(self, key: str) -> None:
-        old: int = tf.get(self.state, _key_lens("counts", key), SENTINEL)
+        old: int = tf.get(self.state, tf.at / "counts" / key, SENTINEL)
         self._move(key, old, old + 1)
 
     def dec(self, key: str) -> None:
-        old: int = tf.get(self.state, _key_lens("counts", key))  # LC: key exists
+        old: int = tf.get(self.state, tf.at / "counts" / key)  # LC: key exists
         self._move(key, old, old - 1)
 
     def _any_key(self, pointer: str) -> str:
