@@ -2,9 +2,9 @@
 
 Reads (:func:`collect`) and writes (:func:`over`) run over a flat ``tuple[Step, ...]``.
 A read is an explicit stack of ``focus`` iterators; a write is an explicit spine walk
-when every step is a :class:`Prop` (every raw path and every ``.key``/``.index``/
-``.attr``/``.field`` chain — the deep-path cases), and the recursive continuation
-engine otherwise. So path depth is bounded by memory, not the recursion limit.
+when every step has a single focus — a :class:`Prop` (every raw path and every
+``.key``/``.index``/``.attr``/``.field`` chain) or a :class:`Custom` (``Lens.of``) —
+and the recursive continuation engine otherwise. So path depth is bounded by memory, not the recursion limit.
 Lenses, traversals, the pydash-style functions and the Map patch
 are thin adapters that only choose a *policy*: a :class:`Ctx` plus a leaf
 callback (what to do at each focus, including a missing one).
@@ -38,7 +38,7 @@ from typing import cast
 
 from triefocals import _containers
 from triefocals._sentinel import DELETE, MISSING
-from triefocals._steps import Prop, Step
+from triefocals._steps import Custom, Prop, Step
 
 type Customizer = Callable[..., object]
 """pydash customizer, called by arity via ``callit``: ``customizer(value, key, obj)``."""
@@ -127,16 +127,15 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
 
     No steps -> ``leaf(obj, None, None)``. Otherwise :func:`over` dispatches:
 
-    * All steps ``Prop`` (every raw path, every ``.key``/``.index``/``.attr``/
-      ``.field`` lens step): :func:`_over_props` walks down the existing containers
-      with ``_containers.lookup``, creating missing/``None`` intermediates per the
-      module rules, applies ``leaf`` at the focus, then rebuilds upward with
-      ``_containers.store``/``delete``. Iterative: succeeds at any depth.
-    * Otherwise (a ``Custom`` or ``Check`` step on the path): :func:`_over` recurses
+    * All steps ``Prop`` or ``Custom`` (every raw path, every ``.key``/``.index``/
+      ``.attr``/``.field``/``Lens.of`` lens step): :func:`_over_spine` walks down
+      the existing containers, creating missing/``None`` intermediates per the
+      module rules, applies ``leaf`` at the focus, then rebuilds upward the way
+      each step's ``over`` would. Iterative: succeeds at any depth.
+    * Otherwise (a ``Check`` or ``Select`` step on the path): :func:`_over` recurses
       through ``step.over(obj, k, ctx)`` with the continuation ``k(child, key)``
-      described below. Behavior for the ``Prop``s around the step is identical to
-      the fast path; these chains are short in practice (nobody builds a
-      400-deep custom chain).
+      described below. Behavior for the steps around it is identical to the
+      fast path.
 
     In both engines ``k`` (or the up-walk) runs the rest of the path: when more
     steps follow and ``child`` is ``MISSING``/``None``, it creates it per the module
@@ -150,8 +149,8 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
     """
     if not steps:
         return leaf(obj, None, None)
-    if all(type(s) is Prop for s in steps):
-        return _over_props(cast("tuple[Prop, ...]", steps), obj, leaf, ctx)
+    if all(type(s) is Prop or type(s) is Custom for s in steps):
+        return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx)
     return _over(steps, 0, obj, None, None, leaf, ctx)
 
 
@@ -190,34 +189,47 @@ def _over(
     return step.over(obj, k, ctx)
 
 
-def _over_props(steps: tuple[Prop, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
-    """The single-focus write over an all-:class:`Prop` path, without recursion.
+def _over_spine(steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
+    """The single-focus write over an all-:class:`Prop`/:class:`Custom` path, without recursion.
 
     Rebuilds what :func:`_over`'s ``step.over(obj, k, ctx)`` chain rebuilds, in one
     down-walk and one up-walk (pydash-parity, shallow and deep):
 
-    * Down: each step looks up its child with ``_containers.lookup`` and records a
-      spine entry ``(container, key, v, entered)`` — the container it writes into,
+    * Down: each step looks up its child (``Prop``: ``_containers.lookup`` at the
+      resolved key; ``Custom``: ``getter``, ``MISSING`` on ``KeyError``, key ``None``)
+      and records a spine entry ``(step, container, key, v, entered)`` — the step,
+      the container it writes into,
       the resolved key it writes at, the value it found, and the value the walk
       steps into (``v`` itself when present; the container built for a missing/
       ``None`` intermediate per the module rules; ``v`` when there are no steps
       after, i.e. a leaf position). Then ``leaf`` runs at the focus.
     * Up: each level acts on what the level below it returned, per
-      :meth:`Prop.over`: the child itself -> keep ``container`` as is (identity
-      short-circuit, untouched subtrees shared); ``DELETE`` -> remove the child
-      (nothing to remove if it was ``MISSING``); otherwise store the new child.
+      :meth:`Prop.over` / :meth:`Custom.over`: the child itself -> keep
+      ``container`` as is (identity short-circuit, untouched subtrees shared);
+      ``DELETE`` -> remove the child (nothing to remove if it was ``MISSING``; a
+      present ``Custom`` focus -> ``TypeError``); otherwise store the new child
+      (``Custom``: ``setter``).
 
     Errors: ``KeyError`` when an intermediate must be created but can't;
     ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
     unremovable field). The same error from the same level comes out first, as in
     the recursion.
     """
-    spine: list[tuple[object, Hashable, object, object]] = []
+    spine: list[tuple[Prop | Custom, object, Hashable | None, object, object]] = []
     parent = obj
     last = len(steps) - 1
     for i, step in enumerate(steps):
-        v = _containers.lookup(parent, step.key)
-        key = _containers.resolve_key(parent, step.key)
+        key: Hashable | None
+        if type(step) is Prop:
+            v = _containers.lookup(parent, step.key)
+            key = _containers.resolve_key(parent, step.key)
+        else:
+            step = cast("Custom", step)
+            try:
+                v = step.getter(parent)
+            except KeyError:
+                v = MISSING
+            key = None
         child = v
         if (v is MISSING or v is None) and i < last:
             # An intermediate: create it per the module rules. (Without
@@ -226,21 +238,27 @@ def _over_props(steps: tuple[Prop, ...], obj: object, leaf: Leaf, ctx: Ctx) -> o
             if not ctx.create:
                 return obj
             child = _create(steps[i + 1], key, parent, ctx)
-        spine.append((parent, key, v, child))
+        spine.append((step, parent, key, v, child))
         parent = child
 
-    leaf_parent, leaf_key, leaf_old, _entered = spine[-1]  # at the leaf, child is v
+    _step, leaf_parent, leaf_key, leaf_old, _entered = spine[-1]  # at the leaf, child is v
     result = leaf(leaf_old, leaf_key, leaf_parent)
-    for container, key, v, child in reversed(spine):
+    for step, container, key, v, child in reversed(spine):
         if result is child and child is not v:
             result = v  # the container created for a missing/None came back unchanged
-        if result is v:
+        if result is v or (result is DELETE and v is MISSING):
             result = container  # unchanged: hand this container up as is (identity short-circuit)
             continue
-        if result is DELETE:
-            result = container if v is MISSING else _containers.delete(container, key)
+        if type(step) is Prop:
+            if result is DELETE:
+                result = _containers.delete(container, key)
+            else:
+                result = _containers.store(container, key, result)
         else:
-            result = _containers.store(container, key, result)
+            step = cast("Custom", step)
+            if result is DELETE:
+                raise TypeError(f"cannot unset a custom lens focus ({step._label()})")
+            result = step.setter(container, result)
     return result
 
 

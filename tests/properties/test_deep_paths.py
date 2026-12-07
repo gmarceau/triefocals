@@ -34,7 +34,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, event, example, given, note, settings
+from hypothesis import HealthCheck, event, given, note, settings
 from hypothesis import strategies as st
 from immutables import Map
 
@@ -284,11 +284,10 @@ def test_deep_leaf_ops_agree_with_loop_model(
 def test_lens_of_chains_agree_with_loop_model(
     depth: int, pattern: list[str], leaf0: int, op_seq: list[Op], data: st.DataObject
 ) -> None:
-    """``Lens.of`` steps in the chain, below the recursion limit (see the xfail below)."""
+    """``Lens.of`` steps in the chain, at small and moderate depths."""
     run_leaf_ops(depth, pattern, "lens", leaf0, op_seq, data)
 
 
-@pytest.mark.xfail(strict=True, reason="triefocals-5l3.16")
 @deep_settings
 @given(
     st.sampled_from([400, 1000, 2000]),
@@ -297,12 +296,18 @@ def test_lens_of_chains_agree_with_loop_model(
     ops(),
     st.data(),
 )
-@example(depth=400, pattern=["map", "of"], leaf0=0, op_seq=[("set", 1)], data=st.data())
 def test_deep_leaf_ops_with_lens_of_past_recursion_limit(
     depth: int, pattern: list[str], leaf0: int, op_seq: list[Op], data: st.DataObject
 ) -> None:
-    """A non-``Prop`` step sends writes to the recursive ``_over`` engine (bug 5l3.16)."""
+    """``Lens.of`` steps write iteratively, past the recursion limit (triefocals-5l3.16)."""
     run_leaf_ops(depth, pattern, "lens", leaf0, op_seq, data)
+
+
+@deep_settings
+@given(st.data())
+def test_deep_set_through_a_trailing_lens_of(data: st.DataObject) -> None:
+    """The bead's shrunk repro, pinned. (An ``@example`` can't pass ``st.data()``.)"""
+    run_leaf_ops(400, ["map", "of"], "lens", 0, [("set", 1)], data)
 
 
 # ---- tf.merge / merge_with at depth

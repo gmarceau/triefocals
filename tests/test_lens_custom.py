@@ -328,3 +328,20 @@ def test_check_laws_catches_mutation() -> None:
     mutating = Lens[dict[str, int], int].of(lambda d: d["k"], bad_set)
     with pytest.raises(AssertionError, match="mutated"):
         check_laws(mutating, {"k": 1}, 2, 3)
+
+
+def test_of_writes_past_the_recursion_limit() -> None:
+    """triefocals-5l3.16: a ``Lens.of`` step on a deep path writes iteratively."""
+    deep = at() // (["k"] * 1000)
+    m: Any = set_(Map(), deep, Map())
+    all_of: Lens[Any, Any] = at()
+    for _ in range(1001):
+        all_of = all_of.then(K)
+    for lens in (deep.then(K), all_of):
+        s = set_(m, lens, 1)
+        assert get(s, lens) == 1
+        assert get(update(s, lens, lambda n: n + 1), lens) == 2
+        assert set_(s, lens, 1) is s
+    assert unset(m, deep.then(K)) is m
+    with pytest.raises(TypeError, match="cannot unset"):
+        unset(set_(m, deep.then(K), 1), deep.then(K))
