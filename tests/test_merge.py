@@ -231,7 +231,8 @@ def test_namedtuple_position_and_name_are_one_key(fallback: bool) -> None:
         assert once == NT(0, Map())
         assert merge(once, Map({0: None, "a": 0})) is once
         both = merge_with(NT(1, Map()), Map({1: Map(b=None), "b": Map(a=None)}), combine=lambda d, s: d)
-        assert both == NT(1, Map(a=None))
+        # a Map source has no stable order (str hashes), so either key can be the last one
+        assert both in (NT(1, Map(a=None)), NT(1, Map(b=None)))
         for key in ("0", "a0", 2):
             with pytest.raises(TypeError, match="no such field"):
                 merge(NT(None, None), Map({key: 9}))
