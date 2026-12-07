@@ -4,10 +4,11 @@ focus (triefocals-4az.55).
 Over Map-of-Map trees (``str`` keys, ``int``/``None`` leaves) and a key path whose
 present prefixes are Maps (the typed case: a ``Map[K, V]`` focus takes a Map source),
 the focus may be present, ``None`` or missing at any depth. ``merge_with`` is checked
-the same way under a combine that records its arguments, except with a ``None`` on the
-path: ``Focus.merge_with`` treats a ``None`` focus or intermediate as missing (places
-the source, as ``set`` does), while a ``None`` at a key inside ``tf.merge_with`` goes
-to ``combine``.
+the same way under a combine that records its arguments, a ``None`` focus included
+(it goes to ``combine``, as a ``None`` at a key does in ``tf.merge_with``;
+triefocals-4az.67), except with a ``None`` strictly above the focus: there
+``Focus.merge_with`` creates the intermediates as ``set`` does, while
+``tf.merge_with`` hands the ``None`` at that key to ``combine``.
 """
 
 from typing import Any
@@ -33,20 +34,21 @@ def wrap(src: object, keys: list[str]) -> object:
     return src
 
 
-def path_ok(obj: Any, keys: list[str], allow_none: bool) -> bool:
+def path_ok(obj: Any, keys: list[str], none_above: bool) -> bool:
     """Every present node strictly above the focus is a Map, and so is a present
     non-None focus (else the focus is not Map-typed and ``merge`` is out of contract).
-    ``allow_none=False`` also rejects a ``None`` anywhere on the present path."""
+    A ``None`` focus is allowed; ``none_above=False`` rejects a ``None`` strictly
+    above the focus."""
     node = obj
     for k in keys:
         if node is None:
-            return allow_none
+            return none_above
         if not isinstance(node, Map):
             return False
         if k not in node:
             return True
         node = node[k]
-    return (node is None and allow_none) or isinstance(node, Map)
+    return node is None or isinstance(node, Map)
 
 
 def combine(d: object, s: object) -> object:
@@ -57,7 +59,7 @@ def combine(d: object, s: object) -> object:
 def test_focus_merge_is_merge_of_the_wrapped_source(
     obj: Any, keys: list[str], sources: list[Any], with_combine: bool
 ) -> None:
-    assume(path_ok(obj, keys, allow_none=not with_combine))
+    assume(path_ok(obj, keys, none_above=not with_combine))
     f = at(obj).path(keys) if keys else at(obj)
     wrapped = [wrap(s, keys) for s in sources]
     if with_combine:

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from immutables import Map
 
-from triefocals import Focus, Lens, at, get, path, set_, unset, update
+from triefocals import Focus, Lens, at, get, merge_with, path, set_, unset, update
 from triefocals._optics import Traversal
 
 
@@ -251,6 +251,17 @@ def test_merge_with_present_and_missing_focus() -> None:
     assert f.merge_with(Map({"u2": 10}), Map({"u2": 100}), combine=add)["u1"]["follows"] == Map({"u2": 111})
     g = at(FEED) / "u1" / "blocks"
     assert g.merge_with(Map({"x": 1}), Map({"x": 2}), combine=add)["u1"]["blocks"] == Map({"x": 3})
+
+
+def test_merge_with_none_focus_goes_to_combine_like_tf_merge_with_at_a_key() -> None:
+    def tag(d: object, s: object) -> object:
+        return ("c", d, s)
+
+    m: Map[str, Map[str, int] | None] = Map({"a": None})
+    first, second = Map(x=1), Map(y=2)
+    out = (at(m) // "a").merge_with(first, second, combine=tag)
+    assert out == Map(a=("c", ("c", None, first), second))
+    assert out == merge_with(m, Map(a=first), Map(a=second), combine=tag)
 
 
 def test_merge_unmergeable_source_raises_like_tf_merge() -> None:

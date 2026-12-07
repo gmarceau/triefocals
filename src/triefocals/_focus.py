@@ -141,22 +141,31 @@ class Focus[S, A]:
 
             follows = (at(state) / uid / "follows").merge(Map({other: True}))
         """
-        return self._merge(sources, lambda cur, rest: merge(cur, *rest))
+        return self._merge(sources, lambda cur, rest: merge(cur, *rest), none_is_missing=True)
 
     def merge_with(self, *sources: A, combine: Combine) -> S:
         """:meth:`merge` under :func:`~triefocals.merge_with`'s collision rule
         ``combine(dest_value, src_value)``; a missing focus folds the sources with it.
 
-        A ``None`` focus counts as missing here too: the first source is placed and
-        ``combine`` is not consulted for it (unlike a ``None`` value at a key inside
-        a ``tf.merge_with``, which goes to ``combine``)."""
-        return self._merge(sources, lambda cur, rest: merge_with(cur, *rest, combine=combine))
+        A ``None`` focus is a value, as a ``None`` at a key is for ``tf.merge_with``:
+        ``combine(None, first_source)`` is called, then the rest are folded in the
+        same way they would be at that key."""
 
-    def _merge(self, sources: tuple[A, ...], fold: Callable[[A, tuple[A, ...]], A]) -> S:
+        def fold(cur: A, rest: tuple[A, ...]) -> A:
+            if cur is None:  # fold as tf.merge_with does at a key holding None
+                slot: Map[int, A | None] = Map({0: None})
+                return cast("A", merge_with(slot, *(Map({0: s}) for s in rest), combine=combine)[0])
+            return merge_with(cur, *rest, combine=combine)
+
+        return self._merge(sources, fold, none_is_missing=False)
+
+    def _merge(
+        self, sources: tuple[A, ...], fold: Callable[[A, tuple[A, ...]], A], *, none_is_missing: bool
+    ) -> S:
         if not sources:
             return self.obj
         cur: object = self.lens.get(self.obj, MISSING)
-        if cur is MISSING or cur is None:  # tf.merge replaces a None value at a key
+        if cur is MISSING or (none_is_missing and cur is None):  # tf.merge replaces a None
             new = fold(sources[0], sources[1:])
         else:
             new = fold(cast("A", cur), sources)
