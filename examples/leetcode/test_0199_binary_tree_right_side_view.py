@@ -12,7 +12,9 @@ What this shows:
 - Threading persistent state through a recursive DFS: the right-side views
   are a ``PArray`` (``parray.py``) indexed by depth, so "first visit at this
   depth" is just ``depth == len(views)`` - no separate depth counter.
-- A Lens spelling of the same path: ``tf.at().key("left").key("right")``.
+- Lens spellings of the same path: ``tf.at / "left" / "right"`` (each ``/``
+  one exact key, never parsed) and ``tf.at // "left.right"`` (the raw pydash
+  path as a lens).
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
@@ -105,7 +107,8 @@ def test_built_tree_reads_through_paths_and_lenses() -> None:
     assert tf.get(t, ["right", "right", "val"]) == 4
     assert tf.get(t, ["left", "right", "val"]) == 5
     assert tf.get(t, ["left", "left"]) is None  # a None child is just a value
-    assert tf.get(t, tf.at().key("left").key("right").key("val")) == 5
+    assert tf.get(t, tf.at / "left" / "right" / "val") == 5
+    assert tf.get(t, tf.at // "left.right.val") == 5
 
 
 def test_single_node() -> None:

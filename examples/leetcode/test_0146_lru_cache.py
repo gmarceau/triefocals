@@ -23,9 +23,12 @@ What this shows:
   missing key places the source node).
 - Plain ``merge`` (not ``merge_with``): a source scalar REPLACES, which is
   exactly pointer assignment.
-- Raw-path int tokens addressing int Map keys: ``[k, "next"]``. The sentinels
-  are negative ints so the Map stays int-keyed.
-- What merge cannot do: delete. Eviction is ``tf.unset(tf.merge(...), [lru])``.
+- A typed root and ``/`` for every pointer access: ``NODES / k / "next"`` is a
+  ``Lens[Nodes, int]`` (``NODES = tf.at[Nodes]``), so reads come back typed
+  with no annotations and ``set_`` checks that a pointer is an int. Each ``/``
+  is one exact Map key, never parsed. The sentinels are negative ints so the
+  Map stays int-keyed.
+- What merge cannot do: delete. Eviction is ``tf.unset(tf.merge(...), NODES / lru)``.
 - For contrast, ``LRUCacheSetChain`` rewires the same list with chained
   ``tf.set_`` calls; there, ORDER matters (each read must see earlier writes).
   The two build equal Maps op by op.
@@ -52,20 +55,19 @@ Nodes = Map[int, Map[str, int]]
 
 EMPTY: Nodes = Map({HEAD: Map(prev=NIL, next=TAIL), TAIL: Map(prev=HEAD, next=NIL)})
 
+NODES = tf.at[Nodes]  # typed root: NODES / k is Lens[Nodes, Map[str, int]]
+
 
 def _prev(nodes: Nodes, k: int) -> int:
-    prev: int = tf.get(nodes, [k, "prev"])
-    return prev
+    return tf.get(nodes, NODES / k / "prev")
 
 
 def _next(nodes: Nodes, k: int) -> int:
-    next: int = tf.get(nodes, [k, "next"])
-    return next
+    return tf.get(nodes, NODES / k / "next")
 
 
 def _value(nodes: Nodes, k: int) -> int:
-    value: int = tf.get(nodes, [k, "value"])
-    return value
+    return tf.get(nodes, NODES / k / "value")
 
 
 def _unlink(nodes: Nodes, k: int) -> Nodes:
@@ -97,14 +99,14 @@ class LRUCache:
         return len(self.nodes) - 2  # minus the sentinels
 
     def get(self, key: int) -> int:
-        if not tf.has(self.nodes, [key]):
+        if not tf.has(self.nodes, NODES / key):
             return -1
         v = _value(self.nodes, key)
         self._touch(key, v)
         return v
 
     def put(self, key: int, value: int) -> None:
-        if tf.has(self.nodes, [key]):
+        if tf.has(self.nodes, NODES / key):
             self._touch(key, value)
         elif len(self) < self.capacity:
             first = _next(self.nodes, HEAD)
@@ -113,7 +115,7 @@ class LRUCache:
             lru = _prev(self.nodes, TAIL)
             first = _first_after_unlink(self.nodes, lru)
             relinked = tf.merge(self.nodes, _unlink(self.nodes, lru), _to_front(key, value, first))
-            self.nodes = tf.unset(relinked, [lru])  # merge cannot delete
+            self.nodes = tf.unset(relinked, NODES / lru)  # merge cannot delete
 
     def _touch(self, key: int, value: int) -> None:
         """Move key to the front with value: one merge, two sources."""
@@ -134,7 +136,7 @@ class LRUCacheSetChain:
         self.nodes: Nodes = EMPTY
 
     def get(self, key: int) -> int:
-        if not tf.has(self.nodes, [key]):
+        if not tf.has(self.nodes, NODES / key):
             return -1
         v = _value(self.nodes, key)
         self.nodes = self._push_front(self._unlink(self.nodes, key), key, v)
@@ -142,25 +144,25 @@ class LRUCacheSetChain:
 
     def put(self, key: int, value: int) -> None:
         m = self.nodes
-        if tf.has(m, [key]):
+        if tf.has(m, NODES / key):
             m = self._unlink(m, key)
         elif len(m) - 2 == self.capacity:
             lru = _prev(m, TAIL)
-            m = tf.unset(self._unlink(m, lru), [lru])
+            m = tf.unset(self._unlink(m, lru), NODES / lru)
         self.nodes = self._push_front(m, key, value)
 
     @staticmethod
     def _unlink(m: Nodes, k: int) -> Nodes:
         p, n = _prev(m, k), _next(m, k)
-        m = tf.set_(m, [p, "next"], n)
-        return tf.set_(m, [n, "prev"], p)
+        m = tf.set_(m, NODES / p / "next", n)
+        return tf.set_(m, NODES / n / "prev", p)
 
     @staticmethod
     def _push_front(m: Nodes, k: int, value: int) -> Nodes:
         first = _next(m, HEAD)  # must be read AFTER the unlink
-        m = tf.set_(m, [k], Map(value=value, prev=HEAD, next=first))
-        m = tf.set_(m, [first, "prev"], k)
-        return tf.set_(m, [HEAD, "next"], k)
+        m = tf.set_(m, NODES / k, Map(value=value, prev=HEAD, next=first))
+        m = tf.set_(m, NODES / first / "prev", k)
+        return tf.set_(m, NODES / HEAD / "next", k)
 
 
 # -- test helpers ----------------------------------------------------------------
@@ -314,8 +316,8 @@ def test_two_sources_touching_one_node_combine_their_fields() -> None:
     for k in (3, 2, 1):
         c.put(k, k)
     unlink, front = _unlink(c.nodes, 2), _to_front(2, 2, _first_after_unlink(c.nodes, 2))
-    assert tf.get(unlink, [1]) == Map(next=3) and tf.get(front, [1]) == Map(prev=2)
-    assert tf.get(tf.merge(c.nodes, unlink, front), [1]) == Map(value=1, prev=2, next=3)
+    assert tf.get(unlink, NODES / 1) == Map(next=3) and tf.get(front, NODES / 1) == Map(prev=2)
+    assert tf.get(tf.merge(c.nodes, unlink, front), NODES / 1) == Map(value=1, prev=2, next=3)
 
 
 _ops = st.lists(st.tuples(st.booleans(), st.integers(0, 9), st.integers(0, 10**5)), max_size=60)

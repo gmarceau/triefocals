@@ -9,7 +9,8 @@ What this shows:
   ``tf.update`` / ``tf.unset`` on one Map. Every op returns a new value; old
   versions never change, so snapshot-and-compare tests come for free.
 - Raw-path int tokens addressing int Map keys: ``[3]`` is key ``3`` - no lens
-  needed - next to ``Lens.key(sentinel)`` for the private counter keys.
+  needed - next to ``tf.at / sentinel`` (one exact key) for the private
+  counter keys.
 - ``tf.update`` with a lambda as a counter bump.
 - O(1) removal at BOTH ends (one HAMT delete + a counter bump): items live at
   keys ``start .. start+size-1``, so ``popleft`` just moves ``start``.
@@ -42,8 +43,8 @@ class _Counter:
 
 _START_KEY = _Counter("start")
 _SIZE_KEY = _Counter("size")
-START: tf.Lens[Any, int] = tf.at().key(_START_KEY)
-SIZE: tf.Lens[Any, int] = tf.at().key(_SIZE_KEY)
+START: tf.Lens[Any, int] = tf.at / _START_KEY
+SIZE: tf.Lens[Any, int] = tf.at / _SIZE_KEY
 
 
 def _slot(k: int) -> list[Any]:

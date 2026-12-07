@@ -9,11 +9,11 @@ that snapshot.
     Map(cur=Map[int index -> int val],                 # sparse: missing = 0
         snaps=Map[int snap_id -> Map[int index -> int val]])
 
-* set  = ``tf.set_(state, ["cur", i], v)`` (``tf.unset`` when v == 0, so equal
+* set  = ``tf.set_(state, CUR / i, v)`` (``tf.unset`` when v == 0, so equal
   arrays are equal Maps)
-* snap = ``tf.set_(state, ["snaps", n], tf.get(state, "cur"))`` - the snapshot
+* snap = ``tf.set_(state, SNAPS / n, tf.get(state, CUR))`` - the snapshot
   KEEPS the current Map object: no copy, structural sharing.
-* get  = ``tf.get(state, ["snaps", snap_id, i], default=0)``
+* get  = ``tf.get(state, SNAPS / snap_id / i, default=0)``
 
 What this shows:
 
@@ -25,6 +25,11 @@ What this shows:
 - ``get(..., default=0)`` as the sparse read - and its catch: the default
   covers ANY missing segment, so an untaken ``snap_id`` would also read 0.
   The classes check bounds before the tf call.
+- Typed field lenses over a record-like ``Map[str, Any]`` state:
+  ``CUR: Lens[State, Arr] = tf.at[State] / "cur"`` names the field's type once,
+  then ``/`` steps into data keys with the types following along
+  (``SNAPS / snap_id / i`` is a ``Lens[State, int]``), so reads need no
+  annotations. Each ``/`` is one exact key, never parsed.
 - ``SnapshotArrayHistory`` (secondary): the classic per-index
   ``(snap_id, val)`` history + bisect, where set is ONE
   ``tf.merge_with(..., combine=_push)`` - a new history is placed as-is, an
@@ -48,18 +53,14 @@ import triefocals as tf
 
 Arr = Map[int, int]
 History = tuple[tuple[int, int], ...]
+State = Map[str, Any]  # record-like: the field lenses below are its schema
 
-
-def _cur(i: int) -> list[Any]:
-    return ["cur", i]  # list form: a dotted "cur.3" would write str key "3"
-
-
-def _snap(sid: int) -> list[Any]:
-    return ["snaps", sid]
-
-
-def _hist(i: int) -> list[Any]:
-    return ["hist", i]
+# A Map[str, Any] field focuses Any; the annotation names its type once, and
+# every / step below it is typed from there.
+CUR: tf.Lens[State, Arr] = tf.at[State] / "cur"
+SNAPS: tf.Lens[State, Map[int, Arr]] = tf.at[State] / "snaps"
+SNAP_ID: tf.Lens[State, int] = tf.at[State] / "snap_id"
+HIST: tf.Lens[State, Map[int, History]] = tf.at[State] / "hist"
 
 
 def _check_index(index: int, length: int) -> None:
@@ -72,29 +73,28 @@ class SnapshotArray:
 
     def __init__(self, length: int) -> None:
         self._length = length  # constructor constant for bounds checks only
-        self._state: Map[str, Any] = Map(cur=Map(), snaps=Map())
+        self._state: State = Map(cur=Map(), snaps=Map())
 
     def _n_snaps(self) -> int:
-        return len(tf.get(self._state, "snaps"))
+        return len(tf.get(self._state, SNAPS))
 
     def set(self, index: int, val: int) -> None:
         _check_index(index, self._length)
         if val == 0:  # keep "cur" sparse and canonical: missing == 0
-            self._state = tf.unset(self._state, _cur(index))
+            self._state = tf.unset(self._state, CUR / index)
         else:
-            self._state = tf.set_(self._state, _cur(index), val)
+            self._state = tf.set_(self._state, CUR / index, val)
 
     def snap(self) -> int:
         sid = self._n_snaps()
-        self._state = tf.set_(self._state, _snap(sid), tf.get(self._state, "cur"))
+        self._state = tf.set_(self._state, SNAPS / sid, tf.get(self._state, CUR))
         return sid
 
     def get(self, index: int, snap_id: int) -> int:
         _check_index(index, self._length)
         if not 0 <= snap_id < self._n_snaps():  # default=0 would hide this
             raise IndexError(f"snap_id {snap_id} not taken yet")
-        val: int = tf.get(self._state, [*_snap(snap_id), index], default=0)
-        return val
+        return tf.get(self._state, SNAPS / snap_id / index, default=0)
 
 
 def _push(old: History, new: History) -> History:
@@ -109,25 +109,25 @@ class SnapshotArrayHistory:
 
     def __init__(self, length: int) -> None:
         self._length = length
-        self._state: Map[str, Any] = Map(snap_id=0, hist=Map())
+        self._state: State = Map(snap_id=0, hist=Map())
 
     def set(self, index: int, val: int) -> None:
         _check_index(index, self._length)
-        sid = tf.get(self._state, "snap_id")
+        sid = tf.get(self._state, SNAP_ID)
         # Map(...) at every level: merge places a missing subtree untouched.
         src = Map(hist=Map({index: ((sid, val),)}))
         self._state = tf.merge_with(self._state, src, combine=_push)
 
     def snap(self) -> int:
-        sid: int = tf.get(self._state, "snap_id")
-        self._state = tf.update(self._state, "snap_id", lambda n: n + 1)
+        sid = tf.get(self._state, SNAP_ID)
+        self._state = tf.update(self._state, SNAP_ID, lambda n: n + 1)
         return sid
 
     def get(self, index: int, snap_id: int) -> int:
         _check_index(index, self._length)
-        if not 0 <= snap_id < tf.get(self._state, "snap_id"):
+        if not 0 <= snap_id < tf.get(self._state, SNAP_ID):
             raise IndexError(f"snap_id {snap_id} not taken yet")
-        hist: History = tf.get(self._state, _hist(index), default=())
+        hist = tf.get(self._state, HIST / index, default=())
         # Last entry with sid <= snap_id; (snap_id, inf) sorts after all of them.
         pos = bisect.bisect_right(hist, (snap_id, float("inf")))
         return hist[pos - 1][1] if pos else 0
@@ -239,7 +239,7 @@ def test_bad_index_or_untaken_snap_raises_instead_of_reading_zero(impl: type[Any
 def test_why_the_bounds_check_comes_first() -> None:
     # default= covers ANY missing segment, not just the last one.
     state = Map(cur=Map(), snaps=Map({0: Map({1: 5})}))
-    assert tf.get(state, ["snaps", 99, 1], default=0) == 0  # snap 99 was never taken
+    assert tf.get(state, SNAPS / 99 / 1, default=0) == 0  # snap 99 was never taken
 
 
 def test_snapshots_share_the_current_map() -> None:
@@ -250,15 +250,15 @@ def test_snapshots_share_the_current_map() -> None:
     sa.set(2, 0)  # set to 0 of an untouched index: unset no-op
     sa.set(0, 1)  # redundant set: set_ returns the same Map
     sa.snap()
-    snaps = tf.get(sa._state, "snaps")
+    snaps = tf.get(sa._state, SNAPS)
     s0, s1, s2 = (tf.get(snaps, [k]) for k in range(3))
     assert s0 is s1 is s2  # shared, not copied
-    assert s2 is tf.get(sa._state, "cur")  # snap stored the very cur Map
+    assert s2 is tf.get(sa._state, CUR)  # snap stored the very cur Map
     sa.set(0, 2)
     assert tf.get(snaps, [0]) == Map({0: 1})  # snapshot untouched by the later set
-    assert tf.get(sa._state, "cur") == Map({0: 2}) and sa.get(0, 2) == 1
+    assert tf.get(sa._state, CUR) == Map({0: 2}) and sa.get(0, 2) == 1
     sa.set(0, 0)
-    assert tf.get(sa._state, "cur") == Map()  # sparse and canonical
+    assert tf.get(sa._state, CUR) == Map()  # sparse and canonical
 
 
 def test_history_overwrites_within_a_snap_and_appends_across() -> None:
@@ -268,7 +268,7 @@ def test_history_overwrites_within_a_snap_and_appends_across() -> None:
     h.snap()
     h.snap()
     h.set(0, 5)  # new window: combine appends
-    assert tf.get(h._state, ["hist", 0]) == ((0, 4), (2, 5))
+    assert tf.get(h._state, HIST / 0) == ((0, 4), (2, 5))
     assert h.get(0, 0) == 4 and h.get(0, 1) == 4
 
 
@@ -301,6 +301,6 @@ def test_matches_a_full_copy_per_snap(length: int, ops: list[tuple[str, int, int
         for s, snap in enumerate(ref_snaps):
             assert [sa.get(i, s) for i in range(length)] == snap
     # Persistence solution: each stored snapshot IS the sparse reference.
-    snaps = tf.get(impls[0]._state, "snaps")
+    snaps = tf.get(impls[0]._state, SNAPS)
     for s, snap in enumerate(ref_snaps):
         assert tf.get(snaps, [s]) == Map({i: v for i, v in enumerate(snap) if v})

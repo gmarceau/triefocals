@@ -97,6 +97,12 @@ What it merely moves (still true underneath, **OPEN**):
   `Generic[T]`.
 - Int tokens addressing int Map keys (`["items", 3]`) are what make this work;
   an int-key lens would be rebuilt per index (no parametric lens).
+- *2026-12-07, operators port (`triefocals-4az.50.4`):* the sentinel counter
+  lenses are now `START = tf.at / _START_KEY` (`/` is one exact key, never
+  parsed) instead of `tf.at().key(_START_KEY)`. Item slots stay raw
+  (`_slot(k) == [k]`, int tokens addressing int keys): that is the point
+  `parray.py` demonstrates, and with an `Any` state `tf.at / k` gains no
+  typing.
 
 ## 0199 Binary Tree Right Side View (`test_0199_binary_tree_right_side_view.py`)
 
@@ -123,6 +129,11 @@ What it merely moves (still true underneath, **OPEN**):
 - Typing (since `triefocals-4az.25`): the node type is `Map[str, Any] | None`
   (recursive node type needs a Map schema). mypy can't narrow `values[i]`
   through `is not None`, so `build()` binds a local first.
+- *2026-12-07, operators port (`triefocals-4az.50.4`):* the Lens spelling is
+  now `tf.at / "left" / "right" / "val"` (each `/` one exact key), next to
+  `tf.at // "left.right.val"` (the raw path as a lens); it was
+  `tf.at().key("left").key("right").key("val")`. The DFS keeps raw
+  `tf.get(n, "val")`: on a `Map[str, Any]` node a typed root gains nothing.
 
 ## 1268 Search Suggestions System (`test_1268_search_suggestions_system.py`)
 
@@ -345,6 +356,13 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    ~60 lines of pointer plumbing every LRU/LFU/ordered-dict problem rewrites,
    and the sentinel / NIL / `len - 2` conventions are easy to get wrong. A
    structure (later vertical), not a path op. Not built.
+9. *2026-12-07, operators port (`triefocals-4az.50.4`):* every pointer access
+   now goes through a typed root, `NODES = tf.at[Nodes]`: `NODES / k / "next"`
+   is a `Lens[Nodes, int]`. This resolves the read half of item 6: the
+   helpers return `tf.get(...)` directly with no annotations, and the
+   `set_` chain's values are type-checked (a str pointer fails mypy).
+   Merge sources are still unchecked (item 6 stays **OPEN** for them).
+   Eviction is now `tf.unset(..., NODES / lru)` (item 4).
 
 ## 0341 Flatten Nested List Iterator (`test_0341_flatten_nested_list_iterator.py`, `triefocals-4az.38.5`)
 
@@ -489,6 +507,17 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
    combine, dict source) slip in mypy green. Strict pydantic per sub-Map
    (`validate`) catches all three as a whole-state assertion; the root is
    `Map[str, Any]` (same no-record-type finding as 0355 item 1).
+8. *2026-12-07, operators port (`triefocals-4az.50.4`):* the path helpers
+   (`_cur`, `_snap`, `_hist`, item 5) are replaced by typed field lenses:
+   `CUR: Lens[State, Arr] = tf.at[State] / "cur"` (and `SNAPS`, `SNAP_ID`,
+   `HIST`). The field's type is named once in the annotation (a
+   `Map[str, Any]` field focuses `Any`, which the annotation narrows,
+   unchecked), and each `/` into a data key is typed from there:
+   `tf.get(state, SNAPS / sid / i, default=0)` is an `int`, so the reads lose
+   their annotations (item 7's reads; the writes' values are now checked
+   against the field types too). `validate` keeps raw reads on purpose: it
+   checks what is stored, not what the lens claims. Still no record type for
+   the root (0355 item 1).
 
 ## 1476 Subrectangle Queries (`test_1476_subrectangle_queries.py`, `triefocals-4az.38.6`)
 
