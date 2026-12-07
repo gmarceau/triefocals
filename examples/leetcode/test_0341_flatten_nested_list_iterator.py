@@ -263,7 +263,7 @@ def test_reads_at_depth_2000() -> None:
     assert tf.get(deep, path) == 7
     assert tf.has(deep, path) and not tf.has(deep, [*path, 0])
     assert tf.get(Map(root=deep), ["root", *path]) == 7
-    assert tf.get(Map(root=deep), tf.at().key("root") // path) == 7
+    assert tf.get(Map(root=deep), tf.at().key("root") / path) == 7
 
 
 def test_frame_iterator_walks_depth_2000_in_linear_time() -> None:

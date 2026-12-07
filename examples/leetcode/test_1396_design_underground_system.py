@@ -1,35 +1,29 @@
-"""LeetCode 1396. Design Underground System - counters kept by merge_with.
+"""LeetCode 1396. Design Underground System - counters behind one typed lens.
 
 Customers check in and out of stations; ``getAverageTime(start, end)``
 returns the mean duration of all completed trips from start to end.
 
 What this shows:
 
-- ``tf.merge_with(dest, source, combine=operator.add)`` as a
-  create-or-accumulate update: where the path is missing the source subtree
-  is placed as-is (no ``default=``); where two ``Totals`` records collide,
-  ``combine`` gets both whole (a record source is a value, not deep-merged)
-  and ``Totals.__add__`` sums them.
-- Exact-key ``Map(...)`` merge sources for user text: the keys are never
-  parsed as paths, so station names like ``"St. Pancras"`` or ``"[0]"`` are
-  safe. The source must be a Map at EVERY level - merge places a missing
-  source subtree untouched, so a bare dict literal would leave dicts in a Map
-  tree. The reference writes a dict literal and converts it with a small
-  recursive ``to_map`` (``immutables.Map(d)`` is shallow, and neither
-  immutables nor triefocals has a deep converter).
-- ``Lens.key(name)`` as the one fully literal way to READ data-derived keys
-  (``tf.at().key(start).key(end)``); token lists still parse ``"[0]"`` -> 0.
-- Raw-path int tokens for int keys (``[id]``), and ``tf.unset`` to drop a
-  record; raw paths also reach a record's fields (``[id, "t"]``).
+- A typed lens from a typed root: ``tf.at(Trips).key(start).key(end)`` is a
+  ``Lens[Trips, Totals]``, and the SAME lens does the read (``tf.get`` -
+  typed ``Totals``, no annotation) and the create-or-accumulate write
+  (``tf.update(..., default=Totals(0, 0))``; missing Map levels are created
+  as ``Map()``).
+- ``Lens.key(name)`` as the one fully literal way to address data-derived
+  keys: station names like ``"St. Pancras"`` or ``"[0]"`` are never parsed
+  as paths (token lists would turn ``"[0]"`` into int 0).
+- ``/`` appending a raw path: ``at / id`` addresses int key ``id`` (a
+  bare int is a one-segment path; the focus is untyped), for ``set_``,
+  ``get`` and ``unset``; raw paths also reach a record's fields
+  (``[id, "t"]``).
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """
 
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass
-from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -37,15 +31,7 @@ from hypothesis import strategies as st
 from immutables import Map
 
 import triefocals as tf
-
-
-def to_map(d: dict[Any, Any]) -> Map[Any, Any]:
-    """``d`` with every nested dict turned into a Map, other values as is.
-
-    ``Map(d)`` is shallow, and merge places a missing source subtree as-is, so
-    a merge source must be a Map at every level.
-    """
-    return Map({k: to_map(v) if isinstance(v, dict) else v for k, v in d.items()})
+from triefocals import at
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,27 +53,29 @@ class Totals:
         return Totals(self.total + other.total, self.count + other.count)
 
 
+Trips = Map[str, Map[str, Totals]]  # start station -> end station -> Totals
+
+
 class UndergroundSystem:
     def __init__(self) -> None:
         self.checked_in: Map[int, CheckIn] = Map()
-        # start -> end -> Totals
-        self.trips: Map[str, Map[str, Totals]] = Map()
+        self.trips: Trips = Map()
 
     def checkIn(self, id: int, stationName: str, t: int) -> None:
-        self.checked_in = tf.set_(self.checked_in, [id], CheckIn(stationName, t))
+        self.checked_in = tf.set_(self.checked_in, at / id, CheckIn(stationName, t))
 
     def checkOut(self, id: int, stationName: str, t: int) -> None:
         # Raw-path get returns Any; run() parsed the inputs, so this holds.
-        entry: CheckIn = tf.get(self.checked_in, [id])
-        self.checked_in = tf.unset(self.checked_in, [id])
+        entry: CheckIn = tf.get(self.checked_in, at / id)
+        self.checked_in = tf.unset(self.checked_in, at / id)
 
         trip = Totals(total=t - entry.t, count=1)
-        source = to_map({entry.station: {stationName: trip}})
-        self.trips = tf.merge_with(self.trips, source, combine=operator.add)
+        leg = tf.at(Trips).key(entry.station).key(stationName)
+        self.trips = tf.update(self.trips, leg, lambda totals: totals + trip, default=Totals(0, 0))
 
     def getAverageTime(self, startStation: str, endStation: str) -> float:
-        leaf: Totals = tf.get(self.trips, tf.at().key(startStation).key(endStation))
-        return leaf.total / leaf.count
+        totals = tf.get(self.trips, tf.at(Trips).key(startStation).key(endStation))
+        return totals.total / totals.count
 
 
 def run(ops: list[str], args: list[list[object]]) -> list[object]:

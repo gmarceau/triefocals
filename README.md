@@ -230,8 +230,10 @@ assert counts.key("apples").unset(m) == Map()
 assert pears.unset(m) is m
 ```
 
-`a.then(b)` (or `a / b`) composes a `Lens[S, A]` with a `Lens[A, B]` into a
-`Lens[S, B]`. `at()` is an untyped identity lens (`Lens[Any, Any]`), and
+`a.then(b)` (or `a // b`) composes a `Lens[S, A]` with a `Lens[A, B]` into a
+`Lens[S, B]`; `a / "x.y"` appends a raw path (`a.path("x.y")`, untyped
+focus). `at` itself takes both operators as shorthand for `at()`: `at / "x.y"`
+is `at().path("x.y")`. `at()` is an untyped identity lens (`Lens[Any, Any]`), and
 `path(p)` is short for `at().path(p)`.
 
 ```python
@@ -254,7 +256,7 @@ addr = at(User).field(lambda u: u.addr)  # Lens[User, Address]
 city = at(Address).field(lambda a: a.city)  # Lens[Address, str]
 user_city = addr.then(city)  # Lens[User, str]
 assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
-assert addr / city == user_city
+assert addr // city == user_city
 assert path("addr").then(path("city")) == path("addr.city") == user_city
 ```
 

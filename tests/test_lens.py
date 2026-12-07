@@ -1,6 +1,7 @@
 """Lens core (V4, triefocals-4az.11.1): ops, builders, then, free functions with a Lens."""
 
 import dataclasses
+import inspect
 from typing import Any, NamedTuple, assert_type
 
 import pydash
@@ -60,35 +61,37 @@ def test_then_concatenates_and_keeps_left_root() -> None:
     both = left.then(right)
     assert both.steps == (Prop("counts"), Prop("apples"))
     assert both.root is Inventory
-    assert left / right == both
-    assert at(Inventory) // "counts" // "apples" == both
+    assert left // right == both
+    assert at(Inventory) / "counts" / "apples" == both
     assert at().then(both) == both == both.then(at())
     a, b, c = path("a"), path("b"), path("c[0]")
     assert a.then(b).then(c) == a.then(b.then(c))
 
 
-def test_truediv_takes_a_raw_path_like_floordiv() -> None:
-    """``/`` joins optics and converts a raw path the way ``//`` does
-    (triefocals-4az.24 option b), so both spellings of an attribute spell the same
-    lens; anything else is a TypeError naming the operators, never the bare
-    AttributeError from reading a non-optic's ``.steps``."""
+def test_slash_appends_a_raw_path_and_double_slash_composes() -> None:
+    """``/`` appends a raw path (``lens.path(p)``); ``//`` composes a lens or
+    traversal (``lens.then(other)``). Anything else is a TypeError naming the
+    other operator, never the bare AttributeError from reading a non-optic's
+    ``.steps``."""
     inv = Inventory(Map(apples=3))
     a, b, c = path("a"), path("b"), path("c[0]")
-    assert a / "b.c" == a // "b.c" == a.path("b.c")
-    assert a / 3 == a // 3 == a.path(3)
-    assert a / ["b", 0] == a // ["b", 0] == a.path(["b", 0])
+    assert a / "b.c" == a.path("b.c")
+    assert a / 3 == a.path(3)
+    assert a / ["b", 0] == a.path(["b", 0])
     assert (at(Inventory) / "counts" / "apples").get(inv) == 3
-    assert (b / c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
+    assert (b // c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
 
     counts = at(Inventory).attr("counts")
     apples = at(Map[str, int]).key("apples")
-    with pytest.raises(TypeError, match=r"lens / needs a Lens or Traversal"):
+    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
+        counts / apples  # type: ignore[operator]  # a lens composes with //
+    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
         counts / ("a", "b")  # type: ignore[operator]  # a tuple is not a path
-    with pytest.raises(TypeError, match=r"lens / needs a Lens or Traversal"):
+    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
         counts / None  # type: ignore[operator]
-    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
-        counts // apples  # type: ignore[operator]  # a lens composes with /
-    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
+    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
+        counts // "a"  # type: ignore[operator]  # a raw path appends with /
+    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
         counts // ("a", "b")  # type: ignore[operator]  # a tuple is not a path
 
 
@@ -268,3 +271,24 @@ def test_at_accepts_type_forms() -> None:
     lens = at(_State).key(1)
     assert_type(at(_State), Lens[Any, Any])
     assert lens.get(Map({1: Inventory(Map())})) == Inventory(Map())
+
+
+def test_at_itself_takes_the_operators() -> None:
+    """``at / p`` is ``at() / p`` and ``at // optic`` is ``at() // optic``."""
+    apples = at(Map[str, int]).key("apples")
+    assert at / "a.b" == at() / "a.b" == path("a.b")
+    assert at / 3 == path(3) and at / ["a", 0] == path(["a", 0])
+    assert at // apples == at() // apples
+    assert (at / "counts" / "apples").get(Inventory(Map(apples=2))) == 2
+    assert_type(at / "a", Lens[Any, Any])
+    assert_type(at // apples, Lens[Any, int])
+    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
+        at / apples  # type: ignore[operator]  # an optic composes with //
+    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
+        at // "a"  # type: ignore[operator]  # a raw path appends with /
+
+
+def test_at_reads_like_a_function() -> None:
+    assert callable(at) and repr(at) == "at" and at.__name__ == "at"
+    assert str(inspect.signature(at)).startswith("(tp")
+    assert (at.__doc__ or "").startswith("The identity lens")

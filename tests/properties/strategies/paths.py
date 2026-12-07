@@ -33,7 +33,7 @@ name            rendered                               renders for
 ``int``         ``0``                                  exactly one ``int`` token
 ``path``        ``path(list)``                         every token list
 ``at_path``     ``at().path(list)``                    every token list
-``at_floordiv`` ``at() // list``                       every token list
+``at_truediv`` ``at() / list``                        every token list
 ``lens``        ``lens_for(tokens)``                   every token list
 ==============  =====================================  ==========================
 
@@ -78,10 +78,10 @@ SPELLING_NAMES: tuple[str, ...] = (
     "int",
     "path",
     "at_path",
-    "at_floordiv",
+    "at_truediv",
     "lens",
 )
-TOTAL_SPELLINGS: frozenset[str] = frozenset({"list", "path", "at_path", "at_floordiv", "lens"})
+TOTAL_SPELLINGS: frozenset[str] = frozenset({"list", "path", "at_path", "at_truediv", "lens"})
 
 
 def tokens() -> st.SearchStrategy[Token]:
@@ -242,6 +242,6 @@ def spellings(toks: list[Token], s: object = None) -> dict[str, Spelling]:
         out["int"] = toks[0]
     out["path"] = path(list(toks))
     out["at_path"] = at().path(list(toks))
-    out["at_floordiv"] = at() // list(toks)
+    out["at_truediv"] = at() / list(toks)
     out["lens"] = lens_for(toks, s)
     return out

@@ -63,13 +63,7 @@ _callit = cast("Callable[..., object]", _pydash_helpers.callit)
 __all__ = ["PathLike", "at", "get", "has", "has_all", "path", "set_", "unset", "update"]
 
 
-@overload
-def at() -> Lens[Any, Any]: ...
-@overload
-def at[T](tp: type[T], /) -> Lens[T, T]: ...
-@overload
-def at(tp: TypeAliasType, /) -> Lens[Any, Any]: ...
-def at(tp: object = None, /) -> Lens[Any, Any]:
+class _At:
     """The identity lens: the start of every builder chain.
 
     ``at(T)`` is ``Lens[T, T]`` (``T`` may be a parametrized generic such as
@@ -81,18 +75,52 @@ def at(tp: object = None, /) -> Lens[Any, Any]:
     untyped (``Lens[Any, Any]``): mypy cannot unwrap the alias to ``type[T]``.
 
     ``at`` takes a type, never a path: a path-like value (``str``, ``int``, ``list``,
-    e.g. ``at("grid")``) raises ``TypeError``. Spell that ``path("grid")`` or
-    ``at().key("grid")``.
+    e.g. ``at("grid")``) raises ``TypeError``. Spell that ``path("grid")``,
+    ``at / "grid"`` or ``at().key("grid")``.
+
+    ``at`` itself also takes the operators, as shorthand for ``at()``:
+    ``at / p`` is ``at() / p`` (a raw path, untyped focus) and ``at // lens`` is
+    ``at() // lens``.
 
     The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
     ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
     """
-    if isinstance(tp, (str, int, list)):
-        raise TypeError(
-            f"at() takes a type, not a path: got {tp!r}. "
-            f"For a lens over a path use path({tp!r}), or at().key(k) for one exact key."
-        )
-    return Lens((), root=tp)
+
+    __slots__ = ()
+    __name__ = "at"  # read like the function it stands in for (help, reprs, logs)
+
+    @overload
+    def __call__(self, /) -> Lens[Any, Any]: ...
+    @overload
+    def __call__[T](self, tp: type[T], /) -> Lens[T, T]: ...
+    @overload
+    def __call__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
+    def __call__(self, tp: object = None, /) -> Lens[Any, Any]:
+        if isinstance(tp, (str, int, list)):
+            raise TypeError(
+                f"at() takes a type, not a path: got {tp!r}. "
+                f"For a lens over a path use at / {tp!r} or path({tp!r}), "
+                f"or at().key(k) for one exact key."
+            )
+        return Lens((), root=tp)
+
+    def __truediv__(self, p: PathLike) -> Lens[Any, Any]:
+        """``at / p`` is ``at() / p``: a lens over the raw path ``p``."""
+        return self() / p
+
+    @overload
+    def __floordiv__[A, B](self, other: Lens[A, B]) -> Lens[Any, B]: ...
+    @overload
+    def __floordiv__[A, B](self, other: Traversal[A, B]) -> Traversal[Any, B]: ...
+    def __floordiv__(self, other: Lens[Any, Any] | Traversal[Any, Any]) -> Lens[Any, Any] | Traversal[Any, Any]:
+        """``at // optic`` is ``at() // optic``."""
+        return self() // other
+
+    def __repr__(self) -> str:
+        return "at"
+
+
+at = _At()
 
 
 @overload

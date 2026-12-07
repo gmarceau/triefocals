@@ -214,7 +214,7 @@ def test_lens_for_has_the_raw_steps(data: st.DataObject) -> None:
     """``lens_for(toks)`` is the lens ``path(toks)`` parses to: same steps, so equal and same hash."""
     s, toks = data.draw(cases())
     lens = lens_for(toks, s)
-    assert lens == path(list(toks)) == at() // list(toks)
+    assert lens == path(list(toks)) == at() / list(toks)
     assert hash(lens) == hash(path(list(toks)))
 
 

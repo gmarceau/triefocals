@@ -30,6 +30,10 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
   1797.
 - **`lens / "str"`** raised a bare AttributeError (`/` took only a Lens).
   **FIXED** by `triefocals-4az.24` (commit 55eb6df). See 1396.
+  **Operators swapped 2026-12-06 (gmarceau):** `/` now appends a raw path
+  only (`lens / "a.b"` = `lens.path("a.b")`) and `//` composes a lens or
+  traversal (`a // b` = `a.then(b)`); each raises a TypeError naming the
+  other. Notes below that say `/` composes describe the earlier operators.
 - **Examples were not type-checked.** **FIXED** by `triefocals-4az.25` (commit
   f7d4315): `task check` runs mypy over `examples/`.
 - **Dotted-path write trap** — `"items.3"` / `"45.t"` READS int key 3/45
@@ -200,6 +204,18 @@ What it merely moves (still true underneath, **OPEN**):
    combine gets the two records whole. That also retires the Map-leaf
    catch for the leaf itself and gives `getAverageTime` typed fields. **OPEN:** a merge option to
    coerce placed values into the destination's family would remove it.
+   **Later on 2026-12-06 the reference left merge_with altogether**: one
+   typed lens `tf.at(Trips).key(start).key(end)` (`Lens[Trips, Totals]`)
+   does both the read (`tf.get` returns a typed `Totals`, no annotation) and
+   the create-or-accumulate write (`tf.update(..., lambda t: t + trip,
+   default=Totals(0, 0))`). `update` creates missing levels as `Map()`, so
+   the dict-source catch and `to_map` are gone. Tried first: `/` composing
+   two named typed lens builders (`departing(start) / arriving(end)`,
+   now spelled `//`);
+   judged not worth their weight — a typed root plus chained `.key()` gives
+   the same type, and `/` only pays when the halves are reused or
+   meaningful on their own. The merge_with demos live on in 1268, 1146, 355,
+   432.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /
 `checkOut(45, "Waterloo", 32)`, claimed 12.0) is wrong — that trip lasts 8, so

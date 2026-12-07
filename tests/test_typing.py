@@ -77,16 +77,16 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
     addr = at(User).field(lambda u: u.addr)
     city = at(Addr).field(lambda a: a.city)
     assert_type(addr.then(city), Lens[User, str])
-    assert_type(addr / city, Lens[User, str])
+    assert_type(addr // city, Lens[User, str])
     assert_type(addr.then(at(Addr)), Lens[User, Addr])  # at(T) is the identity
     assert_type(at().then(city), Lens[Any, str])
     assert_type(addr.then(path("city")), Lens[User, Any])
-    assert_type(addr // "city", Lens[User, Any])
+    assert_type(addr / "city", Lens[User, Any])
     assert_type(addr.then(city).then(at(str)), Lens[User, str])
 
     addr.then(at(Inventory).field(lambda i: i.tags))  # type: ignore[arg-type]
     city.then(addr)  # type: ignore[arg-type]
-    addr / at(Inventory)  # type: ignore[arg-type]
+    addr // at(Inventory)  # type: ignore[arg-type]
 
 
 def _of_typing() -> None:  # pragma: no cover - mypy only

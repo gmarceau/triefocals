@@ -18,7 +18,7 @@ below are revised to match. Only the builder names are still open (§5), and
 | # | question | decision |
 |---|----------|----------|
 | D1 | `StructLens` class, or a plain lens? | **DECIDED: no class.** Builders return `Lens[S, tuple[*Ts]]`. "StructLens" was gmarceau's alias for exactly that type. (§2.3) |
-| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) **IMPLEMENTED by `55eb6df` (`triefocals-4az.24`), independent of C1.** |
+| D2 | `/` also accepts `PathLike`? | **DECIDED: yes.** Resolves `triefocals-4az.24` as option (b). `//` unchanged. (§3) **IMPLEMENTED by `55eb6df` (`triefocals-4az.24`), independent of C1.** **SUPERSEDED 2026-12-06 (gmarceau): the operators were swapped — `/` appends a raw path only, `//` composes a lens or traversal; each raises a TypeError naming the other. §3 below describes the earlier design.** |
 | D3 | the three-spelling plan (typed lambda builder reusing the record proxy, free function with arity overloads, raw-path tier) | **DECIDED: accepted as the basis.** Names still open (§5). (§4) |
 | D4 | `set(s, (a, b))` with a tuple, or variadic `set(s, a, b)`? | **DECIDED: tuple**, plain `Lens`. (§2.3) |
 | D5 | G2: write through a `None`/missing record field | **DECIDED: `TypeError`.** V8 `customizer=` is the escape hatch. (§1.1) |

@@ -377,7 +377,7 @@ def check_write(op: Op, data: Any, toks: list[Token], p: Any) -> None:
         assert gap is (None if NONE_INTERMEDIATE in labels else MISSING), (labels, gap)
         assert strict_eq(tf.get(result, toks[: k + 1]), fresh_chain(toks[k + 1 :], leaf))
         if op == "set":  # .key(i) spells an int Map key: Maps all the way down
-            lens: tf.Lens[Any, Any] = tf.at() // toks[: k + 1]
+            lens: tf.Lens[Any, Any] = tf.at() / toks[: k + 1]
             for t in toks[k + 1 :]:
                 lens = lens.key(t)
             created = tf.set_(data, lens, VALUE)
