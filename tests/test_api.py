@@ -129,7 +129,7 @@ def test_empty_path_addresses_root() -> None:
 
 # triefocals-4az.29: the root is present but unremovable (the whole object is not
 # stored under anything), like a record field - TypeError under every spelling.
-@pytest.mark.parametrize("spelling", [[], path([]), at().path([]), at() / [], at()], ids=repr)
+@pytest.mark.parametrize("spelling", [[], path([]), at().path([]), at() // [], at()], ids=repr)
 def test_unset_empty_path_raises_type_error(spelling: Any) -> None:
     with pytest.raises(TypeError):
         unset(NESTED, spelling)

@@ -77,16 +77,35 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
     addr = at(User).field(lambda u: u.addr)
     city = at(Addr).field(lambda a: a.city)
     assert_type(addr.then(city), Lens[User, str])
-    assert_type(addr // city, Lens[User, str])
+    assert_type(addr / city, Lens[User, str])
     assert_type(addr.then(at(Addr)), Lens[User, Addr])  # at(T) is the identity
     assert_type(at().then(city), Lens[Any, str])
     assert_type(addr.then(path("city")), Lens[User, Any])
-    assert_type(addr / "city", Lens[User, Any])
+    assert_type(addr // "city", Lens[User, Any])
     assert_type(addr.then(city).then(at(str)), Lens[User, str])
 
     addr.then(at(Inventory).field(lambda i: i.tags))  # type: ignore[arg-type]
     city.then(addr)  # type: ignore[arg-type]
-    addr // at(Inventory)  # type: ignore[arg-type]
+    addr / at(Inventory)  # type: ignore[arg-type]
+    addr / "city"  # type: ignore[operator]  # a key needs a Map focus: Addr is a record
+    addr // city  # type: ignore[operator]  # an optic composes with /
+
+
+def _slash_key_typing() -> None:  # pragma: no cover - mypy only
+    """``/`` with a key is ``.key``: typed on a ``Map[K, V]`` focus (triefocals-4az.50)."""
+    mm = at(Map[str, Map[str, int]])
+    assert_type(mm / "a", Lens[Map[str, Map[str, int]], Map[str, int]])
+    assert_type(mm / "a" / "b", Lens[Map[str, Map[str, int]], int])
+    assert_type(at[Map[str, Map[str, int]]] / "a" / "b", Lens[Map[str, Map[str, int]], int])
+    assert_type(at[Map[int, str]] / 3, Lens[Map[int, str], str])
+    assert_type(at() / "a" / 1, Lens[Any, Any])  # an Any focus takes any key
+    assert_type(at / "a", Lens[Any, Any])
+    assert_type(at // "a.b", Lens[Any, Any])
+    assert_type(mm // "a.b", Lens[Map[str, Map[str, int]], Any])
+    mm / 1  # type: ignore[operator]  # wrong key type
+    at[Map[int, str]] / "a"  # type: ignore[operator]  # wrong key type
+    at(Inventory) / "counts"  # type: ignore[operator]  # not a Map focus
+    at[tuple[int, ...]] / 0  # type: ignore[operator]  # not a Map focus (index tuples with .index)
 
 
 def _of_typing() -> None:  # pragma: no cover - mypy only

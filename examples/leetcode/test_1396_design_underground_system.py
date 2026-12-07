@@ -13,10 +13,9 @@ What this shows:
 - ``Lens.key(name)`` as the one fully literal way to address data-derived
   keys: station names like ``"St. Pancras"`` or ``"[0]"`` are never parsed
   as paths (token lists would turn ``"[0]"`` into int 0).
-- ``/`` appending a raw path: ``at / id`` addresses int key ``id`` (a
-  bare int is a one-segment path; the focus is untyped), for ``set_``,
-  ``get`` and ``unset``; raw paths also reach a record's fields
-  (``[id, "t"]``).
+- ``/`` stepping into one exact key: ``at / id`` addresses int key ``id``
+  (never parsed; the focus is untyped), for ``set_``, ``get`` and
+  ``unset``; raw paths also reach a record's fields (``[id, "t"]``).
 
 Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.md.
 """

@@ -42,7 +42,7 @@ from strategies.paths import (
 from triefocals import Lens, at, get
 from triefocals.testing import check_laws
 
-CHUNK_STYLES: tuple[str, ...] = ("chain", "field", "at_path", "path", "at_truediv", "string")
+CHUNK_STYLES: tuple[str, ...] = ("chain", "field", "at_path", "path", "at_floordiv", "string")
 JOINS: tuple[str, ...] = ("then", "truediv", "floordiv", "path_method")
 
 
@@ -91,8 +91,8 @@ def chunk_lens(chunk: list[Token], node: object, style: str) -> Lens[Any, Any] |
         lens = sp["path"]
     elif style == "at_path":
         lens = sp["at_path"]
-    elif style == "at_truediv":
-        lens = sp["at_truediv"]
+    elif style == "at_floordiv":
+        lens = sp["at_floordiv"]
     else:
         assert style == "string"
         # dotted when it renders (all-str), else bracket; neither spells [].
@@ -122,14 +122,14 @@ def generated_lenses(draw: st.DrawFn, s: object, toks: list[Token]) -> Lens[Any,
             lens = chunk_lens(chunk, node, style) or at().path(list(chunk))
         else:
             how = draw(st.sampled_from(JOINS), label="join")
-            if how == "truediv":
-                lens = lens / list(chunk)
+            if how == "floordiv":
+                lens = lens // list(chunk)
             elif how == "path_method":
                 lens = lens.path(list(chunk))
             else:
                 style = draw(st.sampled_from(CHUNK_STYLES), label="style")
                 right = chunk_lens(chunk, node, style) or at().path(list(chunk))
-                lens = lens.then(right) if how == "then" else lens // right
+                lens = lens.then(right) if how == "then" else lens / right
         done += chunk
     assert lens is not None
     return lens

@@ -61,38 +61,63 @@ def test_then_concatenates_and_keeps_left_root() -> None:
     both = left.then(right)
     assert both.steps == (Prop("counts"), Prop("apples"))
     assert both.root is Inventory
-    assert left // right == both
-    assert at(Inventory) / "counts" / "apples" == both
+    assert left / right == both
+    assert at(Inventory) // "counts" // "apples" == both
     assert at().then(both) == both == both.then(at())
     a, b, c = path("a"), path("b"), path("c[0]")
     assert a.then(b).then(c) == a.then(b.then(c))
 
 
-def test_slash_appends_a_raw_path_and_double_slash_composes() -> None:
-    """``/`` appends a raw path (``lens.path(p)``); ``//`` composes a lens or
-    traversal (``lens.then(other)``). Anything else is a TypeError naming the
-    other operator, never the bare AttributeError from reading a non-optic's
-    ``.steps``."""
+def test_slash_composes_or_steps_into_one_key_and_double_slash_appends_a_raw_path() -> None:
+    """``/`` composes an optic (``lens.then(other)``) or steps into one exact key
+    (``lens.key(k)``); ``//`` appends a raw path (``lens.path(p)``). ``//`` on a
+    non-path is a TypeError naming ``/``, never the bare AttributeError from reading
+    a non-optic's ``.steps``; ``/`` never raises for a non-optic: it is a key."""
     inv = Inventory(Map(apples=3))
     a, b, c = path("a"), path("b"), path("c[0]")
-    assert a / "b.c" == a.path("b.c")
-    assert a / 3 == a.path(3)
-    assert a / ["b", 0] == a.path(["b", 0])
-    assert (at(Inventory) / "counts" / "apples").get(inv) == 3
-    assert (b // c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
+    assert a // "b.c" == a.path("b.c")
+    assert a // 3 == a.path(3)
+    assert a // ["b", 0] == a.path(["b", 0])
+    assert (at(Inventory) // "counts" // "apples").get(inv) == 3
+    assert (b / c).steps == (Prop("b"), Prop("c"), Prop(0, seq=True))
+    assert a / "x" == a.key("x") and a / 3 == a.key(3)
 
     counts = at(Inventory).attr("counts")
     apples = at(Map[str, int]).key("apples")
-    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
-        counts / apples  # type: ignore[operator]  # a lens composes with //
-    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
-        counts / ("a", "b")  # type: ignore[operator]  # a tuple is not a path
-    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
-        counts / None  # type: ignore[operator]
-    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
-        counts // "a"  # type: ignore[operator]  # a raw path appends with /
-    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
+    assert counts / apples == counts.then(apples)
+    with pytest.raises(TypeError, match=r"lens // needs a raw path .*goes through /"):
+        counts // apples  # type: ignore[operator]  # an optic composes with /
+    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
         counts // ("a", "b")  # type: ignore[operator]  # a tuple is not a path
+    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
+        counts // None  # type: ignore[operator]
+
+
+def test_slash_key_is_one_literal_step_never_parsed() -> None:
+    """``/ "a.b"`` and ``/ "[0]"`` are each one literal key (one ``Prop``), unlike
+    ``// "a.b"`` (two) and ``// "[0]"`` (an index)."""
+    for k in ["a.b", "[0]", "St. Pancras", "a[0].b", ""]:
+        assert (at() / k).steps == (Prop(k),)
+    assert (at() // "a.b").steps == (Prop("a"), Prop("b"))
+    assert (at() // "[0]").steps == (Prop(0, seq=True),)
+    m = Map({"a.b": 1, "[0]": 2, "a": Map(b=3)})
+    assert get(m, at[Map[str, Any]] / "a.b") == 1
+    assert get(m, at() / "[0]") == 2
+    assert get(m, at() // "a.b") == 3
+    assert set_(Map(), at() / "a.b", 5) == Map({"a.b": 5})
+    by_pair: Map[tuple[str, int], int] = Map([(("x", 1), 7)])
+    assert get(by_pair, at[Map[tuple[str, int], int]] / ("x", 1)) == 7  # any hashable key
+
+
+def test_slash_key_that_is_an_optic_composes() -> None:
+    """A key that is itself a Lens or Traversal is not supported (decided,
+    triefocals-4az.50): an optic on the right of ``/`` always composes, even when
+    the data holds that lens as a key. Use ``.key(lens)`` for that."""
+    k = path("x")
+    data = Map({k: "lens-keyed", "x": "plain"})
+    assert at() / k == at().then(k) != at().key(k)
+    assert get(data, at() / k) == "plain"
+    assert get(data, at().key(k)) == "lens-keyed"
 
 
 def test_optics_are_hashable_values() -> None:
@@ -259,7 +284,7 @@ type _State = Map[int, Inventory]
 
 @pytest.mark.parametrize("bad", ["grid", "a.b", 0, 3, True, ["grid", 0]])
 def test_at_rejects_path_like(bad: Any) -> None:
-    with pytest.raises(TypeError, match=r"at\(\) takes a type, not a path"):
+    with pytest.raises(TypeError, match=r"at\(\) takes a type, not a path.*at // .*path\("):
         at(bad)
 
 
@@ -274,18 +299,37 @@ def test_at_accepts_type_forms() -> None:
 
 
 def test_at_itself_takes_the_operators() -> None:
-    """``at / p`` is ``at() / p`` and ``at // optic`` is ``at() // optic``."""
+    """``at / k`` is ``at() / k`` and ``at // p`` is ``at() // p``."""
     apples = at(Map[str, int]).key("apples")
-    assert at / "a.b" == at() / "a.b" == path("a.b")
-    assert at / 3 == path(3) and at / ["a", 0] == path(["a", 0])
-    assert at // apples == at() // apples
+    assert at / "a.b" == at() / "a.b" == at().key("a.b")
+    assert at / 3 == at().key(3)
+    assert at // "a.b" == at() // "a.b" == path("a.b")
+    assert at // 3 == path(3) and at // ["a", 0] == path(["a", 0])
+    assert at / apples == at() / apples == apples
     assert (at / "counts" / "apples").get(Inventory(Map(apples=2))) == 2
+    assert (at // "counts.apples").get(Inventory(Map(apples=2))) == 2
     assert_type(at / "a", Lens[Any, Any])
-    assert_type(at // apples, Lens[Any, int])
-    with pytest.raises(TypeError, match=r"lens / needs a raw path"):
-        at / apples  # type: ignore[operator]  # an optic composes with //
-    with pytest.raises(TypeError, match=r"lens // needs a Lens or Traversal"):
-        at // "a"  # type: ignore[operator]  # a raw path appends with /
+    assert_type(at // "a.b", Lens[Any, Any])
+    assert_type(at / apples, Lens[Any, int])
+    with pytest.raises(TypeError, match=r"lens // needs a raw path"):
+        at // apples  # type: ignore[operator]  # an optic composes with /
+
+
+def test_at_getitem_is_at_call() -> None:
+    """``at[T]`` is ``at(T)``: same steps and root; path-likes rejected the same way."""
+    assert at[Map[str, int]] == at(Map[str, int])
+    assert at[Map[str, int]].root == at(Map[str, int]).root == Map[str, int]
+    assert at[Inventory].root is Inventory and at[Inventory].steps == ()
+    assert at[_State].key(1).get(Map({1: Inventory(Map())})) == Inventory(Map())
+    assert_type(at[Map[str, int]], Lens[Map[str, int], Map[str, int]])
+    assert_type(at[Map[str, int]] / "a", Lens[Map[str, int], int])
+    assert_type(at[_State], Lens[Any, Any])
+
+
+@pytest.mark.parametrize("bad", ["grid", "a.b", 0, ["grid", 0]])
+def test_at_getitem_rejects_path_like(bad: Any) -> None:
+    with pytest.raises(TypeError, match=r"at\[\] takes a type, not a path.*at // .*path\("):
+        at[bad]
 
 
 def test_at_reads_like_a_function() -> None:

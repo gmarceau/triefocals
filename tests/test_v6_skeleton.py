@@ -75,16 +75,17 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(teams.each().filter(lambda u: u.active), Traversal[Org, User])
     assert_type(teams.each().index(0), Traversal[Org, User])
     assert_type(at(Map[str, Map[str, int]]).each().key("a"), Traversal[Map[str, Map[str, int]], int])
-    assert_type(users.each() / "name", Traversal[Org, Any])
+    assert_type(users.each() // "name", Traversal[Org, Any])
+    assert_type(at(Map[str, Map[str, int]]).each() / "a", Traversal[Map[str, Map[str, int]], int])
 
     # composition
     each_user = at(tuple[User, ...]).each()
     assert_type(users.then(each_user), Traversal[Org, User])
-    assert_type(users // each_user, Traversal[Org, User])
+    assert_type(users / each_user, Traversal[Org, User])
     assert_type(users.then(at(tuple[User, ...]).index(0)), Lens[Org, User])  # Lens.then(Lens) unchanged
     name = at(User).field(lambda u: u.name)
     assert_type(users.each().then(name), Traversal[Org, str])
-    assert_type(users.each() // name, Traversal[Org, str])
+    assert_type(users.each() / name, Traversal[Org, str])
     assert_type(teams.each().then(each_user), Traversal[Org, User])
 
     # ops

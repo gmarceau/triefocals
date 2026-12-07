@@ -40,6 +40,11 @@ Typing
   Never add a catch-all overload to these builders (it makes lambda arguments
   ambiguous elsewhere and degrades results to ``Any``).
 * ``.attr`` and ``.path`` are untyped: their focus is ``Any``.
+* Operators: ``/`` is the typed one. ``lens / optic`` is ``lens.then(optic)`` and
+  ``lens / k`` (any non-optic) is ``lens.key(k)``, typed like ``.key`` (self-typed on
+  a ``Map[K, V]`` focus), one exact key that is never parsed. ``//`` is the untyped
+  one: ``lens // p`` is ``lens.path(p)`` for a raw pydash path. A key that is itself
+  an optic can't go through ``/`` (it composes); use ``.key`` for that.
 * ``.check(T)`` and ``.path(p, T)`` (V5) narrow any focus to ``T`` and back that up
   at runtime with a strict pydantic check (a ``Check`` step). ``T`` is a
   ``type[T]``, or a ``TypeAdapter[T]`` for forms mypy can't take as ``type[T]``
@@ -82,7 +87,7 @@ _UNSET_EMPTY: Final = (
 )
 """The ``TypeError`` for ``unset`` of the root, shared by every spelling so they all
 agree: ``Lens.unset`` on the identity lens, and ``triefocals.unset`` on a raw ``[]``
-(which parses to the same empty steps, ``path([])`` / ``at().path([])`` / ``at() / []``
+(which parses to the same empty steps, ``path([])`` / ``at().path([])`` / ``at() // []``
 included)."""
 
 _callit = cast("Callable[..., object]", _pydash_helpers.callit)
@@ -307,32 +312,41 @@ class Lens[S, A](_Optic):
             raise NotImplementedError
         return cast("Lens[S, Any]", self._extend(*other.steps))
 
-    def __truediv__(self, p: PathLike) -> Lens[S, Any]:
-        """``lens / "a.b[0]"`` is ``lens.path("a.b[0]")`` (untyped focus).
+    @overload
+    def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
+    @overload
+    def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...  # type: ignore[overload-overlap]
+    @overload
+    def __truediv__[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
+    def __truediv__(self, other: object) -> Lens[S, Any] | Traversal[S, Any]:
+        """``/`` is the typed operator: it composes an optic or steps into one key.
 
-        ``/`` appends a raw path only (``str``/``int``/``list``): a lens or
-        traversal composes with ``//``, and anything else (a tuple is not a path)
-        -> ``TypeError``.
+        * ``lens / other`` for a ``Lens`` or ``Traversal`` is ``lens.then(other)``,
+          keeping its focus types.
+        * ``lens / k`` for anything else is ``lens.key(k)``: one exact-key step,
+          never parsed, so ``lens / "a.b"``, ``lens / "[0]"`` and
+          ``lens / "St. Pancras"`` are each a single literal key. Typed only on a
+          ``Map[K, V]`` focus (``k`` must be a ``K``; the focus becomes ``V``); an
+          ``Any`` focus takes any key.
+
+        A key that is itself a ``Lens`` or ``Traversal`` is not supported: an optic
+        on the right of ``/`` always composes. A raw pydash path appends with ``//``.
+        """
+        if isinstance(other, Lens | Traversal):
+            return self.then(other)
+        return cast("Lens[S, Any]", self._extend(Prop(other)))
+
+    def __floordiv__(self, p: PathLike) -> Lens[S, Any]:
+        """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")``: the untyped operator.
+
+        ``//`` appends a raw pydash path only (``str``/``int``/``list``, parsed) and
+        focuses ``Any``. An optic or a single exact key goes through ``/``; anything
+        else (a tuple is not a path) -> ``TypeError``.
         """
         if isinstance(p, str | int | list):  # PathLike
             return self.path(p)
         raise TypeError(
-            f"lens / needs a raw path (str/int/list); got {p!r}; a Lens or Traversal composes with //"
-        )
-
-    @overload
-    def __floordiv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
-    @overload
-    def __floordiv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
-    def __floordiv__(self, other: Lens[A, Any] | Traversal[A, Any]) -> Lens[S, Any] | Traversal[S, Any]:
-        """``lens // other`` is ``lens.then(other)``: composes a lens or traversal,
-        keeping its focus types. A raw path appends with ``/``; anything else ->
-        ``TypeError``.
-        """
-        if isinstance(other, Lens | Traversal):
-            return self.then(other)
-        raise TypeError(
-            f"lens // needs a Lens or Traversal to compose; got {other!r}; a raw path (str/int/list) appends with /"
+            f"lens // needs a raw path (str/int/list); got {p!r}; an optic or key goes through /"
         )
 
     # ---- typed builders (self-typed: only on Map / tuple foci)
@@ -641,17 +655,20 @@ class Traversal[S, A](_Optic):
         """
         raise NotImplementedError
 
-    def __truediv__(self, p: PathLike) -> Traversal[S, Any]:
-        """``t / "a.b[0]"`` is ``t.path("a.b[0]")`` (untyped focus), like
-        :meth:`Lens.__truediv__` (V6 stub)."""
+    @overload
+    def __truediv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
+    @overload
+    def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+    @overload
+    def __truediv__[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]: ...
+    def __truediv__(self, other: object) -> Traversal[S, Any]:
+        """``t / other`` composes an optic (``t.then(other)``) or steps into one
+        exact key below every focus (``t.key(k)``), like :meth:`Lens.__truediv__`
+        (V6 stub). A key that is itself an optic is not supported: it composes."""
         raise NotImplementedError
 
-    @overload
-    def __floordiv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
-    @overload
-    def __floordiv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
-    def __floordiv__(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
-        """``t // other`` is ``t.then(other)`` for a lens or traversal, like
+    def __floordiv__(self, p: PathLike) -> Traversal[S, Any]:
+        """``t // "a.b[0]"`` is ``t.path("a.b[0]")`` (untyped focus), like
         :meth:`Lens.__floordiv__` (V6 stub)."""
         raise NotImplementedError
 

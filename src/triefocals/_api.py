@@ -74,13 +74,18 @@ class _At:
     A PEP 695 alias (``type State = Map[int, User]``; ``at(State)``) is accepted but
     untyped (``Lens[Any, Any]``): mypy cannot unwrap the alias to ``type[T]``.
 
-    ``at`` takes a type, never a path: a path-like value (``str``, ``int``, ``list``,
-    e.g. ``at("grid")``) raises ``TypeError``. Spell that ``path("grid")``,
-    ``at / "grid"`` or ``at().key("grid")``.
+    ``at[T]`` is the same lens as ``at(T)``, written inline as a typed root:
+    ``at[Trips] / start / end`` is ``Lens[Trips, Totals]`` for
+    ``Trips = Map[str, Map[str, Totals]]``, with no module constant.
 
-    ``at`` itself also takes the operators, as shorthand for ``at()``:
-    ``at / p`` is ``at() / p`` (a raw path, untyped focus) and ``at // lens`` is
-    ``at() // lens``.
+    ``at`` takes a type, never a path: a path-like value (``str``, ``int``, ``list``,
+    e.g. ``at("grid")`` or ``at["grid"]``) raises ``TypeError``. Spell that
+    ``at // "grid"``, ``path("grid")``, or ``at / "grid"`` for one exact key.
+
+    ``at`` itself also takes the operators, as shorthand for ``at()`` (untyped
+    focus): ``at / k`` is ``at() / k`` (one exact key, or an optic composed) and
+    ``at // p`` is ``at() // p`` (a raw pydash path). For a typed chain start from
+    a typed root: ``at[T] / k``.
 
     The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
     ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
@@ -89,6 +94,16 @@ class _At:
     __slots__ = ()
     __name__ = "at"  # read like the function it stands in for (help, reprs, logs)
 
+    @staticmethod
+    def _root(tp: object, spelling: str) -> Lens[Any, Any]:
+        if isinstance(tp, (str, int, list)):
+            raise TypeError(
+                f"{spelling} takes a type, not a path: got {tp!r}. "
+                f"For a lens over a raw path use at // {tp!r} or path({tp!r}); "
+                f"for one exact key, at / {tp!r}."
+            )
+        return Lens((), root=tp)
+
     @overload
     def __call__(self, /) -> Lens[Any, Any]: ...
     @overload
@@ -96,25 +111,29 @@ class _At:
     @overload
     def __call__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
     def __call__(self, tp: object = None, /) -> Lens[Any, Any]:
-        if isinstance(tp, (str, int, list)):
-            raise TypeError(
-                f"at() takes a type, not a path: got {tp!r}. "
-                f"For a lens over a path use at / {tp!r} or path({tp!r}), "
-                f"or at().key(k) for one exact key."
-            )
-        return Lens((), root=tp)
-
-    def __truediv__(self, p: PathLike) -> Lens[Any, Any]:
-        """``at / p`` is ``at() / p``: a lens over the raw path ``p``."""
-        return self() / p
+        return self._root(tp, "at()")
 
     @overload
-    def __floordiv__[A, B](self, other: Lens[A, B]) -> Lens[Any, B]: ...
+    def __getitem__[T](self, tp: type[T], /) -> Lens[T, T]: ...
     @overload
-    def __floordiv__[A, B](self, other: Traversal[A, B]) -> Traversal[Any, B]: ...
-    def __floordiv__(self, other: Lens[Any, Any] | Traversal[Any, Any]) -> Lens[Any, Any] | Traversal[Any, Any]:
-        """``at // optic`` is ``at() // optic``."""
-        return self() // other
+    def __getitem__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
+    def __getitem__(self, tp: object, /) -> Lens[Any, Any]:
+        """``at[T]`` is ``at(T)``: the identity ``Lens[T, T]``."""
+        return self._root(tp, "at[]")
+
+    @overload
+    def __truediv__[A, B](self, other: Lens[A, B]) -> Lens[Any, B]: ...
+    @overload
+    def __truediv__[A, B](self, other: Traversal[A, B]) -> Traversal[Any, B]: ...  # type: ignore[overload-overlap]
+    @overload
+    def __truediv__(self, other: object) -> Lens[Any, Any]: ...
+    def __truediv__(self, other: object) -> Lens[Any, Any] | Traversal[Any, Any]:
+        """``at / k`` is ``at() / k``: one exact key (untyped focus), or an optic composed."""
+        return self() / other
+
+    def __floordiv__(self, p: PathLike) -> Lens[Any, Any]:
+        """``at // p`` is ``at() // p``: a lens over the raw pydash path ``p``."""
+        return self() // p
 
     def __repr__(self) -> str:
         return "at"
