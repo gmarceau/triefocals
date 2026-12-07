@@ -224,6 +224,9 @@ class Lens[S, A](_Optic):
         intermediate, or a ``Lens.of`` getter that raises ``KeyError``): returns
         ``default`` if given, else raises ``KeyError``. A ``None`` *leaf* is a real
         value and is returned. The default is opt-in, so ``get(s) -> A`` is exact.
+        It covers any missing segment, not only the leaf (as in pydash); for a
+        default on the leaf only, get the prefix first (``prefix.get(s)``, then
+        the rest with ``default``), so that a missing prefix still raises.
         Same as ``triefocals.get(s, lens)``.
 
         A ``.check`` (V5, planned) on the path whose value fails validation raises

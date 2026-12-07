@@ -84,7 +84,9 @@ class Focus[S, A]:
     def get[D](self, *, default: D) -> A | D: ...
     def get(self, *, default: object = NO_DEFAULT) -> object:
         """The focus: :meth:`Lens.get` on ``obj`` (``KeyError`` when missing and no
-        ``default`` is given; ``None`` is a real default)."""
+        ``default`` is given; ``None`` is a real default). The default covers any
+        missing segment, not only the leaf; for a default on the leaf only,
+        ``.get()`` the prefix focus first, so that a missing prefix raises."""
         return self.lens.get(self.obj, default=default)
 
     def has(self) -> bool:

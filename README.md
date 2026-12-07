@@ -61,6 +61,29 @@ assert not has(m, "a.c.d")
 assert has_all(m, ["xs", 0])
 ```
 
+The default covers the whole path, not only the leaf: a missing prefix
+returns it too, as in pydash. For a default on the leaf only, get the prefix
+first, so that a missing prefix still raises:
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, get
+
+m = Map({0: Map({3: 7})})
+assert get(m, [5, 3], default=0) == 0  # prefix 5 is missing: the default
+assert get(get(m, [0]), [9], default=0) == 0  # leaf 9 is missing: the default
+with pytest.raises(KeyError):
+    get(get(m, [5]), [3], default=0)  # prefix 5 is missing: KeyError
+
+# on a focus, .get() the prefix first in the same way
+assert (at(m) / 5 / 3).get(default=0) == 0
+assert (at((at(m) / 0).get()) / 9).get(default=0) == 0
+with pytest.raises(KeyError):
+    (at((at(m) / 5).get()) / 3).get(default=0)
+```
+
 `update` calls a function on the current value. On a missing path it raises
 `KeyError`, unless you pass `default=`, which the function then receives; so
 the function always sees a real value, never `None` for "missing". To write a

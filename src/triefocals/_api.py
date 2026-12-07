@@ -251,7 +251,10 @@ def get(
 
     A missing focus (a missing key, an index past the end, or a missing/``None``
     intermediate) returns ``default`` if one is given, else raises ``KeyError``.
-    A ``None`` leaf is a real value and is returned. Returns ``Any`` with a raw
+    A ``None`` leaf is a real value and is returned. The default covers any
+    missing segment, not only the leaf (as in pydash); for a default on the leaf
+    only, get the prefix first: ``get(get(obj, prefix), [k], default=d)`` still
+    raises ``KeyError`` on a missing prefix. Returns ``Any`` with a raw
     path; with a ``Lens[S, A]``, ``A`` (or ``A | D`` given a default), the same as
     ``lens.get(obj)``. With a ``Traversal[S, A]`` (planned, V6), ``list[A]`` of every focus
     (missing ones skipped, never ``KeyError``), the same as ``traversal.get(obj)``;
