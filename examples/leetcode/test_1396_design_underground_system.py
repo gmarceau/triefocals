@@ -182,12 +182,6 @@ def test_station_names_that_look_like_path_syntax() -> None:
     assert set((at(u.trips) / "a\\.b").get().keys()) == {"[-1]"}
 
 
-def test_why_token_lists_are_not_used_for_station_names() -> None:
-    # pydash parity: each list token is still parsed, so these are NOT literal.
-    assert tf.set_(Map(), ["[0]", "x"], 1) == Map({0: Map(x=1)})
-    assert tf.set_(Map(), ["a\\.b"], 1) == Map({"a.b": 1})
-
-
 def test_many_customers_large_ids_fractional_average_and_snapshots() -> None:
     u = UndergroundSystem()
     u.checkIn(0, "X", 5)

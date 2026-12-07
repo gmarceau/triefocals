@@ -292,6 +292,7 @@ Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /
 `checkOut(45, "Waterloo", 32)`, claimed 12.0) is wrong — that trip lasts 8, so
 the average is 10.0; LeetCode's example uses id 10, t = 38. Both endings are
 tested (`test_replay_a_different_ending_from_a_snapshot`).
+- *2026-12-07, review (`triefocals-4az.50.11`):* `test_why_token_lists_are_not_used_for_station_names` is REMOVED (pydash token parsing, not this solution): examples test their own code only (bd memory `examples-test-own-code`).
 
 ## 1797 Design Authentication Manager (`test_1797_design_authentication_manager.py`)
 
@@ -366,6 +367,7 @@ tested (`test_replay_a_different_ending_from_a_snapshot`).
   (re-checked 2026-12-05).
 
 # Wave 2
+- *2026-12-07, review (`triefocals-4az.50.11`):* `test_why_not_a_token_list_path` is REMOVED, and `test_a_numeric_id_never_reaches_an_int_key` loses its fallback-on contrast lines: examples test their own code only (bd memory `examples-test-own-code`).
 
 ## Cross-cutting (wave 2)
 
@@ -670,6 +672,7 @@ solution's iterator).
    checked merge (`triefocals-4az.35`) would catch it; the tests'
    `check_invariants` walk asserts node types.
 7. No traversal wanted: `next(iter(tf.get(...)))` reads one key of a bucket.
+- *2026-12-07, review (`triefocals-4az.50.11`):* `test_a_combined_literal_would_drop_a_pointer_write` and `test_merge_with_add_would_sum_pointers_like_counters` are REMOVED (they called `tf.merge`/`merge_with` directly, never `AllOne`): examples test their own code only (bd memory `examples-test-own-code`). The findings they pinned stand as text above.
 
 ## 1146 Snapshot Array (`test_1146_snapshot_array.py`, `triefocals-4az.38.1`)
 

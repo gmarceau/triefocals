@@ -37,8 +37,6 @@ What this shows:
 - What merge cannot do: delete. Dropping the count and leaving the old
   bucket are one ``tf.omit`` over the paths that apply; dropping an emptied
   bucket is a ``tf.unset`` after the merge that re-links its neighbours.
-- Why not ``merge_with(combine=add)``: combine sees values only, so it cannot
-  tell a counter (add) from a pointer (replace) - pinned by a test.
 - ``/`` key steps for user-supplied key text (``tf.at / "counts" / key``:
   each ``/`` is one exact key, never parsed, so "a.b" and "[0]" stay
   literal), raw-path int tokens for the int bucket counts.
@@ -49,7 +47,6 @@ Wave-2 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 import doctest
-import operator
 import sys
 from typing import Any
 
@@ -240,28 +237,6 @@ def test_key_text_that_looks_like_path_syntax_stays_literal() -> None:
         s.dec(k)
     assert tf.get(s.state, "counts") == Map({"a.b": 2})
     check_invariants(s)
-
-
-def test_a_combined_literal_would_drop_a_pointer_write() -> None:
-    # Linking the sentinel to itself: a == b == 0.
-    one_literal = Map(buckets=Map({0: Map(next=0), 0: Map(prev=0)}))  # noqa: F601
-    assert tf.get(one_literal, ["buckets", 0]) == Map(prev=0)  # next=0 is gone
-    linked = tf.merge(Map(buckets=Map({0: Map(prev=5, next=5)})), *_link(0, 0))
-    assert tf.get(linked, ["buckets", 0]) == Map(prev=0, next=0)
-
-
-def test_merge_with_add_would_sum_pointers_like_counters() -> None:
-    # Splice bucket 2 in after bucket 1 (whose next is the sentinel) under
-    # combine=add: the counter comes out right, the pointer is summed.
-    s = AllOne()
-    s.inc("x")
-    bad = tf.merge_with(
-        s.state, Map(counts=Map(x=1)), *_link(1, 2), *_link(2, SENTINEL), combine=operator.add
-    )
-    assert tf.get(bad, "counts") == Map(x=2)
-    assert tf.get(bad, ["buckets", SENTINEL, "prev"]) == 1 + 2  # 3, should be 2
-    good = tf.merge(s.state, Map(counts=Map(x=2)), *_link(1, 2), *_link(2, SENTINEL))
-    assert tf.get(good, ["buckets", SENTINEL, "prev"]) == 2
 
 
 def test_a_key_walks_down_past_every_bucket() -> None:

@@ -244,14 +244,6 @@ def test_a_numeric_id_never_reaches_an_int_key() -> None:
     assert am.tokens is planted
     am.generate("7", 2)
     assert am.tokens == planted.set("7", Token(7, 0))
-    with tf.int_key_fallback(True):  # the default, for contrast
-        assert tf.get(planted, at[Tokens] / "7") is stray
-
-
-def test_why_not_a_token_list_path() -> None:
-    # The obvious [token_id] spelling is parsed per token: "[0]" becomes int 0.
-    assert tf.set_(Map(), ["[0]"], 1) == Map({0: 1})
-    assert tf.set_(Map(), at / "[0]", 1) == Map({"[0]": 1})
 
 
 def test_expired_tokens_are_collected_so_memory_stays_bounded() -> None:
