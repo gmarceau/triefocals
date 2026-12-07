@@ -6,7 +6,7 @@ Right Side View, 1797 Authentication Manager's expiry queue). Tests: ``test_parr
 What this shows:
 
 - A persistent data structure built only from ``tf.get`` / ``tf.set_`` /
-  ``tf.update`` / ``tf.unset`` on one Map. Every op returns a new value; old
+  ``tf.update`` / ``tf.pop`` / ``tf.merge_with`` on one Map. Every op returns a new value; old
   versions never change, so snapshot-and-compare tests come for free.
 - Raw-path int tokens addressing int Map keys: ``[3]`` is key ``3`` - no lens
   needed - next to ``tf.at / sentinel`` (one exact key) for the private
@@ -139,21 +139,17 @@ class PArray(Generic[T]):
     def pop(self) -> tuple[T, "PArray[T]"]:
         """Remove the last element -> (value, new array). Empty: IndexError."""
         if not self:
-            # Without this guard, update(SIZE) goes negative and unset of a
-            # missing key is a silent no-op (pydash semantics).
+            # Our own message; _key would raise IndexError too (index -1).
             raise IndexError("pop from empty PArray")
-        k = self._key(len(self) - 1)
-        v: T = tf.get(self._m, _slot(k))
-        m = tf.update(tf.unset(self._m, _slot(k)), SIZE, lambda n: n - 1)
+        v, m = tf.pop(self._m, _slot(self._key(len(self) - 1)))  # one walk: value + delete
+        m = tf.update(m, SIZE, lambda n: n - 1)  # the counter is still its own write
         return v, self._wrap(m)
 
     def popleft(self) -> tuple[T, "PArray[T]"]:
         """Remove the first element -> (value, new array). Empty: IndexError."""
         if not self:
             raise IndexError("popleft from empty PArray")
-        k = self._key(0)
-        v: T = tf.get(self._m, _slot(k))
-        m = tf.unset(self._m, _slot(k))
+        v, m = tf.pop(self._m, _slot(self._key(0)))
         # Both counters in one walk: merge_with adds the deltas where they collide.
         m = tf.merge_with(m, Map({_START_KEY: 1, _SIZE_KEY: -1}), combine=operator.add)
         return v, self._wrap(m)

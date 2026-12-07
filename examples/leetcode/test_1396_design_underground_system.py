@@ -11,9 +11,10 @@ What this shows:
   (``.get()`` - typed ``Totals``) or the create-or-accumulate write
   (``.update(..., default=Totals(0, 0))``; missing Map levels are created as
   ``Map()``). Every write returns the new root, assigned straight back.
-- ``inside = at(self.checked_in) / id`` is named once and used for both the
-  read (a typed ``CheckIn``) and the delete. A focus is one-shot: it holds
-  the value it was built from, so it is stale after a write.
+- Check-out is one ``pop`` on the focus ``at(self.checked_in) / id``: it
+  returns the removed value (a typed ``CheckIn``) and the new root in one
+  engine walk. A focus is one-shot: it holds the value it was built from,
+  so it is stale after a write.
 - ``/`` keys are literal: data-derived station names like ``"St. Pancras"``
   or ``"[0]"`` are each one exact key, never parsed as paths (token lists
   would turn ``"[0]"`` into int 0). Raw paths (``//`` or a token list passed
@@ -68,9 +69,7 @@ class UndergroundSystem:
         self.checked_in = (at(self.checked_in) / id).set(CheckIn(stationName, t))
 
     def checkOut(self, id: int, stationName: str, t: int) -> None:
-        inside = at(self.checked_in) / id
-        entry = inside.get()  # a typed CheckIn
-        self.checked_in = inside.unset()
+        entry, self.checked_in = (at(self.checked_in) / id).pop()  # entry: a typed CheckIn
 
         trip = Totals(total=t - entry.t, count=1)
         leg = at(self.trips) / entry.station / stationName

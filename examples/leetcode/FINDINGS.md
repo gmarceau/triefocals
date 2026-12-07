@@ -53,7 +53,9 @@ not a bug), **OPEN** (still true; wave 1 checked on branch
   1797.
 - **Most-wanted missing ops**, in demand order across the five: conditional
   update (set-if-missing; update-if **REJECTED** 2026-12-06 — not in pydash,
-  and `update` already covers it, see 1797), pop (get + unset in one op),
+  and `update` already covers it, see 1797), pop (get + unset in one op;
+  **FIXED** by `triefocals-4az.60`, ported in 1396 and `PArray` by
+  `triefocals-4az.61`),
   multi-path set, count/prune traversals (V6; not for 1797, see there),
   typed paths (V5), append/push on index paths, values-in-key-order.
   **OPEN**.
@@ -96,7 +98,11 @@ What the `PArray` wrapper hides (each was friction in an earlier version):
 What it merely moves (still true underneath, **OPEN**):
 
 - append/pop are two tf writes each, building a discarded intermediate Map:
-  no multi-path write, `set_with` or `update_with`.
+  no multi-path write, `set_with` or `update_with`. *2026-12-07
+  (`triefocals-4az.61`):* `pop`/`popleft` now read and delete the item in one
+  `tf.pop` (was `tf.get` + `tf.unset`, two walks of the same key, and a
+  hand-annotated `v: T`); the counter bump is still its own write — `pop`
+  does not remove it, a multi-path edit would.
 - Map access is a HAMT lookup, O(log32 n). **FINDING: PArray looks
   library-worthy** — a persistent-sequence vertical (tail-buffered RRB /
   Clojure-style vector, O(1) amortised append) or an append/push write op on
@@ -270,6 +276,14 @@ What it merely moves (still true underneath, **OPEN**):
     the value it was built from), so name it after the latest write to that
     attribute. Item 4's missing `pop` is still the two-call `get` + `unset`,
     which the named focus makes short.
+11. **`pop` port (2026-12-07, `triefocals-4az.61`): ported, reads better.**
+    Item 4's `pop` landed (`triefocals-4az.60`). Check-out's three lines
+    (`inside = ...`, `inside.get()`, `inside.unset()`) are one:
+    `entry, self.checked_in = (at(self.checked_in) / id).pop()`, with
+    `entry` inferred as `CheckIn` and the root assigned straight back. The
+    named `inside` focus is gone (it existed only to be used twice), and the
+    one-shot-focus catch no longer applies here. A missing id raises
+    `KeyError`, as the `get` did. Item 4's multi-path set stays OPEN.
 
 Also: the bead's transcription of example 1 (`checkIn(45, "Leyton", 24)` /
 `checkOut(45, "Waterloo", 32)`, claimed 12.0) is wrong — that trip lasts 8, so
