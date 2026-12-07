@@ -261,8 +261,10 @@ class TestNamedTuple:
         assert p == P(1, 2)
 
     def test_store_unknown_field(self) -> None:
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match=r"^cannot write key 'z' into Point: no such field$"):
             store(Point(1, 2), "z", 9)
+        with pytest.raises(TypeError, match=r"^cannot write key 'z' into Point: no such field$"):
+            rebuild(Point(1, 2), [("x", 5), ("z", 9)])
 
     def test_delete_field_raises(self) -> None:
         with pytest.raises(TypeError):
@@ -291,10 +293,29 @@ class TestReplace:
         assert u == User("ann", 3)
 
     def test_dataclass_unknown_field(self) -> None:
-        with pytest.raises(TypeError):
+        msg = r"^cannot write key 'nope' into User: no such field$"
+        with pytest.raises(TypeError, match=msg):
             store(User("ann", 3), "nope", 1)
+        with pytest.raises(TypeError, match=msg):
+            rebuild(User("ann", 3), [("age", 4), ("nope", 1)])
         with pytest.raises(TypeError):
             store(User("ann", 3), 0, 1)
+
+    def test_dataclass_init_false_field(self) -> None:
+        @dataclasses.dataclass(frozen=True)
+        class Counted:
+            a: int
+            n: int = dataclasses.field(default=0, init=False)
+
+        msg = (
+            r"^cannot write key 'n' into Counted:"
+            r" the field is declared with init=False and can't be replaced$"
+        )
+        with pytest.raises(TypeError, match=msg):
+            store(Counted(1), "n", 5)
+        with pytest.raises(TypeError, match=msg):
+            rebuild(Counted(1), [("a", 2), ("n", 5)])
+        assert store(Counted(1), "a", 2) == Counted(2)
 
     def test_dataclass_delete_raises(self) -> None:
         with pytest.raises(TypeError):
@@ -330,7 +351,7 @@ class TestText:
             store(obj, 0, "x")
 
     def test_delete_raises(self, obj: Any) -> None:
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match=rf"^cannot delete key 0 from {type(obj).__name__}$"):
             delete(obj, 0)
 
     def test_entries_raises(self, obj: Any) -> None:

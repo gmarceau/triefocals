@@ -18,6 +18,7 @@ input: persistent containers are rebuilt, plain ``dict``/``list`` are shallow-co
 import contextlib
 import contextvars
 import copy
+import dataclasses
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
@@ -133,6 +134,29 @@ def _field_name(obj: object, key: Hashable) -> str:
     return key
 
 
+def _writable_field(obj: object, key: Hashable) -> str:
+    """:func:`_field_name`, checked against the record's fields before
+    ``copy.replace``/``_replace``, so the stdlib's own message for an unknown or
+    ``init=False`` field never leaks. Records that are neither a dataclass nor a
+    namedtuple (only ``__replace__``) are not checked."""
+    name = _field_name(obj, key)
+    if _is_namedtuple(obj):
+        known = name in getattr(obj, "_fields")
+    elif dataclasses.is_dataclass(obj):
+        by_name = {f.name: f for f in dataclasses.fields(obj)}
+        if name in by_name and not by_name[name].init:
+            raise TypeError(
+                f"cannot write key {key!r} into {type(obj).__name__}:"
+                " the field is declared with init=False and can't be replaced"
+            )
+        known = name in by_name
+    else:
+        known = True
+    if not known:
+        raise TypeError(f"cannot write key {key!r} into {type(obj).__name__}: no such field")
+    return name
+
+
 def _cant_write(obj: object, key: Hashable) -> TypeError:
     return TypeError(f"cannot write key {key!r} into {type(obj).__name__}")
 
@@ -219,7 +243,7 @@ def store(obj: object, key: Hashable, value: object) -> object:
         _set_index(items, key, value)
         return _rebuild_tuple(obj, items)
     if _replaceable(obj):
-        return copy.replace(cast(Any, obj), **{_field_name(obj, key): value})
+        return copy.replace(cast(Any, obj), **{_writable_field(obj, key): value})
     raise _cant_write(obj, key)
 
 
@@ -261,7 +285,7 @@ def delete(obj: object, key: Hashable) -> object:
         del d[key]
         return d
     if isinstance(obj, _TEXT):
-        raise TypeError(f"cannot delete from {type(obj).__name__}")
+        raise TypeError(f"cannot delete key {key!r} from {type(obj).__name__}")
     if _str_index(obj, key):
         return obj
     if isinstance(obj, list):
@@ -349,7 +373,7 @@ def rebuild(obj: object, updates: Iterable[tuple[Hashable, object]]) -> object:
         for k, v in changed:
             if v is DELETE:
                 raise TypeError(f"cannot remove field {k!r} from {type(obj).__name__}")
-        return copy.replace(cast(Any, obj), **{_field_name(obj, k): v for k, v in changed})
+        return copy.replace(cast(Any, obj), **{_writable_field(obj, k): v for k, v in changed})
     raise _cant_write(obj, changed[0][0])
 
 
