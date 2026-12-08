@@ -35,6 +35,9 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 * Missing intermediates are created with persistent types: a key token creates
   ``Map()``, an index token (``[i]``) creates a ``tuple`` padded with ``None`` up to
   ``i``. Writing past the end of an existing list/tuple also pads with ``None``.
+  (That is the raw-path rule. A lens passed as ``path`` follows the lens rules:
+  under ``at[T]`` missing levels are created from the declared type, and a typed
+  index never pads; see ``Lens.set``.)
 * An existing ``None`` intermediate is treated as missing and replaced
   (``set_(Map(a=None), "a.b", 1) == Map(a=Map(b=1))``). This differs from pydash,
   which leaves ``{'a': None}`` unchanged. A ``None`` *leaf* is a real value.

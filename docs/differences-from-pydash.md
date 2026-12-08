@@ -55,6 +55,13 @@ assert set_(Map(), "x.y[1]", "hi") == Map(x=Map(y=(None, "hi")))
 assert set_({}, "a[2]", 1) == {"a": (None, None, 1)}
 ```
 
+That is the rule for raw paths, which have no declared type. A typed lens
+(`at[T] / k`, `.index(i)`, `.field(...)`) creates a missing level as the empty
+value of its declared type instead (a record with defaults included), and its
+`.index(i)` never pads: it appends at `len` and raises `IndexError` further. A
+raw path under `at[T]` still creates what pydash creates, but raises
+`TypeError` when that disagrees with the declared type (README, "Typed lenses").
+
 ## 3. Immutable containers on the path are writable
 
 **pydash:** writing into a `tuple`, a namedtuple or a frozen dataclass raises

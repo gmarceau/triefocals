@@ -58,7 +58,7 @@ from immutables import Map
 import triefocals as tf
 import triefocals.patch  # noqa: F401  (Map.*_path)
 from strategies.divergence import MISSING, reads_via_int_fallback
-from strategies.paths import Token, existing_paths, has_existing_path, lens_for, spellings
+from strategies.paths import Token, existing_paths, has_existing_path, lens_for, spellings, typed_pads
 from test_focus_agreement import bound_focus
 from test_lens_path_equivalence import DEFAULT, RAW_SPELLINGS, VALUE, Outcome, cases, mark, outcome, tag
 from triefocals import Focus, Lens, at, path
@@ -332,9 +332,19 @@ def test_every_spelling_obeys_the_switch(data: st.DataObject, op: str, on: bool)
     if sensitive(s, toks, op):
         event(f"switch-sensitive, fallback {'on' if on else 'off'}")
     want = in_mode(on, lambda: run(op, s, list(toks)))
+    pads = in_mode(on, lambda: typed_pads(lens_for(toks, s), s))
     for name, call in spelled_calls(op, s, toks).items():
         event(f"spelling: {name}")
-        assert in_mode(on, call) == want, name
+        got = in_mode(on, call)
+        if pads and name in TYPED_SPELLINGS and got != want:
+            # a typed index never pads (triefocals-4az.76): the typed spellings refuse
+            assert got in REFUSED, name
+            continue
+        assert got == want, name
+
+
+TYPED_SPELLINGS = frozenset({"lens method", "lens free", "focus .key", "at / k", "focus / k"})
+REFUSED = (("raise", "IndexError"), ("raise", "KeyError"))
 
 
 def test_slash_with_a_numeric_str_follows_the_switch() -> None:

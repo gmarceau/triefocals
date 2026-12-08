@@ -10,8 +10,8 @@ Data model
 ----------
 
 An optic is a frozen, slotted dataclass holding a flat ``steps: tuple[Step, ...]``
-and a ``root`` (the ``T`` of ``at[T]``, used only by repr, excluded from equality
-and hashing). Builders return new optics with one more step appended
+and a ``root`` (the ``T`` of ``at[T]``, used by repr and by typed creation;
+excluded from equality and hashing). Builders return new optics with one more step appended
 (:meth:`_Optic._extend`); :meth:`Lens.then` concatenates the two step tuples. So a
 lens built from many steps is one object holding one tuple, ``then`` is
 associative by construction, and two optics are equal when their steps are
@@ -151,9 +151,11 @@ class _Optic:
     see them (e.g. to inspect or compare optics)."""
 
     root: object = dataclasses.field(default=None, compare=False)
-    """The ``T`` passed to ``at[T]``; ``None`` for ``at()``/``path(...)``. Used only by
-    repr (``at[Inventory].path('counts')`` vs ``at().path('counts')``). Kept by
-    builders and by ``then`` (the left operand's root wins)."""
+    """The ``T`` passed to ``at[T]`` (``type(v)`` for ``at(v)``); ``None`` for
+    ``at()``/``path(...)``. The declared type writes create missing levels from
+    (``_engine.declared_forms``, ``_forms``), and repr's root
+    (``at[Inventory].path('counts')`` vs ``at().path('counts')``). Kept by builders
+    and by ``then`` (the left operand's root wins). Excluded from equality."""
 
     def __repr__(self) -> str:
         """The builder chain that rebuilds this optic (``_repr.render_optic``):
@@ -251,9 +253,14 @@ class Lens[S, A](_Optic):
     def set(self, s: S, v: A) -> S:
         """A copy of ``s`` with the focus replaced by ``v``.
 
-        Missing and ``None`` intermediates are created (``Map()`` for a key step,
-        a ``None``-padded ``tuple`` for an index step). A ``Lens.of`` step can't
-        create its source: if the value under it is missing -> ``KeyError``.
+        Missing and ``None`` intermediates are created. Under ``at[T]`` each is the
+        empty value of its declared type (``Map()``, ``()``, ``Rec()`` for a record
+        whose fields all have defaults; ``KeyError`` when it has none, ``TypeError``
+        when a raw-path token would create something else: ``_forms``). Without a
+        declared type: ``Map()`` for a key step, a ``tuple`` for an index step, and
+        ``KeyError`` under an attribute step or a ``Lens.of`` step. A typed index
+        appends at ``len`` and raises ``IndexError`` further; raw-path tokens pad
+        with ``None``.
         Writing ``v`` that ``is`` the current value returns ``s`` itself
         (``l.set(s, l.get(s)) is s``). ``str``/``bytes`` in the way -> ``TypeError``.
         ``customizer=`` arrives in V8.
@@ -265,7 +272,7 @@ class Lens[S, A](_Optic):
         next structural step after it decides (``at().path("a").check(T).key("b")``
         creates ``a`` as ``Map()``).
         """
-        return cast("S", over(self.steps, s, lambda old, key, parent: v, Ctx()))
+        return cast("S", over(self.steps, s, lambda old, key, parent: v, Ctx(), self.root))
 
     @overload
     def update(self, s: S, f: Callable[[A], A], *, default: A = ...) -> S: ...
@@ -308,7 +315,7 @@ class Lens[S, A](_Optic):
                 old = default
             return _callit(f, old, key, parent, argcount=argcount)
 
-        return cast("S", over(self.steps, s, leaf, Ctx()))
+        return cast("S", over(self.steps, s, leaf, Ctx(), self.root))
 
     def has(self, s: S) -> bool:
         """True when the focus exists in ``s`` (a ``None`` leaf counts).
@@ -440,16 +447,19 @@ class Lens[S, A](_Optic):
         merges it into ``.path('...')``). Any hashable ``k``, including an ``int``:
         ``.key(3)`` is how to spell an int Map key, which raw paths can't. A missing
         parent is created as ``Map()``. At runtime it reads/writes whatever container
-        is there, dispatching like ``pydash.get``.
+        is there, dispatching like ``pydash.get``. Under ``at[T]`` the missing parent
+        is created as its declared type instead (a ``Map[int, V]`` or a tuple alike).
         """
         return cast("Lens[S, V]", self._extend(Prop(k)))
 
     def index[T](self: Lens[S, tuple[T, ...]], i: int) -> Lens[S, T]:
         """Focus element ``i`` of a ``tuple[T, ...]`` focus.
 
-        One ``Prop(i, seq=True)`` step: a missing parent is created as a tuple,
-        writing past the end pads with ``None``. Negative ``i`` reads from the end;
-        a negative index past the start is missing on reads and ``IndexError`` on
+        One ``Prop(i, seq=True)`` step: a missing parent is created as its declared
+        type under ``at[T]``, else as a tuple. A write never pads: it replaces at
+        ``i < len``, appends at ``i == len`` and raises ``IndexError`` further (raw
+        paths pad with ``None``, as pydash). Negative ``i`` reads from the end; a
+        negative index past the start is missing on reads and ``IndexError`` on
         writes.
         """
         return cast("Lens[S, T]", self._extend(Prop(i, seq=True)))
@@ -542,8 +552,9 @@ class Lens[S, A](_Optic):
         One ``Prop(name)`` step: reads dispatch like ``pydash.get`` (item first on
         mappings/sequences, ``getattr`` on objects); writes on records go through
         ``copy.replace``. Prefer :meth:`field` on typed records. A missing (or
-        ``None``) parent can't be created (it stands for a record): a write through
-        it raises ``KeyError``.
+        ``None``) parent stands for a record: under ``at[T]`` it is created from its
+        declared type (``Rec()`` when every field has a default), otherwise a write
+        through it raises ``KeyError``.
         """
         return cast("Lens[S, Any]", self._extend(Prop(name, record=True)))
 

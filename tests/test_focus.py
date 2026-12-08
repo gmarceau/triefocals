@@ -220,7 +220,9 @@ def test_floordiv_is_a_raw_path() -> None:
 def test_tuple_index_and_record_builders() -> None:
     pairs: Map[str, tuple[int, ...]] = Map(a=(1, 2, 3))
     assert (at(pairs) / "a").index(-1).get() == 3
-    assert (at(pairs) / "a").index(5).set(9) == Map(a=(1, 2, 3, None, None, 9))
+    assert (at(pairs) / "a").index(3).set(9) == Map(a=(1, 2, 3, 9))  # appends at len
+    with pytest.raises(IndexError):  # a typed index never pads (triefocals-4az.76)
+        (at(pairs) / "a").index(5).set(9)
     assert LEG.field(lambda t: t.count).update(lambda n: n + 1) == Map({"A": Map({"B": Totals(10, 2)})})
     assert LEG.attr("total").get() == 10
 

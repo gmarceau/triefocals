@@ -106,7 +106,8 @@ back the same way, so a round-trip test won't catch it. The exact spellings are:
 def parse(path: PathLike) -> tuple[Prop, ...]:
     """Split a raw path into ``Prop`` steps, one per pydash ``PathToken``.
 
-    ``PathToken(key, default_factory)`` maps to ``Prop(key, seq=default_factory is list)``.
+    ``PathToken(key, default_factory)`` maps to ``Prop(key, seq=default_factory is list,
+    raw=True)``: raw tokens create by pydash rules and pad (``Prop.raw``).
     String paths are parsed through an LRU cache (paths are usually literals reused
     in a loop); list and int paths are parsed every time (lists aren't hashable).
 
@@ -127,4 +128,4 @@ def _parse_str(path: str) -> tuple[Prop, ...]:
 
 
 def _tokens(path: object) -> tuple[Prop, ...]:
-    return tuple(Prop(t.key, seq=t.default_factory is list) for t in to_path_tokens(path))
+    return tuple(Prop(t.key, seq=t.default_factory is list, raw=True) for t in to_path_tokens(path))

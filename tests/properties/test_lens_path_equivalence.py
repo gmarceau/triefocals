@@ -69,6 +69,7 @@ from strategies.paths import (
     lens_for,
     near_paths,
     spellings,
+    typed_pads,
 )
 from triefocals import Lens, PathLike, at, get, has, path, set_, unset, update
 from triefocals._steps import Prop
@@ -239,6 +240,11 @@ def test_lens_equals_raw_path(data: st.DataObject, op: str) -> None:
     via_method = lens_method_op(op, s, lens)
     via_free = lens_free_op(op, s, lens)
     assert via_method == via_free
+    if typed_pads(lens, s) and op.startswith(("set", "update")):
+        # a typed index never pads (triefocals-4az.76); the raw spellings still do
+        event("typed index past the end: the lens refuses")
+        assert via_method in (("raise", "IndexError"), ("raise", "KeyError"))
+        return
     for name in RAW_SPELLINGS:
         if name in sp:
             raw = sp[name]
@@ -302,6 +308,10 @@ def test_key_int_lens_vs_raw(data: st.DataObject, op: str) -> None:
     via_raw = raw_op(op, s, raw)
     via_method = lens_method_op(op, s, lens)
     assert lens_free_op(op, s, lens) == via_method
+    if typed_pads(lens, s) and op.startswith(("set", "update")):
+        event("typed key past the end of a sequence: the lens refuses")  # triefocals-4az.76
+        assert via_method in (("raise", "IndexError"), ("raise", "KeyError"))
+        return
 
     j = creation_point(s, toks)
     rest = toks[j + 1 :] if j is not None else []

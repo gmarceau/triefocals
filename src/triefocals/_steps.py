@@ -152,9 +152,19 @@ class Prop:
     record: bool = False
     """True iff the step is a record attribute (``.attr(name)``, or attribute access
     recorded by ``.field``): its parent is a record, which no empty container
-    stands for, so :meth:`empty` is ``MISSING`` and a write through a missing (or
-    ``None``) parent raises ``KeyError``, as ``Lens.of`` does. Creating a ``Map()``
-    there would return a value that disagrees with the static type."""
+    stands for, so :meth:`empty` is ``MISSING`` and, without a form, a write through
+    a missing (or ``None``) parent raises ``KeyError``, as ``Lens.of`` does. Creating
+    a ``Map()`` there would return a value that disagrees with the static type. With
+    a form (``at[T]``) the parent is created from it instead (``_forms``: ``Rec()``
+    when every field has a default)."""
+    raw: bool = field(default=False, compare=False)
+    """True iff the step is a raw-path token (``//``, ``.path(p)``, a PathLike):
+    a missing parent is created by pydash's rules (and checked against the form,
+    if any, ``_forms.check_raw``), and a write past the end of a sequence pads with
+    ``None``. A typed step (``False``: ``/``, ``.key``, ``.index``, ``.field``,
+    ``.attr``) creates from the form and never pads: it appends at ``len``, else
+    ``IndexError``. Excluded from equality and hashing, like ``Lens.root``, so
+    ``path("a") == at().key("a")`` and repr is unchanged."""
 
     transparent: ClassVar[bool] = False
 
@@ -180,7 +190,7 @@ class Prop:
             return obj
         if new is DELETE:
             return obj if v is MISSING else _containers.delete(obj, rk)
-        return _containers.store(obj, rk, new)
+        return _containers.store(obj, rk, new, pad=self.raw)
 
     def remove(self, parent: object) -> object:
         """``_containers.delete(parent, resolve_key(parent, key))``; missing key ->

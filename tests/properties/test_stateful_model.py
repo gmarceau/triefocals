@@ -47,8 +47,16 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 from immutables import Map
 
 from strategies.data import frozen_containers, keys, leaves, thaw
-from strategies.paths import Token, any_path, existing_paths, has_existing_path, near_paths, spellings
-from triefocals import set_, unset, update
+from strategies.paths import (
+    Token,
+    any_path,
+    existing_paths,
+    has_existing_path,
+    near_paths,
+    spellings,
+    typed_pads,
+)
+from triefocals import Lens, set_, unset, update
 
 STEPS = 50
 
@@ -186,7 +194,11 @@ class OpSequenceVsModel(RuleBasedStateMachine):
             toks = [data.draw(keys(), label="token")]
         sp = spellings(toks)
         name = data.draw(st.sampled_from(sorted(sp)), label="spelling")
-        return toks, sp[name]
+        p = sp[name]
+        if isinstance(p, Lens) and typed_pads(p, self.current):
+            # the model pads; a typed index never does (triefocals-4az.76): spell it raw
+            p = sp["list"]
+        return toks, p
 
     # ---- one step, applied to both sides
 

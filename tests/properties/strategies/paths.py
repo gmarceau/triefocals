@@ -245,3 +245,35 @@ def spellings(toks: list[Token], s: object = None) -> dict[str, Spelling]:
     out["at_floordiv"] = at() // list(toks)
     out["lens"] = lens_for(toks, s)
     return out
+
+
+def typed_pads(lens: Lens[Any, Any], s: object) -> bool:
+    """Whether writing through ``lens`` on ``s`` would pad a sequence at a *typed*
+    step (``.index``, ``/``, a ``.field`` subscript), which raises ``IndexError``
+    since triefocals-4az.76: a typed index appends at ``len`` only. Raw-path
+    tokens still pad. Missing levels are created per the no-form rule (an index
+    step creates ``()``, a key step ``Map()``); ``lens`` must have no root form.
+    """
+    from triefocals._containers import lookup  # noqa: PLC0415 - test helper only
+    from triefocals._sentinel import MISSING  # noqa: PLC0415
+    from triefocals._steps import Prop  # noqa: PLC0415
+
+    node: object = s
+    for st_ in lens.steps:
+        assert isinstance(st_, Prop)
+        if node is None:
+            node = () if st_.seq else Map()
+        key = st_.key
+        index = int(key) if isinstance(key, str) and key.lstrip("-").isdigit() else key  # int(key) fallback
+        if (
+            isinstance(node, (list, tuple))
+            and not is_record(node)
+            and isinstance(index, int)
+            and not isinstance(index, bool)
+            and index > len(node)
+            and not st_.raw
+        ):
+            return True
+        found = lookup(node, key)
+        node = None if found is MISSING else found  # a missing level is created next
+    return False

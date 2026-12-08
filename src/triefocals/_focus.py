@@ -32,6 +32,8 @@ from typing import Any, cast, overload
 from immutables import Map
 
 from triefocals._containers import lookup, resolve_key
+from triefocals._engine import declared_forms
+from triefocals._forms import create
 from triefocals._merge import Combine, _mergeable, merge, merge_with
 from triefocals._optics import Lens, Traversal
 from triefocals._paths import PathLike
@@ -154,14 +156,15 @@ class Focus[S, A]:
         Key steps are ``/ k``, ``.key``, ``.field``, ``.attr`` and raw-path tokens
         other than an index, through mappings and records (which a wrapping
         ``Map`` merges into key by key) or missing / ``None`` levels, except that
-        an attribute step (``.attr``, attribute access in ``.field``) never goes
-        through a missing / ``None`` parent: that parent is a record, which no
-        wrapping ``Map`` stands for. Any other lens (``.index``, ``Lens.of``,
-        ``.check``, a key step into a tuple, or such an attribute step) is merged
-        at the focus instead, by the same at-a-key rules (the focus value in a
-        one-key ``Map``), and missing or ``None`` levels above it are created as
-        for :meth:`set` (so a missing record parent raises ``KeyError``, as
-        :meth:`set` does)."""
+        a wrapping ``Map`` stands for a missing / ``None`` level only where
+        :meth:`set` would create a ``Map()`` there: never under an attribute step
+        (``.attr``, attribute access in ``.field``) or where the declared type is
+        not a ``Map``. Any other lens (``.index``, ``Lens.of``, ``.check``, a key
+        step into a tuple, or such a level) is merged at the focus instead, by the
+        same at-a-key rules (the focus value in a one-key ``Map``), and missing or
+        ``None`` levels above it are created as for :meth:`set` (so a missing
+        record parent is created from its declared type, or raises ``KeyError``,
+        as :meth:`set` does)."""
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, lambda obj, *srcs: merge_with(obj, *srcs, combine=combine))
@@ -175,12 +178,22 @@ class Focus[S, A]:
         hits an existing int key ``0``), so the merge lands where ``get`` reads."""
         keys: list[Hashable] = []
         node: object = self.obj
-        for step in self.lens.steps:
+        steps = self.lens.steps
+        forms = declared_forms(self.lens.root, steps)
+        for i, step in enumerate(steps):
             if not isinstance(step, Prop) or step.seq:
                 return None
-            if step.record and (node is MISSING or node is None):
-                return None  # a record parent can't be created: merge at the focus (KeyError)
-            if node is not MISSING and node is not None and not _mergeable(node, Map()):
+            if node is MISSING or node is None:
+                # A wrapping Map stands for this level only where set would create a
+                # Map() too; otherwise merge at the focus, where set creates the
+                # declared value (a record) or refuses the same way.
+                try:
+                    made = create(self.lens.root if i == 0 else forms[i - 1], step, None)
+                except (KeyError, TypeError):
+                    return None
+                if not isinstance(made, Map):
+                    return None
+            elif not _mergeable(node, Map()):
                 return None
             keys.append(resolve_key(node, step.key))
             node = lookup(node, step.key)

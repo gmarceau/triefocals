@@ -209,10 +209,64 @@ assert loose.get(inv) == "Paris"
 assert loose != city  # they differ on writes through a missing parent (below)
 ```
 
-The two read and write alike, except through a missing (or `None`) parent:
-the raw path creates a `Map` there, as pydash does, while `.field` and `.attr`
-steps refuse with `KeyError`, because an empty `Map` isn't a record. So the two
-lenses aren't equal.
+The two read and write alike, except through a missing (or `None`) parent,
+so the two lenses aren't equal. `at[T]` keeps `T`, and a typed step (`/`,
+`.key`, `.index`, `.field`, `.attr`) creates a missing level as the empty value
+of its declared type: `Map()` for a `Map`, `()` for a `tuple[T, ...]`, `Rec()`
+for a record whose fields all have defaults. A level with no empty value (a
+record with a required field, a fixed `tuple[int, str]`, an `int`) refuses
+with `KeyError`, and so does a union the next step can't pick one member of
+(`Rec | None` picks `Rec`). A raw path creates what pydash creates (a `Map` for
+a key, a `tuple` for an index, padded with `None`), checked against the
+declared type first: a disagreement is a `TypeError`. Without a declared type
+(`at()`, below `Any`, after `Lens.of`), a key step creates a `Map()`, an index
+step a `tuple`, and an attribute step refuses with `KeyError`.
+
+```python
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+import pytest
+from immutables import Map
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Stats:
+    hits: Map[str, int] = field(default_factory=Map)
+
+
+class Point(NamedTuple):
+    x: int
+    y: int
+
+
+hits = (at[Map[str, Stats]] / "bob").field(lambda s: s.hits) / "home"
+assert hits.set(Map(), 1) == Map(bob=Stats(Map(home=1)))  # Stats() created
+x = (at[Map[str, Point]] / "p").field(lambda p: p.x)
+with pytest.raises(KeyError):
+    x.set(Map(), 1)  # Point has no defaults: nothing to create
+with pytest.raises(TypeError):
+    (at[Map[str, Stats]] // "bob.hits").set(Map(), Map())  # pydash's Map isn't a Stats
+```
+
+A typed index never pads with `None`: `.index(i)` replaces at `i < len`,
+appends at `i == len`, and raises `IndexError` further. Raw paths pad, as
+pydash does.
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, set_
+
+xs = at[Map[str, tuple[int, ...]]] / "xs"
+assert xs.index(0).set(Map(), 7) == Map(xs=(7,))
+with pytest.raises(IndexError):
+    xs.index(2).set(Map(xs=(7,)), 9)
+assert set_(Map(xs=(7,)), "xs[2]", 9) == Map(xs=(7, None, 9))
+```
 
 mypy checks every use: `apples.set(inv, "many")` is an error (`"str"`, expected
 `"int"`), and so is `apples.update(inv, lambda n: str(n))`, or passing `apples`
@@ -220,8 +274,10 @@ something that isn't an `Inventory`.
 
 `.field` writes attributes with `copy.replace`, so it works on frozen
 dataclasses, namedtuples, pydantic models and anything else with
-`__replace__`. An `int` subscript records an index (a missing parent becomes a
-`tuple`; use `.key(0)` for a `Map[int, V]`), any other subscript a key. The
+`__replace__`. An `int` subscript records an index, any other subscript a key.
+Under `at[T]` a missing parent is created as declared, so `r.slots[0]` on a
+`Map[int, str]` field creates a `Map`; without a declared type it creates a
+`tuple` (use `.key(0)` for a `Map[int, V]`). The
 function may only read: a call, an operator, a comparison, `len`, `bool`,
 `str` and so on raise `FieldRecordError` as soon as the lens is built.
 
@@ -354,8 +410,10 @@ assert at / "a" / "b" == at // "a.b" == path("a.b")
 slots = at[Map[str, Map[int, str]]]  # at[Map[str, Map[int, str]]]
 slot = slots / "bob" / 3  # Lens[Map[str, Map[int, str]], str]
 assert slot.set(Map(), "x") == Map(bob=Map({3: "x"}))  # 3 is a Map key
-assert (slots / "bob" // "[0]").set(Map(), "x") == Map(bob=("x",))  # [0] is an index
+assert (at / "bob" // "[0]").set(Map(), "x") == Map(bob=("x",))  # [0] is an index
 
+with pytest.raises(TypeError):
+    (slots / "bob" // "[0]").set(Map(), "x")  # a tuple where Map[int, str] is declared
 with pytest.raises(TypeError):
     at // ("a", "b")  # type: ignore[operator]
 ```
@@ -370,7 +428,8 @@ after `/` would make a callable `Map` key (`at[Map[type, str]] / int`) look like
 a field function. The typed record spelling is `.field(lambda u: u.addr)`. At
 runtime an untyped `at() / "addr"` (or `at // "addr"`) still reads and writes
 the attribute, since one step serves both keys and attributes. Through a
-missing record parent, `.field` and `.attr` raise `KeyError`, as above.
+missing record parent, `.field` and `.attr` create the record from its declared
+type or raise `KeyError`, as above.
 
 ```python
 from dataclasses import dataclass

@@ -49,7 +49,7 @@ from strategies.data import (
     leaves,
     values,
 )
-from strategies.paths import Token, _absent_first, step_choices, tokens, walk
+from strategies.paths import Token, _absent_first, step_choices, tokens, typed_pads, walk
 from triefocals import FieldRecordError, Lens, at
 
 RECORD_LEAF_CAP = 20
@@ -180,6 +180,8 @@ def near_field_paths(draw: st.DrawFn, s: object) -> tuple[list[Token], int]:
     out = [*p[:k], draw(st.sampled_from(absent))]
     if n == 2:
         out.append(draw(tokens()))
+    # both lenses are typed: an index past the end never pads (triefocals-4az.76)
+    assume(not typed_pads(both_lenses(s, out)[0], s))
     return out, n
 
 

@@ -210,12 +210,14 @@ def resolve_key(obj: object, key: Hashable) -> Hashable:
     return key
 
 
-def store(obj: object, key: Hashable, value: object) -> object:
+def store(obj: object, key: Hashable, value: object, *, pad: bool = True) -> object:
     """A copy of ``obj`` with ``key`` set to ``value`` (see the module table).
 
     ``list``/``tuple``: a non-int key with the int-key fallback off ->
     ``TypeError``; ``int(key)`` past the end pads with ``None`` (pydash
-    ``base_set`` rule); a negative index past the start -> ``IndexError``. ``obj``
+    ``base_set`` rule; raw paths) when ``pad``, else only ``int(key) == len``
+    appends and anything further -> ``IndexError`` (typed steps); a negative index
+    past the start -> ``IndexError``. ``obj``
     ``MISSING`` -> ``KeyError`` (a parent that could not be created).
     ``str``/``bytes``/unsupported -> ``TypeError``. Never mutates ``obj``.
     """
@@ -236,20 +238,26 @@ def store(obj: object, key: Hashable, value: object) -> object:
         )
     if isinstance(obj, list):
         new = copy.copy(obj)
-        _set_index(new, key, value)
+        _set_index(new, key, value, pad)
         return new
     if isinstance(obj, tuple) and not _is_namedtuple(obj):
         items = list(obj)
-        _set_index(items, key, value)
+        _set_index(items, key, value, pad)
         return _rebuild_tuple(obj, items)
     if _replaceable(obj):
         return copy.replace(cast(Any, obj), **{_writable_field(obj, key): value})
     raise _cant_write(obj, key)
 
 
-def _set_index(items: list[Any], key: Hashable, value: object) -> None:
-    """``items[int(key)] = value`` in place, padding with ``None`` past the end."""
+def _set_index(items: list[Any], key: Hashable, value: object, pad: bool = True) -> None:
+    """``items[int(key)] = value`` in place, padding with ``None`` past the end
+    (without ``pad``: appending at ``len`` only, ``IndexError`` further)."""
     i = int(cast(Any, key))
+    if i > len(items) and not pad:
+        raise IndexError(
+            f"index {i} is past the end of a sequence of length {len(items)}: a typed"
+            " write appends at len only (no None padding; raw paths pad)"
+        )
     if i >= len(items):
         items.extend([None] * (i - len(items)))
         items.append(value)

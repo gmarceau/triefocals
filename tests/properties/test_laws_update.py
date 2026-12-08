@@ -34,9 +34,10 @@ from strategies.paths import (
     has_existing_path,
     near_paths,
     spellings,
+    typed_pads,
     walk,
 )
-from triefocals import get, has, set_, update
+from triefocals import Lens, get, has, set_, update
 
 type Updater = Callable[[Any], Any]
 
@@ -97,7 +98,10 @@ def missing_case(draw: st.DrawFn) -> tuple[Any, Spelling]:
         absent = _absent_first(node)
         assume(absent)
         toks = [*toks, draw(st.sampled_from(absent))]
-    return s, spelled(draw, toks, s)
+    p = spelled(draw, toks, s)
+    # a typed index past the end never pads (triefocals-4az.76; tests/test_creation.py)
+    assume(not (isinstance(p, Lens) and typed_pads(p, s)))
+    return s, p
 
 
 @st.composite

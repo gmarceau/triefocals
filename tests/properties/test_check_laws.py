@@ -26,6 +26,7 @@ promised, so both branches are exercised (``event`` labels them).
 
 from typing import Any
 
+import pytest
 from hypothesis import assume, event, given
 from hypothesis import strategies as st
 
@@ -38,6 +39,7 @@ from strategies.paths import (
     spellings,
     step_choices,
     tokens,
+    typed_pads,
 )
 from triefocals import Lens, at, get
 from triefocals.testing import check_laws
@@ -148,5 +150,11 @@ def test_check_laws_passes_on_generated_lenses(
         cur = lens.get(s)
         assert cur is get(s, toks)  # the generated lens focuses the drawn path
         assume(a != cur and b != cur)
+    if typed_pads(lens, s):
+        # a typed index never pads (triefocals-4az.76): the write refuses
+        event("typed step past the end")
+        with pytest.raises(IndexError):
+            lens.set(s, a)
+        return
     event("focus present" if present else "focus absent")
     check_laws(lens, s, a, b)  # returns None or raises AssertionError

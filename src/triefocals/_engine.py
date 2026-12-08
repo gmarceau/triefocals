@@ -17,8 +17,11 @@ Write semantics, all ops:
   subtrees are shared.
 * A missing or ``None`` intermediate on write, when ``ctx.create``: replaced by
   ``callit(ctx.customizer, None, key, parent)`` if that is non-``None`` (V8), else by
-  ``first_structural(rest).empty()`` (key token -> ``Map()``, index token -> ``()``
-  padded with ``None``). Treating an existing ``None`` as missing is a deliberate
+  the empty value of its declared type when the write has a form (``at[T]``, walked
+  down the steps by :func:`declared_forms`; ``_forms.create``: typed creation,
+  triefocals-4az.76), else by ``first_structural(rest).empty()`` (key token ->
+  ``Map()``, index token -> ``()``; raw tokens pad it with ``None``, typed steps
+  append at ``len`` only). Treating an existing ``None`` as missing is a deliberate
   divergence from pydash, which silently no-ops there. The reason is typing and
   consistency with reads: reads treat a missing intermediate and a ``None`` one
   the same way (``get`` -> ``KeyError`` or the default, ``has`` -> False), and the
@@ -36,7 +39,9 @@ from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 from typing import cast
 
-from triefocals import _containers
+import functools
+
+from triefocals import _containers, _forms
 from triefocals._sentinel import DELETE, MISSING
 from triefocals._steps import Custom, Prop, Step
 
@@ -122,8 +127,11 @@ def _structural_below(steps: tuple[Step, ...]) -> list[bool]:
     return flags
 
 
-def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
+def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: object = None) -> object:
     """Write: rebuild ``obj`` with ``leaf`` applied at every focus of ``steps``.
+
+    ``form`` is the declared type of ``obj`` (``Lens.root``; ``None`` for no form):
+    missing intermediates are created from it (module docstring).
 
     No steps -> ``leaf(obj, None, None)``. Otherwise :func:`over` dispatches:
 
@@ -149,9 +157,10 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
     """
     if not steps:
         return leaf(obj, None, None)
+    forms = declared_forms(form, steps)
     if all(type(s) is Prop or type(s) is Custom for s in steps):
-        return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx)
-    return _over(steps, 0, obj, None, None, leaf, ctx)
+        return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx, forms)
+    return _over(steps, 0, obj, None, None, leaf, ctx, forms)
 
 
 def _over(
@@ -162,11 +171,13 @@ def _over(
     parent: object,
     leaf: Leaf,
     ctx: Ctx,
+    forms: tuple[object, ...],
 ) -> object:
     """The recursive write engine: :func:`over` for step types with custom logic.
 
     ``i`` indexes the next step to run (no per-token slice of ``steps``); ``key``/
-    ``parent`` are what the leaf will receive.
+    ``parent`` are what the leaf will receive; ``forms`` is
+    :func:`declared_forms` of the whole path.
     """
     if i == len(steps):
         return leaf(obj, key, parent)
@@ -181,15 +192,17 @@ def _over(
             if nxt is not None:  # an intermediate, not a leaf position
                 if not ctx.create:
                     return child  # unset: nothing below to remove
-                created = _create(nxt, nkey, nparent, ctx)
-                new = _over(steps, i + 1, created, nkey, nparent, leaf, ctx)
+                created = _create(nxt, nkey, nparent, ctx, forms[i])
+                new = _over(steps, i + 1, created, nkey, nparent, leaf, ctx, forms)
                 return child if new is created else new
-        return _over(steps, i + 1, child, nkey, nparent, leaf, ctx)
+        return _over(steps, i + 1, child, nkey, nparent, leaf, ctx, forms)
 
     return step.over(obj, k, ctx)
 
 
-def _over_spine(steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: Ctx) -> object:
+def _over_spine(
+    steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: Ctx, forms: tuple[object, ...]
+) -> object:
     """The single-focus write over an all-:class:`Prop`/:class:`Custom` path, without recursion.
 
     Rebuilds what :func:`_over`'s ``step.over(obj, k, ctx)`` chain rebuilds, in one
@@ -237,7 +250,7 @@ def _over_spine(steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: 
             # no-op — the recursive engine reaches the same conclusion.)
             if not ctx.create:
                 return obj
-            child = _create(steps[i + 1], key, parent, ctx)
+            child = _create(steps[i + 1], key, parent, ctx, forms[i])
         spine.append((step, parent, key, v, child))
         parent = child
 
@@ -253,7 +266,7 @@ def _over_spine(steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: 
             if result is DELETE:
                 result = _containers.delete(container, key)
             else:
-                result = _containers.store(container, key, result)
+                result = _containers.store(container, key, result, pad=step.raw)
         else:
             step = cast("Custom", step)
             if result is DELETE:
@@ -262,8 +275,13 @@ def _over_spine(steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: 
     return result
 
 
-def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx) -> object:
+def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx, declared: object) -> object:
     """The container replacing a missing/``None`` intermediate at ``key`` in ``parent``.
+
+    ``declared`` is its declared type (``None``: no form): ``_forms.create`` builds
+    its empty value (``KeyError`` when it has none, ``TypeError`` when a raw token
+    would create a container that disagrees with it); without a form,
+    ``nxt.empty()``.
 
     V8 hooks ``ctx.customizer`` in here (tried first, falling back to ``empty()``).
 
@@ -273,7 +291,7 @@ def _create(nxt: Step, key: Hashable | None, parent: object, ctx: Ctx) -> object
     collection is a no-op); ``Prop``/``Custom`` raise ``KeyError`` when they would
     store into ``MISSING``, as now.
     """
-    created = nxt.empty()
+    created = _forms.create(declared, nxt, key)
     if created is MISSING:
         raise KeyError(key)
     return created
@@ -311,3 +329,29 @@ def first_structural(steps: tuple[Step, ...]) -> Step | None:
     creating it.
     """
     return next((s for s in steps if not s.transparent), None)
+
+
+def declared_forms(form: object, steps: tuple[Step, ...]) -> tuple[object, ...]:
+    """The declared type of the focus after each step, walking ``form`` (the declared
+    type of the root, ``Lens.root``) down ``steps`` with ``_forms.child``.
+
+    ``forms[i]`` is the declared type of the child ``steps[i]`` focuses, i.e. of the
+    level :func:`over` creates when it is missing before ``steps[i + 1]``. ``None``
+    entries mean "no form" (``at()``, below ``Any``/a TypeVar/``Lens.of``). The walk
+    is the only place the form meets the steps; it is cached per ``(form, steps)``.
+    """
+    if form is None:
+        return (None,) * len(steps)
+    try:
+        return _declared_forms(form, steps)
+    except TypeError:  # an unhashable form or step payload: walk uncached
+        return _declared_forms.__wrapped__(form, steps)
+
+
+@functools.lru_cache(maxsize=1024)
+def _declared_forms(form: object, steps: tuple[Step, ...]) -> tuple[object, ...]:
+    out: list[object] = []
+    for step in steps:
+        form = _forms.child(form, step)
+        out.append(form)
+    return tuple(out)

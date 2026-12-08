@@ -22,11 +22,13 @@ from hypothesis import assume, event, given
 from hypothesis import strategies as st
 from immutables import Map
 
-from test_at_forms import KEYS, LEAVES, MAPS, Generic, Key, Plain, map_paths, node_at, of_key
+from test_at_forms import KEYS, LEAVES, MAPS, Generic, Key, map_paths, node_at, of_key
 from triefocals import Focus, Lens, at
 from triefocals.testing import check_laws
 
-ROOTS: tuple[Any, ...] = (Any, Map, Map[str, Any], Map[Key, Any], Plain, Generic, Generic[int])
+# Plain (Map[str, int]) is left out: the drawn trees nest Maps where it declares int,
+# and data that lies about its type makes typed creation refuse (triefocals-4az.76).
+ROOTS: tuple[Any, ...] = (Any, Map, Map[str, Any], Map[Key, Any], Generic, Generic[int])
 FOCUS_VALUES: st.SearchStrategy[Any] = st.one_of(
     st.integers(-20, 20), st.none(), st.dictionaries(KEYS, LEAVES, max_size=2).map(Map)
 )
