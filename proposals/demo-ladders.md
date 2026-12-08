@@ -171,6 +171,188 @@ clean proof for years (Sleator–Tarjan's "electronic coins").
   proofs are hard not because of mutation but because of *amortization*. Analysis and
   mutation are orthogonal. A one-slide wink, not a chapter.
 
+## Batch two — startup-shaped, concurrency-first, recent vintage
+
+Chosen for (a) workplace relatability for non-CS colleagues, (b) concurrency where the
+value-world version is the natural fix, (c) recent-vintage algorithms rather than textbook
+classics.
+
+### A. Shapes a startup person recognizes
+
+#### A1. "How many humans came on Tuesday?" (unique counts, HyperLogLog)
+
+Lure: the "unique visitors" tile; recounting from raw events costs like the first time,
+every time. Answer: sketches that merge associatively (Flajolet et al., 2007; the
+bias-corrected HLL++ variant, Heule et al. 2013, ships in modern analytics engines).
+
+- naive: recount from events per question — O(n) each time.
+- fine: exact hash set per bucket — exact, memory-proportional-to-uniques.
+- clever mutation: HLL registers merged in place, plus the bias tables — the honest error
+  bound needed papers, not a lemma.
+- value world: sketches are data; the union law ("the sketch of everything is the merge of
+  any split") checked as a property test; big-O read off the structure.
+- kin: "who's hammering the API?" — Count-Min / SpaceSaving (Cormode–Muthukrishnan, 2005;
+  Metwally, 2005), one more coin-proof ladder; Theta sketches for distinct-chart analytics.
+
+#### A2. "Did we already email you?" (one-sided membership, Bloom family)
+
+Lure: dedupe gates outreach, retries, webhooks. Mutation is where the proofs go limp:
+replacement, delete, counter saturation.
+
+- naive: scan the send log.
+- fine: exact set — right answer, RAM proportional to the list.
+- clever mutation: counting counters with deletes — saturation makes the FP story
+  unpromisable; the "we redeployed and the FP rate drifted" war story.
+- value world: the filter is data: each request sees a consistent snapshot; the modern
+  replacement, the xor filter (Graf–Lemire, 2019), beats Bloom in space and speed and its
+  construction is binary linear algebra — stated as math, checked once.
+
+#### A3. "Your A/B test is lying to you" (multi-armed bandits)
+
+Lure: holdout A/B pretends arrivals stop; bandits repair it; the honest regret bound is a
+published result (UCB1: Auer et al., 2002; Thompson sampling: Thompson, 1933, revived 2010s).
+
+- naive: fixed 50/50 then flip at the end — regret huge, obviously.
+- fine: ε-greedy with a decaying ε.
+- clever mutation: UCB1 — the regret analysis is the one the workshop hand-waves.
+- value world: variant posteriors as values — the campaign forks cleanly, the posterior is
+  a pure function of the evidence, and the claim is an induction over the run.
+- See batch three: the secretary problem, the same triangle's one-shot corner.
+
+### B. Where concurrency is the challenge and the value world is the natural fix
+
+#### B1. "Three people edited the same line" (semantic merge / CRDT-lite)
+
+Lure: the config PR that silently ate someone's deletion. CRDTs (Shapiro et al., 2011) are
+the theory; the pain is that deployments get the monotonicity laws subtly wrong.
+
+- naive: last-write-wins per field — eats edits, looks fine locally.
+- fine: locks — retry-after-30s, editor freezes everyone's typing.
+- clever mutation: a full CRDT stack with delta states — the monotonicity laws hold in the
+  paper's assumptions and break in the deployment's result types.
+- value world: every editor holds a snapshot; merge is a pure three-way op on hierarchy —
+  the same associativity/commutativity/idempotence laws the repo property-tests today
+  (`tests/properties/test_merge_laws.py`). The punchline: this demo *is* the library.
+
+#### B2. "The double-charged card" (idempotency keys)
+
+Lure: client retries; check-then-charge double-charges; every payments engineer has one
+story.
+
+- naive: check-then-set — the race.
+- fine: unique key + row lock — serializes the hot path.
+- clever mutation: in-process idempotency cache with TTL GC — "when is forgetting safe?"
+  (the eviction-vs-retry race).
+- value world: state is a fold over accepted ops; the check is one read on an immutable
+  Map; "one outcome per request key" becomes a fold-purity lemma.
+
+#### B3. "The route table that never blocks" (RCU)
+
+Lure: flip a route at 40k rps without blocking readers. RCU (McKenney) is the kernel's
+answer; reclamation under re-marked pointers (the ABA problem) is the hard theory.
+
+- naive: one global rwlock — reader/writer starvation.
+- fine: striped locks — the convoy tax.
+- clever mutation: lock-free table with hazard pointers / epoch reclamation — ABA and
+  reclamation safety are the celebrated hard proofs.
+- value world: readers bind an immutable version to the end; the update swaps one Map.
+  "ABA cannot exist because the object never changes." The HAMT pays for it already.
+
+#### B4. "The leaderboard that never blocks" (lock-free order statistics)
+
+Lure: rank boards with votes arriving live; skiplists (Pugh, 1990) are the workhorse.
+
+- naive: re-sort every vote.
+- fine: heap with lazy deletion — the stale-bug family.
+- clever mutation: lock-free skiplist with indexable ranks — CAS choreography across
+  levels; the linearizability and rank-maintenance arguments are dense.
+- value world: each reader's board is a value; rank query is a pure walk; expected O(log n)
+  argued with coins. (Bridges to batch three's memory-hierarchy skiplist thread.)
+
+### C. Recent vintage / randomized / computational geometry
+
+#### C1. Timsort — "twenty years of shipping, one certified counterexample"
+
+Lure: the sort in every phone; de Gouw et al. (2015) found a certified counterexample to its
+documented run-merge invariant; fixed in Java and CPython the same year.
+
+- naive: insertion sort — O(n²), plain.
+- fine: merge sort — trivial.
+- clever mutation: the merged-run stack with invariants (A > B + C) — the choreography that
+  took twenty years to get subtly wrong and a verifier to catch.
+- value world: the merge plan is data: run-stack invariants *checked* as a property test,
+  with run lengths enumerated small enough to force the counterexample. Honest note: not
+  faster; prove-transparent.
+
+#### C2. "Which hub serves this address?" (Voronoi/Delaunay)
+
+Lure: delivery zones and "near me". Two eras on one problem: Fortune's sweep (1987), whose
+beach-line invariant is a famous proof pain, and the modern workhorse — randomized
+incremental Delaunay (Clarkson–Shor, 1989), with the one-page backward-analysis proof.
+
+- naive: distance to every hub per query.
+- fine: Fortune's sweep — the beach-line invariant.
+- clever mutation: incremental hull with a point-location DAG — conflict lists and pointer
+  surgery; the history-DAG bookkeeping is where implementations drown.
+- value world: hull-at-t is a value sharing structure with its predecessor; queries descend;
+  expected O(n log n) stated by backward analysis. The incremental history DAG *is* the
+  persistence story, in disguise.
+
+#### C3. "The vector index nobody proved" (HNSW)
+
+Lure: every semantic-search stack ships hierarchical navigable small-world graphs
+(Malkov–Yashunin, 2016); productized everywhere, never fully proven: navigation is
+empirical, and the pruning heuristic ("keep the diverse edges") has no published bound.
+
+- naive: exact KNN.
+- fine: KD-tree — fails by dimensionality curse at ~10+ dims.
+- clever mutation: HNSW layers + the pruning heuristic — the mutation choreography is where
+  the proof debt lives.
+- value world (an honest chapter): layers as data, the heuristic readable as a pure
+  function, queries checked against exact KNN as oracle. The pitch is not "purer is
+  faster"; it is arriving with proof-first structure at a system that shipped unproven.
+
+#### C4. "How the warehouse robot decides" (RRT/RRT*)
+
+Lure: probabilistic path planning — RRT (LaValle, 1998), RRT-Connect (2001), and RRT*
+(Karaman–Frazzoli, 2011), whose asymptotic-optimality proof is real probability theory over
+sample counts.
+
+- naive: grid pathing — resolution-dependent correctness.
+- fine: PRM offline + Dijkstra.
+- clever mutation: the RRT* rewire loop — rewiring is what buys asymptotic optimality; the
+  proof must survive it.
+- value world: every search iteration is a value; forking a planner is cheap; the
+  collision-freedom induction is tree-data. Honest: the proof win is modest; the win is
+  branching experiments.
+
+## Batch three — in discussion (half-formed hooks)
+
+- **The secretary problem chapter**: the bandit triangle's one-shot corner; the 37% rule;
+  pairs with A3 ("optimal stopping vs adaptive allocation": full information, no takebacks
+  vs partial feedback, everything reusable).
+- **Fair process scheduling**: CFS replaced by EEVDF (mainline, 2023) and BPF-programmable
+  schedulers via sched_ext (2024+); theory anchors: ideal fluid fair queuing, WFQ's
+  catch-up bound (Demers et al., 1989; Parekh–Gallager), lottery/stride scheduling
+  (Waldspurger, 1995). Ladder candidate: round-robin → WFQ/stride with a provable bound →
+  CFS/EEVDF machinery (fairness heuristic, never formally bounded) → runqueue as a fold
+  (fairness = the fluid limit, property-checked).
+- **Memory-hierarchy skip lists**: cache-oblivious skip lists (Bender–Demaine–Farach-Colton),
+  the packed memory array behind them — and behind learned indexes (Kraska et al., 2018) —
+  and Cassandra's proactive skip list. Recent-vintage ladder candidate; the "learned" rung
+  carries an honest distribution-shift caveat.
+- **The view layer's CS (TanStack & friends)**: Query as a client-side coherent cache (SWR +
+  dedup + optimistic rollback — pairs with B2/B3); Table's row-model pipeline as staged
+  pure functions with per-stage memoization — incremental view maintenance in miniature
+  (pairs with the IVM thread); Virtual's variable-height offset caches; Form's field paths
+  as lens trees (direct overlap with the library's path model); Router's route table as
+  data (pairs with B3); Store/signals as dependency graphs with dirty propagation.
+  Nearby: Automerge/Yjs (CRDT proofs — pairs with B1), Immer (structural sharing), RxJS
+  virtual time (deterministic-concurrency oracle), XState (actors). Meta-frame: "the
+  browser is a distributed system; the npm ecosystem is its theory, hiding."
+- **Geometry, what's new (one-liner)**: kinetic data structures (Basch–Guibas) for moving
+  hubs; the shipped frontier is approximate/vector search (C3's world).
+
 ## Back-burner (earlier brainstorm rounds)
 
 Hooks kept in reserve: Go's superko rule + Conway + HashLife (Gosper, 1984); ensemble
