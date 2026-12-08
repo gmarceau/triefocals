@@ -63,7 +63,7 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 """
 
 from collections.abc import Callable, Hashable
-from typing import Any, TypeAliasType, cast, overload
+from typing import Any, cast, overload
 from warnings import deprecated
 
 from pydantic import TypeAdapter
@@ -121,7 +121,8 @@ class _At:
 
     ``at(T)`` with a *type* is an error: statically (mypy infers
     :class:`UseAtBracketsForAType`, which has no operations) and at runtime
-    (``TypeError`` naming ``at[T]``). So a class stored as data can't be a focus
+    (``TypeError`` naming ``at[T]``); mypy misses only a union spelled at the call
+    site, ``at(int | None)``, which still raises. So a class stored as data can't be a focus
     root. ``at`` never takes a path: a path-like value
     (``str``, ``int``, ``list``, e.g. ``at("grid")`` or ``at["grid"]``) raises
     ``TypeError``. Spell that ``at // "grid"``, ``path("grid")``, or ``at / "grid"``
@@ -154,10 +155,7 @@ class _At:
     def __call__(self, /) -> Lens[Any, Any]: ...
     @overload
     @deprecated("at(T) with a type is a TypeError: use at[T] for a lens, at(v) for a value")
-    def __call__[T](self, v: type[T], /) -> UseAtBracketsForAType: ...  # type: ignore[overload-overlap]
-    @overload
-    @deprecated("at(T) with a type is a TypeError: use at[T] for a lens, at(v) for a value")
-    def __call__(self, v: TypeAliasType, /) -> UseAtBracketsForAType: ...  # type: ignore[overload-overlap]
+    def __call__[T](self, v: TypeForm[T], /) -> UseAtBracketsForAType: ...  # type: ignore[overload-overlap]
     @overload
     def __call__[S](self, v: S, /) -> Focus[S, S]: ...
     def __call__(self, v: object = _NO_ARG, /) -> Lens[Any, Any] | Focus[Any, Any] | UseAtBracketsForAType:

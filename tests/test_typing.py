@@ -8,7 +8,8 @@ accept a wrong call is caught.
 """
 
 import dataclasses
-from typing import Annotated, Any, NamedTuple, TypeAlias, assert_type
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, NamedTuple, Optional, TypeAlias, Union, assert_type
 
 from immutables import Map
 
@@ -210,6 +211,23 @@ def _typeform_typing() -> None:  # pragma: no cover - mypy only
     assert_type(raw.check(_TfState), Lens[Any, Map[int, Point]])
     assert_type(at().path("a.b", int | None), Lens[Any, int | None])
     assert_type(path("a.b", int | None), Lens[Any, int | None])
+
+
+def _at_typeform_marker_typing(m: Map[int, str]) -> None:  # pragma: no cover - mypy only
+    """at(T) is a static error for every type form: one TypeForm[T] marker (triefocals-4az.86.8)."""
+    assert_type(at(_TfState), UseAtBracketsForAType)  # PEP 695 alias
+    assert_type(at(_OldAlias), UseAtBracketsForAType)  # old-style alias
+    assert_type(at(Map[int, str]), UseAtBracketsForAType)
+    assert_type(at(int), UseAtBracketsForAType)
+    # special forms (with two markers, type[T] and TypeAliasType, these were Focus[_SpecialForm, ...])
+    assert_type(at(Annotated[int, 0]), UseAtBracketsForAType)
+    assert_type(at(Literal[1]), UseAtBracketsForAType)
+    assert_type(at(Optional[int]), UseAtBracketsForAType)  # noqa: UP045 - the spelling under test
+    assert_type(at(Union[int, str]), UseAtBracketsForAType)  # noqa: UP007 - the spelling under test
+    assert_type(at(Callable[[int], int]), UseAtBracketsForAType)
+    # values unchanged
+    assert_type(at(m), Focus[Map[int, str], Map[int, str]])
+    assert_type(at(3), Focus[int, int])
 
 
 def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy only
