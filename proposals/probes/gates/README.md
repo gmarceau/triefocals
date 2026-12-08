@@ -6,8 +6,10 @@ design and must pass when the bead is done.
 | bead | runtime gate | static gate (`uv run mypy --strict <file>` must be clean) |
 |---|---|---|
 | `triefocals-4az.76` typed creation | `uv run python proposals/probes/gates/gate_4az76.py` | — |
-| `triefocals-4az.86.5` item-step hints | `uv run python proposals/probes/gates/gate_4az86_5.py` | `gate_4az86_5_typing.py` |
+| `triefocals-4az.86.5` item-step hints (lands together with `4az.71`) | `uv run python proposals/probes/gates/gate_4az86_5.py` | `gate_4az86_5_typing.py` |
 | `triefocals-4az.86.6` `at[T](v)` | `uv run python proposals/probes/gates/gate_4az86_6.py` | `gate_4az86_6_typing.py` |
+| `triefocals-4az.86.7` `TypeForm` in `at[...]`, `.check`, `.path` | — (`task check`) | `gate_4az86_7_typing.py` |
+| `triefocals-4az.86.8` one `TypeForm` marker for `at(T)` | `probes/creation/probe_runtime.py` (`at(T)` still raises) | `gate_4az86_8_typing.py` |
 | `triefocals-4az.86.9` runtime guards (after .6) | `uv run python proposals/probes/gates/gate_4az86_9.py` | — |
 | `triefocals-4az.86.11` untyped writes | — (DList: LC tests + `task check`) | `gate_4az86_11_typing.py` |
 
