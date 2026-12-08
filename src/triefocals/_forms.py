@@ -53,6 +53,7 @@ raises ``TypeError``. Existing containers are never checked.
 import collections.abc
 import dataclasses
 import functools
+import reprlib
 import types
 import typing
 from collections.abc import Hashable
@@ -94,6 +95,19 @@ def resolve(form: object) -> object:
         return form
 
 
+def is_type_form(v: object) -> bool:
+    """A class, a parametrized generic (``Map[str, int]``), a PEP 695 alias or any
+    other object of a ``typing``/``typing_extensions`` type (``TypeVar``, ``NewType``,
+    ``Never``, ``ForwardRef``, bare ``Union``, ...): what ``at[T]`` takes and ``at(v)``
+    does not. ``annotationlib`` is where ``ForwardRef`` lives from Python 3.14. A class
+    stored as data can't be a focus root (documented limitation)."""
+    return (
+        isinstance(v, type | types.GenericAlias | typing.TypeAliasType)
+        or get_origin(v) is not None
+        or type(v).__module__ in ("typing", "typing_extensions", "annotationlib")
+    )
+
+
 def _is_union(form: object) -> bool:
     return get_origin(form) in (typing.Union, types.UnionType)
 
@@ -102,6 +116,29 @@ def _origin_class(form: object) -> type | None:
     """The class a (resolved, non-union) form stands for, or ``None``."""
     origin = get_origin(form) or form
     return origin if isinstance(origin, type) else None
+
+
+_PROMOTIONS: Final[dict[type, tuple[type, ...]]] = {float: (float, int), complex: (complex, float, int)}
+"""PEP 484's numeric tower: mypy accepts an ``int`` where a ``float`` is declared."""
+
+
+def check_root(form: object, v: object) -> None:
+    """``TypeError`` when ``v``'s class can't be the root of the form ``form``: an O(1)
+    ``isinstance`` against the class ``form`` stands for (aliases, ``Annotated`` and
+    ``NewType`` unwrapped). Skipped for forms that are no single class (unions,
+    TypeVars, ``Any``/``object``, ``Literal``) and protocols; what ``v`` holds inside
+    is not looked at (only O(1) checks run unasked)."""
+    m = resolve(form)
+    if m is None or _is_union(m):
+        return
+    cls = _origin_class(m)
+    if cls is None or getattr(cls, "_is_protocol", False):
+        return
+    if not isinstance(v, _PROMOTIONS.get(cls, cls)):
+        raise TypeError(
+            f"this lens's root is {_show(form)}, so it binds a {cls.__qualname__}: "
+            f"got {type(v).__qualname__} {reprlib.repr(v)}."
+        )
 
 
 def is_record(cls: type) -> bool:

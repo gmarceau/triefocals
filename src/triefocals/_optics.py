@@ -81,6 +81,7 @@ from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
+from triefocals._forms import check_root, is_type_form
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 from triefocals._record import record
@@ -407,8 +408,18 @@ class Lens[S, A](_Optic):
             leg(trips).update(add, default=T0)     # == leg.update(trips, add, default=T0)
 
         mypy checks ``v: S``, which is what makes ``root`` a sound form for ``v``.
+        The runtime checks only what is O(1) (sound-creation.md Q2c): ``v`` is not a
+        type (``TypeError``, as for ``at(v)``), and ``v`` is an instance of the class
+        ``root`` stands for (aliases, ``Annotated``, ``NewType`` unwrapped; unions,
+        TypeVars and ``Any`` skipped). What ``v`` holds inside is not validated.
         """
         from triefocals._focus import Focus  # _focus imports this module
+
+        if is_type_form(v):
+            name = v.__qualname__ if isinstance(v, type) else repr(v)
+            raise TypeError(f"a lens binds a value, not a type: got {name}. Compose lenses with / or .then().")
+        if self.root is not None:
+            check_root(self.root, v)
 
         return Focus(v, self)
 

@@ -63,8 +63,7 @@ Semantics shared by every write (``set_``, ``update``, ``unset``):
 """
 
 from collections.abc import Callable, Hashable
-from types import GenericAlias
-from typing import Any, TypeAliasType, cast, get_origin, overload
+from typing import Any, TypeAliasType, cast, overload
 from warnings import deprecated
 
 from pydantic import TypeAdapter
@@ -72,6 +71,7 @@ from pydash import helpers as _pydash_helpers
 
 from triefocals._engine import Ctx, collect, over
 from triefocals._focus import Focus, focus_root
+from triefocals._forms import is_type_form as _is_type_form
 from triefocals._optics import Lens, Traversal, _UNSET_EMPTY, _pop_steps
 from triefocals._paths import PathLike, parse
 from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
@@ -84,19 +84,6 @@ __all__ = ["PathLike", "at", "get", "has", "has_all", "path", "pop", "set_", "un
 
 _NO_ARG: Any = object()
 """Marks ``at()`` with no argument (``None`` is a value: ``at(None)`` is a ``Focus``)."""
-
-
-def _is_type_form(v: object) -> bool:
-    """A class, a parametrized generic (``Map[str, int]``), a PEP 695 alias or any
-    other object of a ``typing``/``typing_extensions`` type (``TypeVar``, ``NewType``,
-    ``Never``, ``ForwardRef``, bare ``Union``, ...): what ``at[T]`` takes and ``at(v)``
-    does not. ``annotationlib`` is where ``ForwardRef`` lives from Python 3.14. A class
-    stored as data can't be a focus root (documented limitation)."""
-    return (
-        isinstance(v, type | GenericAlias | TypeAliasType)
-        or get_origin(v) is not None
-        or type(v).__module__ in ("typing", "typing_extensions", "annotationlib")
-    )
 
 
 def _path_hint(p: str | int | list[Any]) -> str:
@@ -155,6 +142,11 @@ class _At:
     def _root(tp: object, spelling: str) -> Lens[Any, Any]:
         if isinstance(tp, (str, int, list)):
             raise TypeError(f"{spelling} takes a type, not a path: got {tp!r}. {_path_hint(tp)}")
+        if isinstance(tp, tuple) and tp and all(_is_type_form(t) or t is None for t in tp):
+            spelled = ", ".join(t.__qualname__ if isinstance(t, type) else repr(t) for t in tp)
+            raise TypeError(f"{spelling} takes one type, not a tuple of types: got {tp!r}. Use at[tuple[{spelled}]].")
+        if not (_is_type_form(tp) or tp is None):
+            raise TypeError(f"{spelling} takes a type, not a value: got {tp!r}. To focus a value use at(v).")
         return Lens((), root=tp)
 
     @overload

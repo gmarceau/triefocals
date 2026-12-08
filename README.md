@@ -675,6 +675,12 @@ rows = cell(rows).set("y")  # same as cell.set(rows, "y")
 assert rows == Map(a=Map({0: "x", 1: "y"}))
 ```
 
+At runtime a bound lens checks only what is cheap: `v` must be an instance of
+the class `T` stands for (`at[Rows]({})` raises `TypeError`: a `dict` is not
+a `Map`), and what `v` holds inside is not validated. Likewise `at[...]`
+refuses a value (spell that `at(v)`) and a tuple of types (spell that
+`at[tuple[int, str]]`).
+
 `at(v)` takes a value, never a type (spell that `at[T]`) or a path (spell that
 `at // p`). Both raise `TypeError`. Because `at("grid")` is such an easy slip
 for `at // "grid"`, a `str`, `int` or `list` argument is read as a misspelled

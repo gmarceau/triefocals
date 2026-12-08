@@ -7,8 +7,10 @@ Mirrors the runtime halves of ``proposals/probes/focus/probe_typing.py``,
 """
 
 import dataclasses
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Hashable
 from typing import (
+    Annotated,
     Any,
     ClassVar,
     ForwardRef,
@@ -18,6 +20,7 @@ from typing import (
     NewType,
     NoReturn,
     Self,
+    SupportsInt,
     TypeVar,
     Union,
 )
@@ -443,3 +446,76 @@ def test_bound_form_drives_creation_where_type_v_cannot() -> None:
 
 def test_bound_focus_repr_prints_the_value_as_root() -> None:
     assert repr(at[_MM](Map()) / "a") == "at(Map()).key('a')"
+
+
+# ---- runtime guards on at[...] and at[T](v) (triefocals-4az.86.9, Q2c)
+
+_A: Any = at  # untyped handle: mypy rejects most of these; the runtime is tested
+
+
+def test_at_brackets_refuse_a_value_pointing_to_at_v() -> None:
+    with pytest.raises(TypeError, match=r"not a value.*at\(v\)"):
+        _A[Map(a=1)]
+
+
+def test_at_brackets_refuse_a_tuple_of_types() -> None:
+    with pytest.raises(TypeError, match=re.escape("at[tuple[int, str]]")):
+        _A[(int, str)]
+
+
+def test_at_brackets_keep_their_path_hint() -> None:
+    with pytest.raises(TypeError, match="at // 'a'"):
+        _A["a"]
+
+
+def test_at_brackets_accept_none_and_typing_forms() -> None:
+    assert _A[None](None).get() is None
+    assert _A[Any](3).get() == 3
+
+
+def test_bound_lens_refuses_a_type() -> None:
+    with pytest.raises(TypeError, match="not a type"):
+        _A[_MM](_MM)
+
+
+def test_bound_lens_checks_the_root_class_in_o1() -> None:
+    with pytest.raises(TypeError, match="Map"):
+        _A[Map[str, int]]({"a": 1})
+    with pytest.raises(TypeError, match="Rec"):
+        _A[Rec](Map())
+    with pytest.raises(TypeError, match="Map"):  # a composed lens checks its root too
+        (_A[Map[str, int]] / "a")({"a": 1})
+    assert at[Map[str, int]](Map(a=1)).get() == Map(a=1)
+    assert at[Rec](Rec(Map())).get() == Rec(Map())
+
+
+type _Alias = Map[str, int]
+_Id = NewType("_Id", int)
+
+
+def test_root_check_unwraps_aliases_annotated_and_newtype() -> None:
+    with pytest.raises(TypeError, match="Map"):
+        _A[_Alias]({"a": 1})
+    with pytest.raises(TypeError, match="Map"):
+        _A[Annotated[Map[str, int], "meta"]]({"a": 1})
+    with pytest.raises(TypeError, match="int"):
+        _A[_Id]("x")
+    assert at[_Id](_Id(1)).get() == 1
+
+
+def test_root_check_skips_what_is_not_one_class() -> None:
+    assert _A[int | None](None).get() is None
+    assert _A[object]("x").get() == "x"
+    assert _A[Hashable]("x").get() == "x"  # an ABC is a class: isinstance holds
+    assert _A[SupportsInt](1.5).get() == 1.5  # a protocol is skipped
+
+
+def test_root_check_follows_the_numeric_tower() -> None:
+    assert at[float](1).get() == 1
+    assert at[complex](1.5).get() == 1.5
+    with pytest.raises(TypeError, match="float"):
+        _A[float]("1")
+
+
+def test_root_check_does_not_validate_the_inside() -> None:
+    assert _A[Map[str, int]](Map(a="x")).get() == Map(a="x")
