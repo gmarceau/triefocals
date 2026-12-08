@@ -13,7 +13,8 @@ design and must pass when the bead is done.
 | `triefocals-4az.86.9` runtime guards (after .6) | `uv run python proposals/probes/gates/gate_4az86_9.py` | — |
 | `triefocals-4az.86.11` untyped writes | — (DList: LC tests + `task check`) | `gate_4az86_11_typing.py` |
 | `triefocals-4az.86.25` pydantic unknown-field writes refuse (except `extra="allow"`) | `uv run python proposals/probes/gates/gate_4az86_25.py` | — |
-| `triefocals-4az.86.27` TypedDict key removal through an erased form | `uv run python proposals/probes/gates/gate_4az86_27.py` (runs mypy on `gate_4az86_27_cases.py` itself) | — |
+| `triefocals-4az.86.27` (closed, superseded by 86.20; deletion proposed in `proposals/86-20-review.md` D16) TypedDict key removal through an erased form | `uv run python proposals/probes/gates/gate_4az86_27.py` (runs mypy on `gate_4az86_27_cases.py` itself) | — |
+| `triefocals-4az.86.20` removal rule (sections A refusals / B write None / C `omit_by`; pass a section letter to run one) | `uv run python proposals/probes/gates/gate_4az86_20.py [A\|B\|C]` | `gate_4az86_20_typing.py` (section C) |
 
 Run from the repo root (the runtime gates import `_gate` from this directory, so run
 them as `uv run python proposals/probes/gates/<file>`). Static gates use `# type:
