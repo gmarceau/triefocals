@@ -1,0 +1,17 @@
+# Close gates (proposals/sound-creation.md follow-ups)
+
+Each implementation bead's close gate is a program here. It fails on today's code by
+design and must pass when the bead is done.
+
+| bead | runtime gate | static gate (`uv run mypy --strict <file>` must be clean) |
+|---|---|---|
+| `triefocals-4az.76` typed creation | `uv run python proposals/probes/gates/gate_4az76.py` | — |
+| `triefocals-4az.86.5` item-step hints | `uv run python proposals/probes/gates/gate_4az86_5.py` | `gate_4az86_5_typing.py` |
+| `triefocals-4az.86.6` `at[T](v)` | `uv run python proposals/probes/gates/gate_4az86_6.py` | `gate_4az86_6_typing.py` |
+| `triefocals-4az.86.9` runtime guards (after .6) | `uv run python proposals/probes/gates/gate_4az86_9.py` | — |
+| `triefocals-4az.86.11` untyped writes | — (DList: LC tests + `task check`) | `gate_4az86_11_typing.py` |
+
+Run from the repo root (the runtime gates import `_gate` from this directory, so run
+them as `uv run python proposals/probes/gates/<file>`). Static gates use `# type:
+ignore[code]` for expected errors; `warn_unused_ignores` turns a missing error into a
+failure.
