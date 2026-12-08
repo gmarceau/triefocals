@@ -11,6 +11,7 @@ dependencies = [
     "immutables>=0.21",
     "pydash>=8.1.0",
     "pydantic>=2.14.4",
+    "typing-extensions>=4.16.0",
 ]
 
 [project.urls]

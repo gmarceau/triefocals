@@ -68,6 +68,7 @@ from warnings import deprecated
 
 from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
+from typing_extensions import TypeForm
 
 from triefocals._engine import Ctx, collect, over
 from triefocals._focus import Focus, focus_root
@@ -107,10 +108,10 @@ class _At:
     * ``at[T]`` (brackets) is the identity ``Lens[T, T]``, reusable (``T`` may be a
       parametrized generic such as ``Map[str, Map[str, int]]``); the builders then
       narrow the focus: ``at[Inventory].field(lambda i: i.counts) / "apples"`` is
-      ``Lens[Inventory, int]``. ``T`` is not checked at runtime; it is kept in
-      ``Lens.root`` for repr only. A PEP 695 alias (``type State = Map[int, User]``;
-      ``at[State]``) is accepted but untyped (``Lens[Any, Any]``): mypy cannot unwrap
-      the alias to ``type[T]``.
+      ``Lens[Inventory, int]``. ``T`` is kept in ``Lens.root``: writes create
+      missing levels from it, and repr prints it. ``T`` is any type form (PEP 747 ``TypeForm[T]``),
+      so a PEP 695 alias (``type State = Map[int, User]``; ``at[State]``) is typed
+      (``Lens[Map[int, User], Map[int, User]]``), and so are unions and ``Annotated``.
     * ``at(v)`` (call, with a value) is a :class:`~triefocals.Focus` on ``v``: the
       value plus the identity location, typed from ``v``'s declared type, so
       ``(at(trips) / s / e).update(f, default=Totals(0, 0))`` returns the new
@@ -176,12 +177,10 @@ class _At:
             raise TypeError(f"at() takes a value to focus, not a path: got {v!r}. {_path_hint(v)} {meant_value}")
         return focus_root(v)
 
-    @overload
-    def __getitem__[T](self, tp: type[T], /) -> Lens[T, T]: ...
-    @overload
-    def __getitem__(self, tp: TypeAliasType, /) -> Lens[Any, Any]: ...
-    def __getitem__(self, tp: object, /) -> Lens[Any, Any]:
-        """``at[T]``: the identity ``Lens[T, T]`` over the type ``T``."""
+    def __getitem__[T](self, tp: TypeForm[T], /) -> Lens[T, T]:
+        """``at[T]``: the identity ``Lens[T, T]`` over the type form ``T`` (PEP 747
+        ``TypeForm``): a class, a generic alias, a PEP 695 or old-style alias, a union,
+        an ``Annotated`` form (``at[int | None]`` is ``Lens[int | None, int | None]``)."""
         return self._root(tp, "at[]")
 
     @overload
@@ -210,7 +209,7 @@ def path(p: PathLike, /) -> Lens[Any, Any]: ...
 @overload
 def path[T](p: PathLike, t: TypeAdapter[T], /) -> Lens[Any, T]: ...
 @overload
-def path[T](p: PathLike, t: type[T], /) -> Lens[Any, T]: ...
+def path[T](p: PathLike, t: TypeForm[T], /) -> Lens[Any, T]: ...
 # MISSING marks "no type passed" (None is a valid type form: NoneType).
 def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
     """Shorthand for ``at().path(p)``: a lens over a raw pydash path.
@@ -221,8 +220,9 @@ def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
     Planned (V5), ``NotImplementedError`` for now: ``path(p, T)`` narrows the focus to ``T``
     (``Lens[Any, T]``) with a strict pydantic runtime check, exactly like
     ``Lens.check``: ``get`` raises ``pydantic.ValidationError`` on a wrong type, ``has``
-    returns False, ``set``/``update`` validate the written value. ``T`` may be a
-    ``TypeAdapter[T]`` for unions and other forms mypy can't take as ``type[T]``.
+    returns False, ``set``/``update`` validate the written value. ``T`` is any type
+    form (PEP 747 ``TypeForm``: ``int | None``, a PEP 695 alias...) or a
+    ``TypeAdapter[T]``.
     The source stays ``Any``; use ``at[S].path(p, T)`` to keep it.
     """
     if t is MISSING:

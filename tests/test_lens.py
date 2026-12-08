@@ -294,7 +294,7 @@ def test_at_accepts_type_forms() -> None:
     assert at[Map[str, int]].root == Map[str, int]
     assert at[type(None)].root is type(None)
     lens = at[_State].key(1)
-    assert_type(at[_State], Lens[Any, Any])
+    assert_type(at[_State], Lens[Map[int, Inventory], Map[int, Inventory]])  # TypeForm: PEP 695 aliases typed
     assert lens.get(Map({1: Inventory(Map())})) == Inventory(Map())
 
 
@@ -323,7 +323,7 @@ def test_at_getitem_is_the_typed_identity() -> None:
     assert at[_State].key(1).get(Map({1: Inventory(Map())})) == Inventory(Map())
     assert_type(at[Map[str, int]], Lens[Map[str, int], Map[str, int]])
     assert_type(at[Map[str, int]] / "a", Lens[Map[str, int], int])
-    assert_type(at[_State], Lens[Any, Any])
+    assert_type(at[_State], Lens[Map[int, Inventory], Map[int, Inventory]])  # TypeForm: PEP 695 aliases typed
 
 
 @pytest.mark.parametrize("bad", ["grid", "a.b", 0, ["grid", 0]])

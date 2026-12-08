@@ -58,7 +58,7 @@ class Focus[S, A]:
     Each op is the lens op on ``obj``: ``f.get()`` is ``f.lens.get(f.obj)``,
     ``f.set(v)`` is ``f.lens.set(f.obj, v)``, and so on. ``S`` comes from the
     value's declared type, so a PEP 695 alias root is typed (``at(state) / uid`` on
-    ``state: State``), unlike ``at[State]``.
+    ``state: State``), as is ``at[State](state)``.
     """
 
     obj: S

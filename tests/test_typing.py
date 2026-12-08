@@ -8,7 +8,7 @@ accept a wrong call is caught.
 """
 
 import dataclasses
-from typing import Any, NamedTuple, assert_type
+from typing import Annotated, Any, NamedTuple, TypeAlias, assert_type
 
 from immutables import Map
 
@@ -166,11 +166,11 @@ type _AliasState = Map[int, Map[str, int]]
 
 
 def _at_forms_typing(trips: Trips, state: _AliasState, cls: type[Map[str, int]], anything: Any) -> None:  # pragma: no cover - mypy only
-    # brackets: a reusable lens over any T; a PEP 695 alias as a TYPE stays untyped
+    # brackets: a reusable lens over any type form T (TypeForm[T]): a PEP 695 alias is typed
     assert_type(at[Trips], Lens[Trips, Trips])
     assert_type(at[Trips] / "a" / "b", Lens[Trips, Totals])
     assert_type(at[cls], Lens[Map[str, int], Map[str, int]])
-    assert_type(at[_AliasState], Lens[Any, Any])
+    assert_type(at[_AliasState], Lens[Map[int, Map[str, int]], Map[int, Map[str, int]]])
     # parens with a value: a Focus typed from the value (the alias via a VALUE is typed)
     assert_type(at(trips), Focus[Trips, Trips])
     assert_type(at(state) / 1 / "x", Focus[_AliasState, int])
@@ -187,6 +187,29 @@ def _at_forms_typing(trips: Trips, state: _AliasState, cls: type[Map[str, int]],
     assert_type((at[Trips] / "a")(trips), Focus[Trips, Map[str, Totals]])
     assert_type((at[Trips] / "a" / "b")(trips).set(Totals(0, 0)), Trips)
     at[Trips]("not trips")  # type: ignore[arg-type]
+
+
+type _TfState = Map[int, Point]
+_OldAlias: TypeAlias = Map[int, str]  # noqa: UP040  # the old-style spelling is what is tested
+
+
+def _typeform_typing() -> None:  # pragma: no cover - mypy only
+    """at[...], .check(T) and .path(p, T) take a TypeForm[T] (triefocals-4az.86.7)."""
+    # PEP 695 aliases, unions and Annotated forms are typed
+    assert_type(at[_TfState], Lens[Map[int, Point], Map[int, Point]])
+    assert_type(at[_TfState] / 1, Lens[Map[int, Point], Point])
+    assert_type(at[int | None], Lens[int | None, int | None])
+    assert_type(at[Annotated[int, 0]], Lens[int, int])
+    # unchanged: classes, generic aliases, old-style aliases
+    assert_type(at[Map[int, str]], Lens[Map[int, str], Map[int, str]])
+    assert_type(at[_OldAlias], Lens[Map[int, str], Map[int, str]])
+    assert_type(at[Point], Lens[Point, Point])
+    # .check and .path take a TypeForm too
+    raw = at() // "a.b"
+    assert_type(raw.check(int | None), Lens[Any, int | None])
+    assert_type(raw.check(_TfState), Lens[Any, Map[int, Point]])
+    assert_type(at().path("a.b", int | None), Lens[Any, int | None])
+    assert_type(path("a.b", int | None), Lens[Any, int | None])
 
 
 def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy only

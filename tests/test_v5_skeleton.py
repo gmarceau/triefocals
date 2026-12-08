@@ -32,7 +32,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(at().path("a.b").check(int), Lens[Any, int])
     assert_type(at[Inventory].attr("counts").check(Map[str, int]), Lens[Inventory, Map[str, int]])
     assert_type(at[Inventory].check(Inventory), Lens[Inventory, Inventory])
-    # a TypeAdapter carries forms mypy can't take as type[T]
+    # a TypeAdapter is still accepted
     assert_type(at().path("a").check(TypeAdapter(int | None)), Lens[Any, int | None])
     lit: TypeAdapter[Literal["x", "y"]] = TypeAdapter(Literal["x", "y"])
     assert_type(at().path("a").check(lit), Lens[Any, Literal["x", "y"]])
@@ -59,11 +59,14 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(set_(m, counts, Map(a=1)), Map[str, Any])
     assert_type(update(inv, apples, lambda n: n * 2), Inventory)
 
+    # TypeForm[T] (triefocals-4az.86.7): unions without a TypeAdapter, and (PEP 747)
+    # a string forward reference too; its runtime resolution is V5's
+    assert_type(at().check(int | None), Lens[Any, int | None])
+    assert_type(at().path("a", int | None), Lens[Any, int | None])
+    assert_type(path("a", int | None), Lens[Any, int | None])
+    assert_type(at().check("int"), Lens[Any, int])
+
     # negatives
-    at().check(int | None)  # type: ignore[arg-type]  # unions: wrap in TypeAdapter
-    at().path("a", int | None)  # type: ignore[arg-type]
-    path("a", int | None)  # type: ignore[arg-type]
-    at().check("int")  # type: ignore[call-overload]  # no string forward refs
     at().check()  # type: ignore[call-overload]
     apples.set(inv, "s")  # type: ignore[arg-type]
     apples.update(inv, lambda n: str(n))  # type: ignore[arg-type, return-value]

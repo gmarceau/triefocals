@@ -52,10 +52,10 @@ Typing
   one: ``lens // p`` is ``lens.path(p)`` for a raw pydash path. A key that is itself
   an optic can't go through ``/`` (it composes); use ``.key`` for that.
 * ``.check(T)`` and ``.path(p, T)`` (V5, planned) narrow any focus to ``T`` and back that up
-  at runtime with a strict pydantic check (a ``Check`` step). ``T`` is a
-  ``type[T]``, or a ``TypeAdapter[T]`` for forms mypy can't take as ``type[T]``
-  (unions, ``Literal``, ``Annotated``...): ``.check(TypeAdapter(int | None))`` is a
-  ``Lens[S, int | None]``.
+  at runtime with a strict pydantic check (a ``Check`` step). ``T`` is any type
+  form (PEP 747 ``TypeForm[T]``: classes, unions, ``Literal``, ``Annotated``, PEP 695
+  aliases): ``.check(int | None)`` is a ``Lens[S, int | None]``. A ``TypeAdapter[T]``
+  is accepted too.
 * ``.each()``/``.filter(pred)``/``.reject(pred)`` (V6, planned) are self-typed like
   ``.key``/``.index``: on a ``Map[K, V]`` or ``tuple[V, ...]`` focus they return
   ``Traversal[S, V]``. ``filter``/``reject`` have two overloads per receiver:
@@ -79,6 +79,7 @@ from typing import TYPE_CHECKING, Any, Final, cast, overload
 from immutables import Map
 from pydantic import TypeAdapter
 from pydash import helpers as _pydash_helpers
+from typing_extensions import TypeForm
 
 from triefocals._engine import Ctx, collect, over
 from triefocals._forms import check_root, is_type_form
@@ -625,7 +626,7 @@ class Lens[S, A](_Optic):
     @overload
     def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Lens[S, T]: ...
     @overload
-    def path[T](self, p: PathLike, t: type[T], /) -> Lens[S, T]: ...
+    def path[T](self, p: PathLike, t: TypeForm[T], /) -> Lens[S, T]: ...
     # MISSING marks "no type passed" (None is a valid type form: NoneType).
     def path(self, p: PathLike, t: Any = MISSING, /) -> Lens[S, Any]:
         """Focus a raw pydash path below the current focus.
@@ -649,16 +650,16 @@ class Lens[S, A](_Optic):
     @overload
     def check[T](self, t: TypeAdapter[T], /) -> Lens[S, T]: ...
     @overload
-    def check[T](self, t: type[T], /) -> Lens[S, T]: ...
+    def check[T](self, t: TypeForm[T], /) -> Lens[S, T]: ...
     def check(self, t: Any, /) -> Lens[S, Any]:
         """Narrow the focus to ``T`` and enforce it at runtime: one ``Check`` step.
 
         Planned (V5): ``NotImplementedError`` for now.
 
         Works on any focus (typically ``Any`` from ``.path``/``.attr``/``at()``).
-        ``t`` is a type form (``int``, ``Map[str, int]``, a pydantic model, a
-        dataclass) or, for forms mypy can't take as ``type[T]`` (``int | None``,
-        ``Literal[...]``, ``Annotated[...]``), a ``TypeAdapter[T]``. The adapter is
+        ``t`` is a type form (PEP 747 ``TypeForm[T]``: ``int``, ``Map[str, int]``, a
+        pydantic model, a dataclass, ``int | None``, ``Literal[...]``,
+        ``Annotated[...]``, a PEP 695 alias) or a ``TypeAdapter[T]``. The adapter is
         built once per type form (``_pydantic.as_adapter``, LRU-cached), not per op.
 
         Validation is ``adapter.validate_python(v, strict=True)``: no coercion,
@@ -916,7 +917,7 @@ class Traversal[S, A](_Optic):
     @overload
     def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Traversal[S, T]: ...
     @overload
-    def path[T](self, p: PathLike, t: type[T], /) -> Traversal[S, T]: ...
+    def path[T](self, p: PathLike, t: TypeForm[T], /) -> Traversal[S, T]: ...
     def path(self, p: PathLike, t: Any = MISSING, /) -> Traversal[S, Any]:
         """:meth:`Lens.path` below every focus; ``path(p, T)`` adds a ``Check``."""
         raise NotImplementedError
@@ -926,7 +927,7 @@ class Traversal[S, A](_Optic):
     @overload
     def check[T](self, t: TypeAdapter[T], /) -> Traversal[S, T]: ...
     @overload
-    def check[T](self, t: type[T], /) -> Traversal[S, T]: ...
+    def check[T](self, t: TypeForm[T], /) -> Traversal[S, T]: ...
     def check(self, t: Any, /) -> Traversal[S, Any]:
         """:meth:`Lens.check` on every focus: ``get`` raises on the first invalid
         focus; ``has`` counts invalid foci as missing; writes validate per focus."""
