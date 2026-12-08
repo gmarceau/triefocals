@@ -1,0 +1,44 @@
+diff --git a/src/triefocals/_focus.py b/src/triefocals/_focus.py
+index 0d1bb3d..8d8cdfd 100644
+--- a/src/triefocals/_focus.py
++++ b/src/triefocals/_focus.py
+@@ -265,7 +265,7 @@ class Focus[S, A]:
+         """:meth:`Lens.field`: what ``f`` reads, recorded at build time."""
+         return Focus(self.obj, self.lens.field(f))
+ 
+-    def attr(self, name: str) -> Focus[S, Any]:
++    def attr(self, name: str) -> Focus[Any, Any]:
+         """:meth:`Lens.attr`: attribute ``name`` (untyped)."""
+         return Focus(self.obj, self.lens.attr(name))
+ 
+diff --git a/src/triefocals/_optics.py b/src/triefocals/_optics.py
+index 277c89c..6551a13 100644
+--- a/src/triefocals/_optics.py
++++ b/src/triefocals/_optics.py
+@@ -609,7 +609,7 @@ class Lens[S, A](_Optic):
+ 
+     # ---- untyped builders
+ 
+-    def attr(self, name: str) -> Lens[S, Any]:
++    def attr(self, name: str) -> Lens[Any, Any]:
+         """Focus attribute ``name`` (untyped: the focus is ``Any``).
+ 
+         One ``Prop(name)`` step: reads dispatch like ``pydash.get`` (item first on
+@@ -619,7 +619,7 @@ class Lens[S, A](_Optic):
+         declared type (``Rec()`` when every field has a default), otherwise a write
+         through it raises ``KeyError``.
+         """
+-        return cast("Lens[S, Any]", self._extend(Prop(name, record=True)))
++        return cast("Lens[Any, Any]", self._extend(Prop(name, record=True)))
+ 
+     @overload
+     def path(self, p: PathLike, /) -> Lens[Any, Any]: ...
+@@ -908,7 +908,7 @@ class Traversal[S, A](_Optic):
+ 
+     # ---- untyped builders
+ 
+-    def attr(self, name: str) -> Traversal[S, Any]:
++    def attr(self, name: str) -> Traversal[Any, Any]:
+         """:meth:`Lens.attr` below every focus (untyped)."""
+         raise NotImplementedError
+ 

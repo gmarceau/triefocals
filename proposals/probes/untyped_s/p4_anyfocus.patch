@@ -1,0 +1,62 @@
+diff --git a/src/triefocals/_focus.py b/src/triefocals/_focus.py
+index 0d1bb3d..0b9696c 100644
+--- a/src/triefocals/_focus.py
++++ b/src/triefocals/_focus.py
+@@ -27,7 +27,7 @@ from __future__ import annotations
+ 
+ import dataclasses
+ from collections.abc import Callable, Hashable
+-from typing import Any, cast, overload
++from typing import Never, Any, cast, overload
+ 
+ from immutables import Map
+ 
+@@ -217,6 +217,8 @@ class Focus[S, A]:
+     @overload
+     def __truediv__[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
+     @overload
++    def __truediv__(self: Focus[S, Never], other: object) -> Focus[Any, Any]: ...
++    @overload
+     def __truediv__[K, V](self: Focus[S, Map[K, V]], other: K) -> Focus[S, V]: ...
+     @overload
+     def __truediv__[E](self: Focus[S, tuple[E, ...]], other: int) -> Focus[S, E]: ...
+@@ -244,6 +246,8 @@ class Focus[S, A]:
+ 
+     # ---- builders (the Lens builders, rebound)
+ 
++    @overload
++    def getitem(self: Focus[S, Never], k: object) -> Focus[Any, Any]: ...
+     @overload
+     def getitem[K, V](self: Focus[S, Map[K, V]], k: K) -> Focus[S, V]: ...
+     @overload
+diff --git a/src/triefocals/_optics.py b/src/triefocals/_optics.py
+index 277c89c..95b8b8a 100644
+--- a/src/triefocals/_optics.py
++++ b/src/triefocals/_optics.py
+@@ -74,7 +74,7 @@ from __future__ import annotations
+ 
+ import dataclasses
+ from collections.abc import Callable, Hashable
+-from typing import TYPE_CHECKING, Any, Final, cast, overload
++from typing import Never, TYPE_CHECKING, Any, Final, cast, overload
+ 
+ from immutables import Map
+ from pydantic import TypeAdapter
+@@ -429,6 +429,8 @@ class Lens[S, A](_Optic):
+     @overload
+     def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...  # type: ignore[overload-overlap]
+     @overload
++    def __truediv__(self: Lens[S, Never], k: object) -> Lens[Any, Any]: ...
++    @overload
+     def __truediv__[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
+     @overload
+     def __truediv__[E](self: Lens[S, tuple[E, ...]], i: int) -> Lens[S, E]: ...
+@@ -481,6 +483,8 @@ class Lens[S, A](_Optic):
+ 
+     # ---- typed builders (self-typed: only on Map / tuple foci)
+ 
++    @overload
++    def getitem(self: Lens[S, Never], k: object) -> Lens[Any, Any]: ...
+     @overload
+     def getitem[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
+     @overload

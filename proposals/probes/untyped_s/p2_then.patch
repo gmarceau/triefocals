@@ -1,0 +1,95 @@
+diff --git a/src/triefocals/_focus.py b/src/triefocals/_focus.py
+index 0d1bb3d..62301bb 100644
+--- a/src/triefocals/_focus.py
++++ b/src/triefocals/_focus.py
+@@ -27,7 +27,7 @@ from __future__ import annotations
+ 
+ import dataclasses
+ from collections.abc import Callable, Hashable
+-from typing import Any, cast, overload
++from typing import Never, Any, cast, overload
+ 
+ from immutables import Map
+ 
+@@ -214,6 +214,8 @@ class Focus[S, A]:
+ 
+     # ---- operators (the Lens operators, rebound)
+ 
++    @overload
++    def __truediv__[B](self, other: Lens[Never, B]) -> Focus[Any, B]: ...
+     @overload
+     def __truediv__[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
+     @overload
+@@ -273,7 +275,11 @@ class Focus[S, A]:
+         """:meth:`Lens.path`: a raw pydash path (untyped), same as ``//``."""
+         return Focus(self.obj, self.lens.path(p))
+ 
+-    def then[B](self, other: Lens[A, B]) -> Focus[S, B]:
++    @overload
++    def then[B](self, other: Lens[Never, B]) -> Focus[Any, B]: ...
++    @overload
++    def then[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
++    def then(self, other: Lens[Any, Any]) -> Focus[Any, Any]:
+         """:meth:`Lens.then`: compose an unbound lens, same as ``/``."""
+         return Focus(self.obj, self.lens.then(other))
+ 
+diff --git a/src/triefocals/_optics.py b/src/triefocals/_optics.py
+index 277c89c..41f71c8 100644
+--- a/src/triefocals/_optics.py
++++ b/src/triefocals/_optics.py
+@@ -74,7 +74,7 @@ from __future__ import annotations
+ 
+ import dataclasses
+ from collections.abc import Callable, Hashable
+-from typing import TYPE_CHECKING, Any, Final, cast, overload
++from typing import Never, TYPE_CHECKING, Any, Final, cast, overload
+ 
+ from immutables import Map
+ from pydantic import TypeAdapter
+@@ -382,11 +382,13 @@ class Lens[S, A](_Optic):
+ 
+     # ---- composition
+ 
++    @overload
++    def then[B](self, other: Lens[Never, B]) -> Lens[Any, B]: ...
+     @overload
+     def then[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
+     @overload
+     def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+-    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Lens[S, Any] | Traversal[S, Any]:
++    def then(self, other: Lens[Any, Any] | Traversal[A, Any]) -> Lens[Any, Any] | Traversal[S, Any]:
+         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
+ 
+         Associative; ``at()`` / ``at[T]`` (no steps) is the identity. A lens then a
+@@ -424,6 +426,8 @@ class Lens[S, A](_Optic):
+ 
+         return Focus(v, self)
+ 
++    @overload
++    def __truediv__[B](self, other: Lens[Never, B]) -> Lens[Any, B]: ...
+     @overload
+     def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
+     @overload
+@@ -813,17 +817,21 @@ class Traversal[S, A](_Optic):
+ 
+     # ---- composition
+ 
++    @overload
++    def then[B](self, other: Lens[Never, B]) -> Traversal[Any, B]: ...
+     @overload
+     def then[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
+     @overload
+     def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
+-    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
++    def then(self, other: Lens[Any, Any] | Traversal[A, Any]) -> Traversal[Any, Any]:
+         """``self`` followed by ``other`` (a lens or a traversal): always a traversal.
+ 
+         Steps concatenated, ``self.root`` kept, associative.
+         """
+         raise NotImplementedError
+ 
++    @overload
++    def __truediv__[B](self, other: Lens[Never, B]) -> Traversal[Any, B]: ...
+     @overload
+     def __truediv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
+     @overload
