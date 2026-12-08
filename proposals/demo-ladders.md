@@ -2,7 +2,7 @@
 
 Proposal note (proposals/); nothing in `src/`, `tests/` or `examples/` changes. A pitch
 format for the `examples/` vertical: each demo is an interesting problem in its own right,
-and the library only shows up in the last rung, as the cheapest way to get the correctness
+and the library shows up only in the last rung, as the cheapest way to get the correctness
 argument.
 
 ## The chassis
@@ -25,7 +25,7 @@ Writing rules (gmarceau, 2026-12):
 - The register is SICP/HTDP shared delight: no gotcha titles, no "X is a lie"; honest trades
   are stated inside the demo (when the pure version loses α or constants, it says so).
 - Rung 4 also carries an executable check: the laws as property tests (the repo's
-  QuickCheck-style suite style), so the sketch and the check agree in public.
+  QuickCheck-style suite), so the sketch and the check agree in public.
 - The demos double as friction generators: rung 4 exercises paths / merge / omit / pop under
   real domain constraints, feeding `examples/leetcode/FINDINGS.md`-style notes.
 
@@ -44,7 +44,7 @@ exact cover. Knuth answered it by inventing mutation machinery (Dancing Links, 2
   the invariant *uncover is the exact inverse of cover, in reverse order*, under any
   interleaving of heuristic choices — the one every draft gets subtly wrong. (The
   choose-the-smallest-column heuristic is speed, not correctness.)
-- value world: the search world is a value: backtracking is `pop`; columns are Maps; search
+- value world: the search world is a value — backtracking is `pop`; columns are Maps; search
   is a pure recursion. Proof: induction on the search tree, two lines. Big-O: same search
   tree. The punchline the demo gets to *enjoy*: DLX still wins constants — exactly because
   the mutation existed only to make undo cheap, and undo is free now.
@@ -59,7 +59,7 @@ enough to ship with a flaw and a published correction. It runs under every reade
 - clever mutation: incremental marking with write barriers holding the **tri-color
   invariant** (no unshaded edge from black to white) while the mutator keeps moving — the
   field's legendary proof; cited, not re-derived.
-- value world: collect from a snapshot: `mark` is the reachability fixpoint over an immutable
+- value world: collect from a snapshot — `mark` is the reachability fixpoint over an immutable
   graph (a pure function), `sweep` is one `omit` of the unmarked keys. Proof: one line — the
   fixpoint *defines* reachability. Big-O: one walk, O(V+E); floating objects cannot hide
   because the heap never moves under the collector's feet.
@@ -75,7 +75,7 @@ is defined by the inverse of the fastest-growing function anybody has named.
   celebrated analysis; the level bookkeeping is a chapter, and the fullest bound is a paper
   of its own (Tarjan–van Leeuwen).
 - value world: rank-forest in a Map, immutable `find`. Proof: roots are data; a find path is
-  bounded by max rank, and rank ≥ log n — three sentences, **worst-case**, not amortized.
+  bounded by max rank, and rank ≤ log n — three sentences, **worst-case**, not amortized.
   Stated plainly: α is out of reach without compression, and compression is a mutation trick
   by nature. The pure world pays in proof, the mutating world pays in α.
 
@@ -103,7 +103,7 @@ analysis in CLRS (potential Φ = trees + 2·marks; cascading cuts) and notably b
 - fine: binary heap — O(log n), moderate proof.
 - clever mutation: Fibonacci heap — the decrease-key shortcut, costed by the potential
   argument.
-- value world: leftist heap (Okasaki ch. 3): the entire ADT is one pure `merge`; correctness
+- value world: leftist heap (Okasaki ch. 3) — the entire ADT is one pure `merge`; correctness
   is two structural inductions (heap order inherited; the rank invariant caps the right
   spine at log n); O(log n) **worst-case** — a guarantee the clever one never offers. The
   shortcut that needed a potential function turns out to be unneeded.
@@ -174,7 +174,7 @@ clean proof for years (Sleator–Tarjan's "electronic coins").
 ## Batch two — startup-shaped, concurrency-first, recent vintage
 
 Chosen for (a) workplace relatability for non-CS colleagues, (b) concurrency where the
-value-world version is the natural fix, (c) recent-vintage algorithms rather than textbook
+value-world version is the natural fix, and (c) recent-vintage algorithms rather than textbook
 classics.
 
 ### A. Shapes a startup person recognizes
@@ -197,14 +197,14 @@ bias-corrected HLL++ variant, Heule et al. 2013, ships in modern analytics engin
 #### A2. "Did we already email you?" (one-sided membership, Bloom family)
 
 Lure: dedupe gates outreach, retries, webhooks. Mutation is where the proofs go limp:
-replacement, delete, counter saturation.
+replacement, deletes, counter saturation.
 
 - naive: scan the send log.
 - fine: exact set — right answer, RAM proportional to the list.
-- clever mutation: counting counters with deletes — saturation makes the FP story
+- clever mutation: counting filters with deletes — saturation makes the FP story
   unpromisable; the "we redeployed and the FP rate drifted" war story.
-- value world: the filter is data: each request sees a consistent snapshot; the modern
-  replacement, the xor filter (Graf–Lemire, 2019), beats Bloom in space and speed and its
+- value world: the filter is data — each request sees a consistent snapshot; the modern
+  replacement, the xor filter (Graf–Lemire, 2019), beats Bloom in space and speed, and its
   construction is binary linear algebra — stated as math, checked once.
 
 #### A3. "Your A/B test is lying to you" (multi-armed bandits)
@@ -228,9 +228,9 @@ the theory; the pain is that deployments get the monotonicity laws subtly wrong.
 
 - naive: last-write-wins per field — eats edits, looks fine locally.
 - fine: locks — retry-after-30s, editor freezes everyone's typing.
-- clever mutation: a full CRDT stack with delta states — the monotonicity laws hold in the
+- clever mutation: a full CRDT stack with delta states — the monotonicity laws hold under the
   paper's assumptions and break in the deployment's result types.
-- value world: every editor holds a snapshot; merge is a pure three-way op on hierarchy —
+- value world: every editor holds a snapshot; merge is a pure three-way op on the hierarchy —
   the same associativity/commutativity/idempotence laws the repo property-tests today
   (`tests/properties/test_merge_laws.py`). The punchline: this demo *is* the library.
 
@@ -255,8 +255,8 @@ answer; reclamation under re-marked pointers (the ABA problem) is the hard theor
 - fine: striped locks — the convoy tax.
 - clever mutation: lock-free table with hazard pointers / epoch reclamation — ABA and
   reclamation safety are the celebrated hard proofs.
-- value world: readers bind an immutable version to the end; the update swaps one Map.
-  "ABA cannot exist because the object never changes." The HAMT pays for it already.
+- value world: readers hold an immutable version to the end; the update swaps one Map.
+  "ABA cannot exist because the object never changes." The HAMT already pays for it.
 
 #### B4. "The leaderboard that never blocks" (lock-free order statistics)
 
@@ -279,10 +279,10 @@ documented run-merge invariant; fixed in Java and CPython the same year.
 - naive: insertion sort — O(n²), plain.
 - fine: merge sort — trivial.
 - clever mutation: the merged-run stack with invariants (A > B + C) — the choreography that
-  took twenty years to get subtly wrong and a verifier to catch.
+  stayed subtly wrong for twenty years and took a verifier to catch.
 - value world: the merge plan is data: run-stack invariants *checked* as a property test,
   with run lengths enumerated small enough to force the counterexample. Honest note: not
-  faster; prove-transparent.
+  faster; proof-transparent.
 
 #### C2. "Which hub serves this address?" (Voronoi/Delaunay)
 
@@ -323,8 +323,8 @@ sample counts.
 - clever mutation: the RRT* rewire loop — rewiring is what buys asymptotic optimality; the
   proof must survive it.
 - value world: every search iteration is a value; forking a planner is cheap; the
-  collision-freedom induction is tree-data. Honest: the proof win is modest; the win is
-  branching experiments.
+  collision-freedom induction runs on tree data. Honest note: the proof win is modest; the
+  real win is branching experiments.
 
 ## Batch three — full ladders
 
@@ -387,7 +387,7 @@ resolution — whose papers the old hand can name on sight.
 - clever mutation: stale-while-revalidate + in-flight dedup + optimistic writes with
   rollback + TTL GC — coherence by hand; every new mutation call site re-answers the same
   fuzzy questions (rollback composition, retry storms, GC vs pending write).
-- value world: cache and pending layer as data: pending writes are a fold of accepted ops,
+- value world: cache and pending layer as data — pending writes are a fold of accepted ops,
   server truth merges purely, rollback drops a world, per-key GC is one `omit`; the rung
   lands on batch-two's laws verbatim — merge laws (B1), idempotent keys (B2),
   version-swap reads (B3).
@@ -440,15 +440,15 @@ Lure: plan for a blimp under drift, a differential-drive robot, a kinodynamic po
 systems where point-state sampling and "how far did we get" metrics behave badly. Ladd &
 Kavraki's answer (Algorithmic Foundations of Robotics VI, 2005) keeps the probabilistic
 completeness guarantee but puts the dice only in path generation: scheduling, coverage
-bookkeeping and the subdivision itself are deterministic. This is the demo to honor Ladd
-with: visual, and its shape (deterministic scheduling, deterministic-vs-random bookkeeping)
+bookkeeping, and the subdivision itself are deterministic. This is the demo to honor Ladd
+with: it is visual, and its shape (deterministic scheduling, deterministic-vs-random bookkeeping)
 arrives nearly as a four-rung ladder.
 
 - naive: resolution-complete grid over the state space — by-construction correct,
   exponential in dimension, and *wrong under resolution* (a too-coarse grid misses the
   passage); "it must be fine enough" is a circular argument.
 - fine: RRT — probabilistically complete, but the paper opens with why it strains: milestone
-  placement, metric sensitivity, and coverage estimation bite with dynamics. Rung-2's proof
+  placement, metric sensitivity, and coverage estimation bite with dynamics. Rung 2's proof
   story is "complete in the limit", and its practical meaning ("usually works") remains
   unformalized everywhere.
 - clever mutation: **PDST-EXPLORE** — represent samples as *path segments* (regions, not
@@ -456,7 +456,7 @@ arrives nearly as a four-rung ladder.
   exploration with a *deterministic update schedule*; randomness is demoted to path
   generation only. The named hard rung: a probabilistic-completeness proof that assumes
   very little about the system — along with the negative-space argument (why the earlier
-  families were metric-misled), which the paper hands over on a plate.
+  families were metric-misled), which the paper serves up on a plate.
 - value world: the subdivision tree is literally a Map trie — cell paths, coverage and
   subdivision estimates stored as data; coverage bookkeeping is a fold; with a
   deterministic schedule, a planner run is a pure function of `(world, seed, schedule)`,
@@ -467,17 +467,15 @@ arrives nearly as a four-rung ladder.
   demonstration of the mechanism is the mechanism).
 - honest note: the paper runs it on planar kinodynamic point robots, differential-drive,
   and blimp-like robots — so the demo's vehicle list is the paper's, not invented.
-- honest note: the paper runs it on planar kinodynamic point robots, differential-drive,
-  and blimp-like robots — so the demo's vehicle list is the paper's, not invented.
 
 ### 10. "Why the roadmap found a path" (Measure Theoretic Analysis, 2004)
 
 Lure: probabilistic roadmaps look like hammering nails in the dark — they succeed ~99% of
-the time and nobody sketches why. The paper notes the answer: the failure probability is
+the time and nobody sketches why. The paper supplies the answer: the failure probability is
 controlled by the *measure* of the clearance tube around the true path.
 
 - naive: precompute all pair-collision checks — exact-connectivity census; big-O absurd,
-  correctness obvious; the rung the demo mocks to open.
+  correctness obvious; the rung the demo opens by mocking.
 - fine: PRM with the folklore heuristics (sample count = fudge factor per environment) —
   works, argued by habit, usually.
 - clever mutation: the **measure-theoretic analysis** (Ladd & Kavraki, IEEE TRA 2004) —
@@ -487,12 +485,12 @@ controlled by the *measure* of the clearance tube around the true path.
   cite the paper; don't re-derive it in the demo.)
 - value world: every roadmap edge carries a **clearance certificate** as data (waypoint
   chain, margins at each waypoint); "is this path safe?" is a *pure function* of (path,
-  world) — recomputed against the certificate, not remembered; analysis forks and
-  robot-teams sharing roadmaps reuse every unchanged certificate.
-- punchline: rung-3's proof is a published theorem; rung-4's proof is "check the
+  world) — recomputed against the certificate, not remembered; analysis forks, and
+  robot teams sharing roadmaps reuse every unchanged certificate.
+- punchline: rung 3's proof is a published theorem; rung 4's proof is "check the
   certificate" — two lines of code on data we already trust.
 - honest note: certificates cost extra collision checks at roadmap build (a constant per
-  edge). The payoff buys the argument, not speed — the correctness claim becomes data.
+  edge). The payoff is the argument, not speed — the correctness claim becomes data.
 
 ## Back-burner (earlier brainstorm rounds)
 
