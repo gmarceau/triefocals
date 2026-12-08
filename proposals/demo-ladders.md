@@ -417,9 +417,17 @@ resolution — whose papers the old hand can name on sight.
   planning via SRT (T-RO, 2005), and knot untangling by motion planning (IJRR, 2004). He
   became a Michigan EECS assistant professor (2007) and died young; Rice's Ken Kennedy
   Institute awards the Andrew Ladd Memorial Fellowship in his name. The deterministic
-  sampling that followed the PRM era (state lattices, quasi-random sequences) is the
-  counter-chapter; gmarceau's note that Ladd's own late work turned to deterministic
-  "fractal" planning is on record as a lead, awaiting a citable source.
+  turn is Ladd's own, confirmed by citation: "Fast Tree-Based Exploration of State Space
+  for Robots with Dynamics" (Algorithmic Foundations of Robotics VI, 2005) — the
+  PDST-EXPLORE planner: samples as *path segments* rather than point states, coverage
+  estimated by *non-uniform subdivisions* of the state space, exploration driven by a
+  deterministic update schedule with randomized path generation, and a
+  probabilistic-completeness proof that assumes very little about the robot
+  (kavrakilab.org/publications/ladd-kavraki2005fast-tree-based-exploration.html). It is
+  demo-shaped almost as written: lattice/grid planner → RRT → PDST-EXPLORE → the
+  subdivision tree as a Map with coverage as a fold. (The "fractal" word was gmarceau's
+  for the self-similar subdivision; the paper's term is "non-uniform subdivisions".)
+  gmarceau is acknowledged in the lab's MOBICOM 2004 paper on 802.11 localization.
 
 ## Back-burner (earlier brainstorm rounds)
 
