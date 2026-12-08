@@ -12,6 +12,7 @@ design and must pass when the bead is done.
 | `triefocals-4az.86.8` one `TypeForm` marker for `at(T)` | `probes/creation/probe_runtime.py` (`at(T)` still raises) | `gate_4az86_8_typing.py` |
 | `triefocals-4az.86.9` runtime guards (after .6) | `uv run python proposals/probes/gates/gate_4az86_9.py` | — |
 | `triefocals-4az.86.11` untyped writes | — (DList: LC tests + `task check`) | `gate_4az86_11_typing.py` |
+| `triefocals-4az.86.27` TypedDict key removal through an erased form | `uv run python proposals/probes/gates/gate_4az86_27.py` (runs mypy on `gate_4az86_27_cases.py` itself) | — |
 
 Run from the repo root (the runtime gates import `_gate` from this directory, so run
 them as `uv run python proposals/probes/gates/<file>`). Static gates use `# type:
