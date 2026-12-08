@@ -652,6 +652,29 @@ value filled in (`f.get()` is `f.lens.get(f.obj)`, and `f.pop()` returns
 `(value, new_v)`). A `Focus` keeps the value it was built from, so after a write
 build a new one from the new value.
 
+`at(v)` creates missing levels from `type(v)`. For a record that is its full
+declaration, but for a `Map` or `tuple` it is the bare family, so an `int` step
+below it can't tell a `Map[int, V]` from a tuple. To give the full type, call a
+lens on the value: `at[T](v)` is a `Focus` on `v` whose type is `T` (mypy
+checks that `v` is a `T`). Any lens binds the same way, so a reusable lens can
+also be used in place:
+
+```python
+from immutables import Map
+
+from triefocals import at
+
+type Rows = Map[str, Map[int, str]]
+rows: Rows = Map()
+
+rows = (at[Rows](rows) / "a" / 0).set("x")  # creates the Map[int, str] level
+assert rows == Map(a=Map({0: "x"}))
+
+cell = at[Rows] / "a" / 1
+rows = cell(rows).set("y")  # same as cell.set(rows, "y")
+assert rows == Map(a=Map({0: "x", 1: "y"}))
+```
+
 `at(v)` takes a value, never a type (spell that `at[T]`) or a path (spell that
 `at // p`). Both raise `TypeError`. Because `at("grid")` is such an easy slip
 for `at // "grid"`, a `str`, `int` or `list` argument is read as a misspelled

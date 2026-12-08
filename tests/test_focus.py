@@ -409,3 +409,37 @@ def test_raw_paths_still_create_maps_like_pydash() -> None:
 
 def test_focus_repr_spells_attribute_steps_as_attr() -> None:
     assert repr((at(R) / "b").field(lambda r: r.x)) == "at(Map({'a': Rec(x=immutables.Map({'k': 1}))})).key('b').attr('x')"
+
+
+# ---- Lens.__call__: at[T](v) binds a value to any lens (triefocals-4az.86.6, Q2)
+
+_MM = Map[str, Map[int, str]]
+
+
+def test_bound_lens_is_a_focus_on_the_value() -> None:
+    m: _MM = Map(a=Map({0: "x"}))
+    f = at[_MM](m)
+    assert isinstance(f, Focus) and f.obj is m and f.lens == at[_MM]
+    assert f.get() is m
+    assert (at[_MM](m) / "a" / 0).get() == "x"
+
+
+def test_bound_lens_keeps_its_steps_and_root() -> None:
+    leg = at[Map[str, Map[str, int]]] / "a" / "b"
+    f = leg(Map(a=Map(b=2)))
+    assert f.lens is leg and f.lens.root == Map[str, Map[str, int]]
+    assert f.get() == 2
+    assert leg(Map()).set(1) == leg.set(Map(), 1) == Map(a=Map(b=1))
+    assert leg(Map()).update(lambda n: n + 1, default=0) == Map(a=Map(b=1))
+
+
+def test_bound_form_drives_creation_where_type_v_cannot() -> None:
+    """An un-hinted int ``/`` with no form refuses (Q1); ``at[T](v)`` carries ``T``."""
+    empty: Map[str, Any] = Map()
+    with pytest.raises(KeyError):
+        (at(empty) / "a" / 0).set("x")
+    assert (at[_MM](Map()) / "a" / 0).set("x") == Map(a=Map({0: "x"}))
+
+
+def test_bound_focus_repr_prints_the_value_as_root() -> None:
+    assert repr(at[_MM](Map()) / "a") == "at(Map()).key('a')"

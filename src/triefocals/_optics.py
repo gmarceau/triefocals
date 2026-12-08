@@ -74,7 +74,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Hashable
-from typing import Any, Final, cast, overload
+from typing import TYPE_CHECKING, Any, Final, cast, overload
 
 from immutables import Map
 from pydantic import TypeAdapter
@@ -86,6 +86,9 @@ from triefocals._sentinel import DELETE, MISSING, NO_DEFAULT
 from triefocals._record import record
 from triefocals._repr import render_optic
 from triefocals._steps import Check, Custom, Prop, Shorthand, Step
+
+if TYPE_CHECKING:
+    from triefocals._focus import Focus
 
 __all__ = ["Lens", "Traversal"]
 
@@ -391,6 +394,23 @@ class Lens[S, A](_Optic):
         if isinstance(other, Traversal):
             raise NotImplementedError
         return cast("Lens[S, Any]", self._extend(*other.steps))
+
+    def __call__(self, v: S) -> Focus[S, A]:
+        """This lens bound to the value ``v``: a :class:`~triefocals.Focus` on ``v``.
+
+        ``at[T](v)`` is a ``Focus[T, T]`` whose form is ``T`` (not ``type(v)``, as
+        for ``at(v)``), so writes through missing levels create the empty values
+        ``T`` declares (sound-creation.md Q2). Any lens binds the same way, its
+        ``root`` kept as the form::
+
+            leg = at[Trips] / s / e
+            leg(trips).update(add, default=T0)     # == leg.update(trips, add, default=T0)
+
+        mypy checks ``v: S``, which is what makes ``root`` a sound form for ``v``.
+        """
+        from triefocals._focus import Focus  # _focus imports this module
+
+        return Focus(v, self)
 
     @overload
     def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...

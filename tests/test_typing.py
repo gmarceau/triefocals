@@ -182,6 +182,11 @@ def _at_forms_typing(trips: Trips, state: _AliasState, cls: type[Map[str, int]],
     assert_type(at(Trips), UseAtBracketsForAType)
     at(Trips) / "a"  # type: ignore[operator]
     at(Trips).get(trips)  # type: ignore[attr-defined]
+    # a lens called on a value binds it: a Focus whose form is the lens root T
+    assert_type(at[Trips](trips), Focus[Trips, Trips])
+    assert_type((at[Trips] / "a")(trips), Focus[Trips, Map[str, Totals]])
+    assert_type((at[Trips] / "a" / "b")(trips).set(Totals(0, 0)), Trips)
+    at[Trips]("not trips")  # type: ignore[arg-type]
 
 
 def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy only
