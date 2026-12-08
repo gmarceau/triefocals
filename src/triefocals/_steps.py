@@ -166,6 +166,15 @@ class Prop:
     ``IndexError``. Excluded from equality and hashing, like ``Lens.root``, so
     ``path("a") == at().key("a")`` and repr is unchanged."""
 
+    unhinted: bool = field(default=False, compare=False)
+    """True iff the step is un-hinted (``/ k``, ``.getitem(k)``): it types on both
+    ``Map[K, V]`` and ``tuple[E, ...]``, so its name doesn't say which family a
+    missing parent is. Without a form (``_forms.create``) a non-int key creates
+    ``Map()`` and an int key raises ``KeyError`` (an int fits both families); the
+    hinted ``.key``/``.index`` create ``Map()``/``()`` (sound-creation.md Q1).
+    Excluded from equality and hashing, like ``raw``, so ``at() / "a" ==
+    at().key("a")``."""
+
     transparent: ClassVar[bool] = False
 
     def focus(self, obj: object) -> Iterator[object]:

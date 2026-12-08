@@ -216,9 +216,12 @@ class Focus[S, A]:
     def __truediv__[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
     @overload
     def __truediv__[K, V](self: Focus[S, Map[K, V]], other: K) -> Focus[S, V]: ...
+    @overload
+    def __truediv__[E](self: Focus[S, tuple[E, ...]], other: int) -> Focus[S, E]: ...
     def __truediv__(self, other: object) -> Focus[S, Any]:
-        """``f / lens`` composes (``lens.then``); ``f / k`` steps into one exact Map
-        key (``lens.key(k)``, never parsed), typed on a ``Map[K, V]`` focus.
+        """``f / lens`` composes (``lens.then``); ``f / k`` steps into one exact item
+        (``lens.getitem(k)``, never parsed), typed on a ``Map[K, V]`` or
+        ``tuple[E, ...]`` focus. Un-hinted: see :meth:`Lens.__truediv__`.
 
         A ``Traversal`` on the right is a bound traversal (``FocusEach``), which
         arrives with V6: ``NotImplementedError`` until then.
@@ -238,6 +241,15 @@ class Focus[S, A]:
         )
 
     # ---- builders (the Lens builders, rebound)
+
+    @overload
+    def getitem[K, V](self: Focus[S, Map[K, V]], k: K) -> Focus[S, V]: ...
+    @overload
+    def getitem[E](self: Focus[S, tuple[E, ...]], k: int) -> Focus[S, E]: ...
+    def getitem(self, k: Hashable) -> Focus[S, Any]:
+        """:meth:`Lens.getitem`: one item of a Map or tuple focus, same as ``/ k``."""
+        lens: Any = self.lens
+        return Focus(self.obj, lens.getitem(k))
 
     def key[K, V](self: Focus[S, Map[K, V]], k: K) -> Focus[S, V]:
         """:meth:`Lens.key`: one exact key (also for a key that is itself an optic)."""

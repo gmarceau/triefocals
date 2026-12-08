@@ -5,10 +5,14 @@
 
 * ``at[T]`` roots: ``at[T] / k / ...`` (and ``(at(s) / k / ...).lens``, whose root is
   ``type(s)``) pass ``check_laws`` for every ``T`` in a small set of type forms;
-* ``/ k`` with ``int`` Map keys: every path holds at least one ``int`` key, reached
-  through ``/`` (never through the int-key fallback: ``"0"`` is not a generated key);
+* ``int`` Map keys: every path holds at least one ``int`` key (never through the
+  int-key fallback: ``"0"`` is not a generated key);
 * a ``Lens.of`` step composed by ``/`` at any position of the chain (mid-chain
   included), the step mimicking ``.key(k)`` (``test_at_forms.of_key``).
+
+A ``str`` key steps with ``/ k`` and an ``int`` key with the hinted ``.key(k)``
+(:func:`step`): ``/`` with an int key can't tell a ``Map[int, V]`` from a tuple, so
+without a form it refuses to create a missing parent (sound-creation.md Q1).
 
 Data is ``test_at_forms``' Map trees with ``str`` and ``int`` keys, and ``/ k`` only
 ever steps from a Map (or ``None``/missing) focus: ``/`` on tuple or record foci is
@@ -35,6 +39,11 @@ FOCUS_VALUES: st.SearchStrategy[Any] = st.one_of(
 PAIRS: st.SearchStrategy[list[Any]] = st.lists(FOCUS_VALUES, min_size=2, max_size=2, unique_by=repr).filter(
     lambda ab: ab[0] != ab[1]
 )
+
+
+def step(x: Any, k: Key) -> Any:
+    """``x / k`` for a ``str`` key, ``x.key(k)`` for an ``int`` Map key (Q1)."""
+    return x.key(k) if isinstance(k, int) else x / k
 
 
 @st.composite
@@ -84,20 +93,20 @@ def test_check_laws_on_typed_roots(data: st.DataObject, t: Any, via_focus: bool,
     if via_focus:
         f: Focus[Any, Any] = at(s)
         for k in keys:
-            f = f / k
+            f = step(f, k)
         assert f.obj is s
         lens = f.lens
         assert lens.root is Map
     else:
         lens = at[t]
         for k in keys:
-            lens = lens / k
+            lens = step(lens, k)
         assert lens.root is t
     run_check_laws(lens, s, keys, *ab)
 
 
 @given(st.data(), PAIRS)
-def test_check_laws_on_slash_int_map_keys(data: st.DataObject, ab: list[Any]) -> None:
+def test_check_laws_on_int_map_keys(data: st.DataObject, ab: list[Any]) -> None:
     s = data.draw(MAPS, label="s")
     keys = data.draw(map_paths(s), label="keys")
     if not any(isinstance(k, int) for k in keys):
@@ -108,7 +117,7 @@ def test_check_laws_on_slash_int_map_keys(data: st.DataObject, ab: list[Any]) ->
         keys = [*keys, i, *data.draw(map_paths(node_at(below, [i])), label="rest")]
     lens = at()
     for k in keys:
-        lens = lens / k
+        lens = step(lens, k)
     chain = at()
     for k in keys:
         chain = chain.key(k)
@@ -146,16 +155,16 @@ def test_check_laws_with_lens_of_step_by_slash(data: st.DataObject, via_focus: b
     if via_focus:
         f: Focus[Any, Any] = at(s)
         for k in keys[:i]:
-            f = f / k
+            f = step(f, k)
         f = f / of
         for k in keys[i + 1 :]:
-            f = f / k
+            f = step(f, k)
         lens = f.lens
     else:
         lens = at()
         for k in keys[:i]:
-            lens = lens / k
+            lens = step(lens, k)
         lens = lens / of
         for k in keys[i + 1 :]:
-            lens = lens / k
+            lens = step(lens, k)
     run_check_laws(lens, s, keys, *ab)

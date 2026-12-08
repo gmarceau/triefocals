@@ -17,6 +17,7 @@ A method chain: the root, then one builder call per segment::
     at().key('users').filter({'active': True}).key('email')
     at().path('a.b').check(int)
     at().key('a').key(3)                   # int Map key: never '.3' or '[3]'
+    at().key('a').getitem(3)               # at / 'a' / 3: an un-hinted int item step
     at().key('x').key('a.b').path('y.z')   # 'a.b' is one key: never escaped
     at(Map({'a': Map({'b': (1, Map({'c': 2}))})})).path('a.b')   # a Focus
 
@@ -33,8 +34,10 @@ A method chain: the root, then one builder call per segment::
   all make the same ``Prop`` steps) are grouped by :func:`merge_props`:
 
   - a *lone* Prop prints as its own builder: ``.key(k)``, ``.index(i)`` for a
-    ``seq`` Prop, ``.attr(name)`` for a ``record`` Prop. So ``at / 'a'`` prints
-    ``at().key('a')`` and ``at / 'a' / 3`` prints ``at().key('a').key(3)``;
+    ``seq`` Prop, ``.attr(name)`` for a ``record`` Prop, ``.getitem(i)`` for an
+    un-hinted int key (``/ i``, which creates differently from ``.key(i)``). So
+    ``at / 'a'`` prints ``at().key('a')`` and ``at / 'a' / 3`` prints
+    ``at().key('a').getitem(3)``;
   - only a run of **2 or more** *plain* keys merges into ``.path('a.b')``
     (``at // 'a.b'`` -> ``at().path('a.b')``); a plain key is a ``str`` key that
     a path string spells as itself, with no escaping and no brackets. ``seq``
@@ -261,7 +264,8 @@ def merge_props(props: Sequence[Prop]) -> tuple[Call, ...]:
     * if the next two or more Props have a :func:`path_string`, take the longest
       such prefix and emit ``.path('<string>')``;
     * else emit one call for the next Prop alone: ``.attr(name)`` for a
-      ``record`` Prop, ``.index(i)`` for a ``seq`` Prop, ``.key(k)`` otherwise
+      ``record`` Prop, ``.index(i)`` for a ``seq`` Prop, ``.getitem(i)`` for an
+      un-hinted int key (``/ i``), ``.key(k)`` otherwise
       (any key, ``str`` or not, passed as ``repr(k)``: never escaped).
 
     Repeat on the rest. A lone Prop never prints as ``.path(...)``, even when a
@@ -425,8 +429,11 @@ def _safe_str(call: Call) -> str:
 
 
 def _lone_prop(p: Prop) -> Call:
-    """The call for one Prop alone: ``.attr(name)``, ``.index(i)`` or ``.key(k)``."""
-    method = "attr" if p.record else "index" if p.seq else "key"
+    """The call for one Prop alone: ``.attr(name)``, ``.index(i)``, ``.getitem(i)``
+    (an un-hinted int item step, ``/ i``: it creates differently from ``.key(i)``)
+    or ``.key(k)``."""
+    unhinted_int = p.unhinted and isinstance(p.key, int)
+    method = "attr" if p.record else "index" if p.seq else "getitem" if unhinted_int else "key"
     return Call(method, (_safe_repr(p.key),))
 
 

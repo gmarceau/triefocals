@@ -158,7 +158,8 @@ new lens; lenses are immutable, hashable, and equal when their steps are.
   and subscripts, recorded once when the lens is built. The focus type is the
   function's return type.
 - `.key(k)` focuses a key of a `Map[K, V]` focus (any hashable `k`, including
-  an `int`), and `.index(i)` an element of a `tuple[T, ...]` focus.
+  an `int`), and `.index(i)` an element of a `tuple[T, ...]` focus. Each is
+  typed on its own family only. `.getitem(k)` (and `/ k`, below) takes either.
 - `.attr(name)` and `.path(p)` take an attribute name or a raw pydash path.
   They are untyped: the focus becomes `Any`.
 
@@ -383,15 +384,16 @@ One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
 
 Two operators spell paths inline. `/` is the typed one: with an optic on the
 right it composes (`a / b` is `a.then(b)`), and with anything else it steps into
-one exact key (`a / k` is `a.key(k)`). That key is never parsed, so
+one exact item (`a / k` is `a.getitem(k)`). That key is never parsed, so
 `a / "x.y"`, `a / "[0]"` and `a / 3` are each a single literal key, and mypy
-checks it against a `Map[K, V]` focus. `//` is the untyped one: `a // "x.y[0]"`
+checks it against a `Map[K, V]` focus (a `K`) or a `tuple[E, ...]` focus (an
+`int`). `//` is the untyped one: `a // "x.y[0]"`
 is `a.path("x.y[0]")`, a raw pydash path with an `Any` focus. A key that is
 itself a lens isn't supported, because an optic after `/` always composes, and
 `//` takes only a raw path (`str`, `int` or `list`), so a tuple is a
 `TypeError`.
 
-`at` takes both operators as shorthand for `at()`: `at / k` is `at().key(k)`
+`at` takes both operators as shorthand for `at()`: `at / k` is `at().getitem(k)`
 and `at // p` is `at().path(p)`. `at[T]` is the typed
 root to start a chain from (`at(v)` binds a value instead, see
 [Updating a value in place](#updating-a-value-in-place-atv); `at()` is untyped).
@@ -420,6 +422,30 @@ with pytest.raises(TypeError):
 
 mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
 `Any`, so `/` there takes any key.
+
+**`.key` vs `/`: the name is the creation hint.** `.key(k)` and `/ k` read the
+same; they differ only on a write through a missing level when no type form
+says what that level is (`at(v)` on a `Map`, `at()`, below `Any`). `.key(k)`
+says "a `Map`" and creates `Map()`; `.index(i)` says "a tuple" and creates `()`.
+`/ k` and `.getitem(k)` don't say, so they create `Map()` for a non-`int` key
+and raise `KeyError` for an `int` key, which could be either. Pick the name to
+say what to create, as `.field` and a raw path do for records. Under `at[T]`
+the form always decides, whatever the name.
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at
+
+m: Map[str, Map[int, str]] = Map()
+t: Map[str, tuple[str, ...]] = Map()
+assert (at(m) / "a").key(0).set("x") == Map(a=Map({0: "x"}))
+assert (at(t) / "a").index(0).set("x") == Map(a=("x",))
+with pytest.raises(KeyError):
+    (at(m) / "a" / 0).set("x")  # a Map[int, str] or a tuple? use .key or .index
+assert (at[Map[str, Map[int, str]]] / "a" / 0).set(m, "x") == Map(a=Map({0: "x"}))
+```
 
 `/` takes an optic or one item key, never an attribute name or a lambda, so on
 a record focus `at[User] / "addr"` is a mypy error. Python typing has no
@@ -756,8 +782,9 @@ assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
 ### Debugging: printing optics and data
 
 An optic prints as the builder chain that makes it, so what you see in a
-debugger or a log is code you can paste back. `/` prints as `.key(...)`, `//`
-as `.path(...)`, and a record attribute as `.attr(...)`. A key is printed as
+debugger or a log is code you can paste back. `/` prints as `.key(...)` (as
+`.getitem(...)` for an int key, which creates differently), `//` as
+`.path(...)`, and a record attribute as `.attr(...)`. A key is printed as
 the one key it is, so a key with a dot in it is `.key('a.b')`, never escaped.
 For optics built from keys, paths and attributes, `eval(repr(lens)) == lens`:
 
@@ -774,7 +801,7 @@ class Inventory:
     counts: Map[str, int]
 
 
-assert repr(at / "a" / 3) == "at().key('a').key(3)"
+assert repr(at / "a" / 3) == "at().key('a').getitem(3)"
 assert repr(at // "a.b[0].c") == "at().path('a.b[0].c')"
 assert repr(at / "a.b") == "at().key('a.b')"
 

@@ -13,7 +13,8 @@
   the same path-likes.
 * ``Focus // p`` is the lens ``// p`` on the same root, so every op (``pop`` included)
   equals the raw-path free function; ``//`` takes only ``str``/``int``/``list``.
-* ``Focus / k`` on Map foci (``str`` and ``int`` Map keys) is ``.key(k)``: every op,
+* ``Focus / k`` on Map foci (``str`` and ``int`` Map keys) is ``.getitem(k)`` (both
+  un-hinted: an int ``k`` through a missing parent raises ``KeyError``): every op,
   ``pop`` and ``merge``/``merge_with`` equal the lens method, the free function, and
   ``tf.merge``/``tf.merge_with`` on the wrapped source. ``/`` is generated only where
   the focus is a Map (or ``None``/missing): ``/`` on tuple or record foci is undecided
@@ -261,6 +262,18 @@ def none_above(s: Any, keys: list[Key]) -> bool:
     return False
 
 
+def creates_under_int(s: Any, keys: list[Key]) -> bool:
+    """A write along ``keys`` creates a missing (or ``None``) level that an ``int``
+    key steps into: un-hinted ``/`` refuses that without a form (Q1), while
+    ``tf.merge`` on the wrapped source creates a ``Map``."""
+    node: object = s
+    for i, k in enumerate(keys[:-1]):
+        node = node[k] if isinstance(node, Map) and k in node else None
+        if node is None:
+            return any(isinstance(k2, int) for k2 in keys[i + 1 :])
+    return False
+
+
 def combine(d: object, s: object) -> object:
     return ("c", d, s)
 
@@ -270,17 +283,19 @@ def merges(f: Focus[Any, Any], sources: list[Any]) -> tuple[Outcome, Outcome]:
 
 
 @given(st.data())
-def test_focus_slash_on_map_foci_is_key(data: st.DataObject) -> None:
+def test_focus_slash_on_map_foci_is_getitem(data: st.DataObject) -> None:
+    """``Focus / k`` is ``Lens.getitem(k)``: the same un-hinted step (sound-creation
+    Q1: an int ``k`` through a missing parent raises ``KeyError`` for both)."""
     s = data.draw(MAPS)
     keys = data.draw(map_paths(s))
     f: Focus[Any, Any] = at(s)
     lens = at()
     for k in keys:
         f = f / k
-        lens = lens.key(k)
+        lens = lens.getitem(k)
     assert f.lens == lens
     assert focus_ops(f) == lens_ops(s, lens)
-    if mergeable_focus(s, keys):
+    if mergeable_focus(s, keys) and not creates_under_int(s, keys):
         sources = data.draw(SOURCES)
         wrapped = [wrap(src, keys) for src in sources]
         assert merges(f, sources) == (
@@ -321,10 +336,10 @@ def test_focus_over_lens_of_is_the_lens(data: st.DataObject) -> None:
         f = f / k
     lens = at()
     for k in keys[:i]:
-        lens = lens.key(k)
+        lens = lens.getitem(k)
     lens = lens.then(of)
     for k in keys[i + 1 :]:
-        lens = lens.key(k)
+        lens = lens.getitem(k)
     assert f.lens == lens
     assert focus_ops(f) == lens_ops(s, lens)
 

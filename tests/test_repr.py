@@ -49,7 +49,7 @@ PRINTED = [
     (at[Inventory].field(lambda i: i.counts).key("apples"), "at[Inventory].attr('counts').key('apples')"),
     (at[Inventory].attr("counts") / "apples", "at[Inventory].attr('counts').key('apples')"),
     (at / "a", "at().key('a')"),
-    (at / "a" / 3, "at().key('a').key(3)"),
+    (at / "a" / 3, "at().key('a').getitem(3)"),
     (at // "a.b", "at().path('a.b')"),
     (at / "a" / "b", "at().path('a.b')"),
     (path("a.b"), "at().path('a.b')"),
@@ -63,7 +63,7 @@ PRINTED = [
     (at / "a\\b" / "c" / "d", "at().key('a\\\\b').path('c.d')"),
     (at / "" / "a", "at().key('').key('a')"),
     (at[Map[str, int]] / "a", "at[Map[str, int]].key('a')"),
-    (at[State] / 1, "at[State].key(1)"),
+    (at[State] / 1, "at[State].getitem(1)"),
     (Lens.of(_get_n, _set_n), "Lens.of(_get_n, _set_n)"),
     (Lens.of(_get_n, _set_n, "n") / "a" / "b", "Lens.of(_get_n, _set_n, 'n').path('a.b')"),
     (at().key("a").then(Lens.of(_get_n, _set_n)), "at().key('a').then(Lens.of(_get_n, _set_n))"),
@@ -256,7 +256,7 @@ def test_focus_round_trips() -> None:
 
 def test_focus_value_is_elided_when_large() -> None:
     r = repr(at(Map({i: i for i in range(200)})) / 3)
-    assert r.endswith("...).key(3)") and len(r) < 250
+    assert r.endswith("...).getitem(3)") and len(r) < 250
 
 
 # ---- never raises

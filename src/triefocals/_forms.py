@@ -24,7 +24,9 @@ The form walk
 
 The walk loses the form (``None`` below: "no form") at ``Any``, ``object``, a
 TypeVar, a string annotation it can't resolve, a ``Lens.of`` step, and anything it
-doesn't know. Without a form a write creates what the step asks for, as before.
+doesn't know. Without a form a write creates what the step asks for (Q1: ``.key``
+``Map()``, ``.index`` ``()``, ``/``/``.getitem`` ``Map()`` for a non-int key and
+``KeyError`` for an int one).
 
 Creation table, at a missing or ``None`` level whose declared type is known
 --------------------------------------------------------------------------
@@ -284,11 +286,19 @@ def create(declared: object, nxt: Step, key: Hashable | None) -> object:
     """The value replacing a missing/``None`` level declared ``declared`` before step
     ``nxt`` (``key`` is that level's key, for errors).
 
-    No form -> ``nxt.empty()`` (which may be ``MISSING``: the caller decides). Raw
+    No form -> ``nxt.empty()`` (which may be ``MISSING``: the caller decides), except
+    an un-hinted int item step (``/ 0``, ``.getitem(0)``), which raises ``KeyError``:
+    an int fits both ``Map[int, V]`` and ``tuple[E, ...]`` (Q1). Raw
     ``nxt`` -> ``nxt.empty()`` checked by :func:`check_raw` (``TypeError``). Typed
     ``nxt`` -> the form's empty value, else ``KeyError``.
     """
     m = pick(declared, nxt)
+    if m is None and isinstance(nxt, Prop) and nxt.unhinted and isinstance(nxt.key, int):
+        raise KeyError(
+            f"cannot create {key!r}: no type form says whether it is a Map or a tuple for "
+            f"the int item step {nxt.key!r}; spell the step .key({nxt.key!r}) (Map) or "
+            f".index({nxt.key!r}) (tuple), or give the root a type form with at[T]"
+        )
     if m is None or type(nxt) not in (Prop, Custom):
         return nxt.empty()
     if isinstance(nxt, Prop) and nxt.raw:

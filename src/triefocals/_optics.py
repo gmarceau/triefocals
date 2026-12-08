@@ -398,17 +398,26 @@ class Lens[S, A](_Optic):
     def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...  # type: ignore[overload-overlap]
     @overload
     def __truediv__[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
+    @overload
+    def __truediv__[E](self: Lens[S, tuple[E, ...]], i: int) -> Lens[S, E]: ...
     def __truediv__(self, other: object) -> Lens[S, Any] | Traversal[S, Any]:
         """``/`` is the typed operator: it composes an optic or steps into one key.
 
         * ``lens / other`` for a ``Lens`` or ``Traversal`` is ``lens.then(other)``,
           keeping its focus types.
-        * ``lens / k`` for anything else is ``lens.key(k)``: one exact-key step,
-          never parsed, so ``lens / "a.b"``, ``lens / "[0]"``,
+        * ``lens / k`` for anything else is ``lens.getitem(k)``: one exact item
+          step, never parsed, so ``lens / "a.b"``, ``lens / "[0]"``,
           ``lens / ("A", "B")`` and ``lens / "St. Pancras"`` are each a single
-          literal key. This is the spelling for data-driven keys. Typed only on a
-          ``Map[K, V]`` focus (``k`` must be a ``K``; the focus becomes ``V``); an
-          ``Any`` focus takes any key.
+          literal key. This is the spelling for data-driven keys. Typed on a
+          ``Map[K, V]`` focus (``k`` must be a ``K``; the focus becomes ``V``) and
+          on a ``tuple[E, ...]`` focus (``k`` an ``int``; the focus becomes ``E``);
+          an ``Any`` focus takes any key.
+
+        ``/`` is un-hinted: its name doesn't say which family it steps into, so a
+        write through a missing parent with no type form creates ``Map()`` for a
+        non-int key and raises ``KeyError`` for an int key (it fits both a
+        ``Map[int, V]`` and a tuple). ``.key``/``.index`` say which, and create it;
+        ``at[T]`` forms decide whatever the name (sound-creation.md Q1).
 
         A key that is itself a ``Lens`` or ``Traversal`` is not supported: an optic
         on the right of ``/`` always composes. A raw pydash path appends with ``//``.
@@ -421,7 +430,7 @@ class Lens[S, A](_Optic):
         """
         if isinstance(other, Lens | Traversal):
             return self.then(other)
-        return cast("Lens[S, Any]", self._extend(Prop(other)))
+        return self._getitem(other)
 
     def __floordiv__(self, p: PathLike) -> Lens[S, Any]:
         """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")``: the untyped operator.
@@ -440,23 +449,45 @@ class Lens[S, A](_Optic):
 
     # ---- typed builders (self-typed: only on Map / tuple foci)
 
+    @overload
+    def getitem[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
+    @overload
+    def getitem[E](self: Lens[S, tuple[E, ...]], k: int) -> Lens[S, E]: ...
+    def getitem(self, k: Hashable) -> Lens[S, Any]:
+        """Focus item ``k`` of a ``Map[K, V]`` (``k`` a ``K``) or ``tuple[E, ...]``
+        (``k`` an ``int``) focus: Python's one ``obj[k]``. The same step as ``/ k``.
+
+        Un-hinted, like ``/``: a write through a missing parent with no type form
+        creates ``Map()`` for a non-int ``k`` and raises ``KeyError`` for an int
+        ``k``. Use ``.key(k)`` (creates ``Map()``) or ``.index(k)`` (creates ``()``)
+        to say which, or ``at[T]``, whose form always decides. Reads and writes of
+        an existing container are the same as ``.key``/``.index``.
+        """
+        return self._getitem(k)
+
+    def _getitem(self, k: object) -> Lens[S, Any]:
+        return cast("Lens[S, Any]", self._extend(Prop(k, unhinted=True)))
+
     def key[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]:
         """Focus the value at key ``k`` of a ``Map[K, V]`` focus.
 
         One ``Prop(k)`` step (the same step a raw-path key token makes, so repr
         merges it into ``.path('...')``). Any hashable ``k``, including an ``int``:
-        ``.key(3)`` is how to spell an int Map key, which raw paths can't. A missing
-        parent is created as ``Map()``. At runtime it reads/writes whatever container
-        is there, dispatching like ``pydash.get``. Under ``at[T]`` the missing parent
-        is created as its declared type instead (a ``Map[int, V]`` or a tuple alike).
+        ``.key(3)`` is how to spell an int Map key, which raw paths can't. Typed on
+        a ``Map`` focus only (a hint: ``.index`` is the tuple spelling, ``/`` and
+        ``.getitem`` take both), so a missing parent with no type form is created
+        as ``Map()``. At runtime it reads/writes whatever container is there,
+        dispatching like ``pydash.get``. Under ``at[T]`` the missing parent is
+        created as its declared type instead.
         """
         return cast("Lens[S, V]", self._extend(Prop(k)))
 
     def index[T](self: Lens[S, tuple[T, ...]], i: int) -> Lens[S, T]:
         """Focus element ``i`` of a ``tuple[T, ...]`` focus.
 
-        One ``Prop(i, seq=True)`` step: a missing parent is created as its declared
-        type under ``at[T]``, else as a tuple. A write never pads: it replaces at
+        One ``Prop(i, seq=True)`` step, typed on a tuple focus only (a hint, like
+        ``.key`` for ``Map``): a missing parent is created as its declared type
+        under ``at[T]``, else as a tuple. A write never pads: it replaces at
         ``i < len``, appends at ``i == len`` and raises ``IndexError`` further (raw
         paths pad with ``None``, as pydash). Negative ``i`` reads from the end; a
         negative index past the start is missing on reads and ``IndexError`` on
@@ -767,9 +798,11 @@ class Traversal[S, A](_Optic):
     def __truediv__[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
     @overload
     def __truediv__[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]: ...
+    @overload
+    def __truediv__[E](self: Traversal[S, tuple[E, ...]], i: int) -> Traversal[S, E]: ...
     def __truediv__(self, other: object) -> Traversal[S, Any]:
         """``t / other`` composes an optic (``t.then(other)``) or steps into one
-        exact key below every focus (``t.key(k)``), like :meth:`Lens.__truediv__`
+        item below every focus (``t.getitem(k)``), like :meth:`Lens.__truediv__`
         (V6 stub). A key that is itself an optic is not supported: it composes.
         No attribute names or lambdas either: record fields use ``.field``."""
         raise NotImplementedError
@@ -780,6 +813,14 @@ class Traversal[S, A](_Optic):
         raise NotImplementedError
 
     # ---- typed builders (self-typed: only on Map / tuple foci), as on Lens
+
+    @overload
+    def getitem[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]: ...
+    @overload
+    def getitem[E](self: Traversal[S, tuple[E, ...]], k: int) -> Traversal[S, E]: ...
+    def getitem(self, k: Hashable) -> Traversal[S, Any]:
+        """:meth:`Lens.getitem` below every focus."""
+        raise NotImplementedError
 
     def key[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]:
         """:meth:`Lens.key` below every focus. A focus lacking ``k`` is a missing leaf."""

@@ -16,8 +16,9 @@ What this shows:
   ``at(self.tweets) / uid`` is a ``Focus[Map[int, Tweets], Tweets]``.
 - Post as ``.update(lambda ts: ts.append(tweet), default=PArray())``:
   create-or-append in one call.
-- Follow as ``(at(self.following) / f / e).set(True)``, which creates the
-  inner Map for a new follower; unfollow as ``.unset()``, where a missing
+- Follow as ``(at(self.following) / f).key(e).set(True)``, which creates the
+  inner Map for a new follower (``.key`` says the missing level is a Map; a bare
+  int ``/ e`` can't tell a Map from a tuple there); unfollow as ``.unset()``, where a missing
   path is a no-op - exactly LeetCode's semantics.
 - The feed reads each timeline newest first, lazily: ``heapq.merge`` plus
   ``islice`` touch only the 10 tweets it returns (and one per timeline).
@@ -61,7 +62,7 @@ class Twitter:
         return [tid for _, tid in itertools.islice(merged, FEED)]
 
     def follow(self, followerId: int, followeeId: int) -> None:
-        self.following = (at(self.following) / followerId / followeeId).set(True)
+        self.following = (at(self.following) / followerId).key(followeeId).set(True)
 
     def unfollow(self, followerId: int, followeeId: int) -> None:
         self.following = (at(self.following) / followerId / followeeId).unset()

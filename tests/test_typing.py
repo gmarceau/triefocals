@@ -107,7 +107,8 @@ def _slash_key_typing() -> None:  # pragma: no cover - mypy only
     mm / 1  # type: ignore[operator]  # wrong key type
     at[Map[int, str]] / "a"  # type: ignore[operator]  # wrong key type
     at[Inventory] / "counts"  # type: ignore[operator]  # not a Map focus
-    at[tuple[int, ...]] / 0  # type: ignore[operator]  # not a Map focus (index tuples with .index)
+    assert_type(at[tuple[int, ...]] / 0, Lens[tuple[int, ...], int])  # / indexes a tuple too (4az.71)
+    at[tuple[int, ...]] / "a"  # type: ignore[operator]  # a tuple takes an int
 
 
 def _of_typing() -> None:  # pragma: no cover - mypy only
@@ -228,12 +229,12 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     assert_type(leg.attr("count"), Focus[Trips, Any])
     at(trips) // LEG  # type: ignore[operator]  # an optic composes with /
 
-    # -- records: field() is typed; tuples: index() is typed, / is rejected
+    # -- records: field() is typed; tuples: index() and / are typed
     assert_type(leg.field(lambda t: t.count), Focus[Trips, int])
     assert_type(leg.field(lambda t: t.count).update(lambda n: n + 1), Trips)
     pairs: Map[str, tuple[int, ...]] = Map(a=(1, 2, 3))
     assert_type((at(pairs) / "a").index(-1), Focus[Map[str, tuple[int, ...]], int])
-    (at(pairs) / "a") / 0  # type: ignore[operator]
+    assert_type(at(pairs) / "a" / 0, Focus[Map[str, tuple[int, ...]], int])
 
     # -- merge / merge_with at the focus: sources typed A, writes return S (triefocals-4az.55)
     row = at(trips) / "A"
