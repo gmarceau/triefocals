@@ -5,7 +5,7 @@ tasks:
     deps: [check]
 
   check:
-    deps: [test, typecheck]
+    deps: [test, typecheck, lint]
 
   test:
     cmds:
@@ -14,6 +14,10 @@ tasks:
   typecheck:
     cmds:
       - uv run mypy src tests examples
+
+  lint:
+    cmds:
+      - uv run ruff check src tests examples
 
   fuzz:
     cmds:
