@@ -46,6 +46,7 @@ proposals/probes/creation`, with expected errors as `# type: ignore[code]`
 | Q5 | `.index` padding; `.default(v)` | *decided*: raw paths keep pydash's `None` padding (statically `Any`); typed `.index` never pads (append at `len`, else `IndexError`). `.default(v)` → `4az.86.4` |
 | Q6 | a static "may be absent" parameter | *decided*: rejected (KIS) |
 | Q7 | `tf.merge` placing a Map where a record belongs | follows from Q4 (the typed signature) and [3] (`Focus.merge` creates records like `set` does) |
+| Q8 | raw paths under a form | *decided*: pydash creation, checked against the form in O(1) (`TypeError` on disagreement); the walk continues through raw steps |
 
 New findings from the probes:
 
@@ -404,6 +405,59 @@ Q1–Q4 already give.
 * **Dict sources.** Under the typed overload a dict source is not `Map[K, V]`, so mypy
   either errors (with context) or joins to `Mapping` (without). Neither is silent.
 
+## Q8. Raw paths under a form (*decided: C, pydash creation checked against the form*)
+
+**The case.** A raw step (`//`, `.path(p)`, a PathLike) runs on a lens or Focus that
+has a form:
+
+```python
+M = Map[str, Map[int, str]]
+r = (at[M](m) // "a[0]").set("x")   # statically Any (Q4)
+self.m = r                          # mypy accepts: Any assigns to M
+```
+
+Under pure pydash, `r` would be `Map(a=("x",))`: a tuple where the form says
+`Map[int, str]`. The expression is honest (`Any`), but triefocals would have built a
+value contradicting a form it holds.
+
+**Decided (gmarceau, 2026-12-08).** Raw tokens create by pydash's rules, as everywhere
+else (Q5 parity): a str token makes `Map()`, `[i]` or an int token makes a tuple,
+padded with `None`. When a form is present, each level about to be created is checked
+against the form first, in O(1). A disagreement raises `TypeError`:
+
+```python
+(at[M](m) // "a[0]").set("x")   # TypeError: "a" would be a tuple; the form says Map[int, str]
+(at[M](m) // "a.0").set("x")    # TypeError: str key "0"; the form says int keys
+(at() // "a[0]").set("x")       # Map(a=("x",)): no form, pure pydash
+(at[T](t) // "xs[3]").set(9)    # TypeError when the form's element type excludes None
+                                # (padding), else pydash padding
+```
+
+**What the O(1) check compares:**
+
+* the created container's family against the form's origin (`Map`, `tuple`, `dict`,
+  `list`, a record class);
+* the token's class against the form's key type, where that type is a plain class;
+* for padding, whether the element type admits `None`.
+
+Existing containers are used as they are and never checked. Anything deeper (the
+written value, a subtree) is the explicit `.check(T)` / 86.1's job.
+
+**The form walk continues through raw steps (amends point (i) of the 4az.76 review).**
+It is needed for the check. Typed steps after a raw step keep their form and create
+from it as [3] does:
+
+```python
+((at[M](m) // "a") / 0).set("x")   # "a" checked (pydash Map(), form Map: ok); 0 created per the form
+```
+
+Where the walk loses the form (`Any`, a TypeVar, after `Lens.of`), everything below is
+form-less: raw tokens are pure pydash, and typed steps follow Q1.
+
+**Why not the alternatives.** Pure pydash that ignores the form (A) silently builds
+values contradicting the form. Form-driven creation for raw tokens (B) changes what a
+raw path creates depending on whether a form is present, which breaks Q5 parity.
+
 ## Findings
 
 * **F1: fixed tuples and `.index` (`probe_typing.py`).**
@@ -441,28 +495,30 @@ Already filed at gmarceau's request (2026-12-08):
   refuses (Q2c).
 * `triefocals-4az.86.4`: DESIGN the `.default(v)` step (Q5).
 
-Proposed (not filed):
+Filed after review (2026-12-08):
 
-1. **IMPL item-step hints (Q1).** Amend `triefocals-4az.71`:
-   * `.key` Map-only and `.index` tuple-only, each creating its family;
-   * `/` and `.getitem` take both families, with the same rule and the same
-     `KeyError` for an int key without a form;
-   * a non-int key creates `Map()`.
-2. **IMPL `at[T](v)`, `TypeForm` and the guards (Q2, Q2b, Q2c).**
-   * `Lens.__call__` binds a value;
-   * `at.__getitem__`, `.check` and `.path` take `TypeForm[T]`;
-   * one `TypeForm` marker overload for `at(T)`;
-   * `at(v)` uses `type(v)` as its form;
-   * `at[...]` refuses values and tuples of types;
-   * `Lens.__call__` has the `_is_type_form` guard and the O(1) root class check;
-   * port examples where a form is needed.
-3. **LINT `UP040` in the gate (Q2a).**
-4. **IMPL untyped writes return `Any` / `object` (Q4).**
-   * `//` → `Lens[Any, Any]` / `Focus[Any, Any]`;
-   * PathLike overloads → `Any`;
-   * `merge`/`merge_with` typed plus `object` overloads;
-   * cast in DList, then check the other examples.
-5. **Amend 4az.76.**
-   * Q5 confirms its table: typed `.index` never pads; raw paths keep padding.
-   * A missing fixed tuple refuses.
-   * The form comes from `at[T](v)` and from `type(v)` (Q2).
+* `triefocals-4az.86.5`: IMPL the item-step creation hints (Q1); `4az.71` depends on it.
+* `triefocals-4az.86.6`: IMPL `Lens.__call__` (`at[T](v)`) and `at(v)` with `type(v)` as its form (Q2).
+* `triefocals-4az.86.7`: IMPL `TypeForm[T]` in `at[...]`, `.check` and `.path` (Q2, F2).
+* `triefocals-4az.86.8`: IMPL one `TypeForm` marker overload for `at(T)` (Q2b); after .7.
+* `triefocals-4az.86.9`: IMPL the runtime guards on `at[...]` and `at[T](v)` (Q2c); after .6.
+* `triefocals-4az.86.10`: LINT ruff `UP040` in the gate (Q2a).
+* `triefocals-4az.86.11`: IMPL untyped writes return `Any` / `object`, with the DList
+  casts (Q4).
+
+Amendments to `triefocals-4az.76` (decided 2026-12-08, recorded on the bead):
+
+* **Fixed tuples.** A missing fixed tuple (`tuple[int, str]`) refuses with `KeyError`,
+  since one write into `()` gives a 1-tuple. The exception is `tuple[X]` written at
+  index 0, which gives `(v,)`. A leaf write that replaces the whole tuple creates
+  nothing and is unaffected.
+* **Where the form comes from.** `at[T]`, `at[T](v)` (86.6), and `at(v)` through
+  `type(v)` (Q2).
+* **No form.** The row "today's behaviour until the exploration settles it" becomes
+  the Q1 hints (86.5).
+* **Padding.** Confirmed: typed `.index` never pads (Q5).
+* **Raw paths under a form.** "Typed creation for raw paths under a form" becomes Q8:
+  pydash creation, checked against the form in O(1), raising `TypeError`. The walk
+  continues through raw steps, and typed steps after them use the form.
+* **Unions with the Q1 hints.** `.key` picks the mapping member and `.index` the
+  sequence member; an int `/` can enter both, so it refuses.
