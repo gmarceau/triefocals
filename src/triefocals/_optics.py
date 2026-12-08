@@ -464,7 +464,7 @@ class Lens[S, A](_Optic):
             return self.then(other)
         return self._getitem(other)
 
-    def __floordiv__(self, p: PathLike) -> Lens[S, Any]:
+    def __floordiv__(self, p: PathLike) -> Lens[Any, Any]:
         """``lens // "a.b[0]"`` is ``lens.path("a.b[0]")``: the untyped operator.
 
         ``//`` appends a raw pydash path only (``str``/``int``/``list``, parsed) and
@@ -622,13 +622,13 @@ class Lens[S, A](_Optic):
         return cast("Lens[S, Any]", self._extend(Prop(name, record=True)))
 
     @overload
-    def path(self, p: PathLike, /) -> Lens[S, Any]: ...
+    def path(self, p: PathLike, /) -> Lens[Any, Any]: ...
     @overload
     def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Lens[S, T]: ...
     @overload
     def path[T](self, p: PathLike, t: TypeForm[T], /) -> Lens[S, T]: ...
     # MISSING marks "no type passed" (None is a valid type form: NoneType).
-    def path(self, p: PathLike, t: Any = MISSING, /) -> Lens[S, Any]:
+    def path(self, p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
         """Focus a raw pydash path below the current focus.
 
         ``p`` is parsed exactly like the pydash-style functions' paths (``"a.b[0]"``,
@@ -642,7 +642,7 @@ class Lens[S, A](_Optic):
         then one ``Check``.
         """
         if t is MISSING:
-            return cast("Lens[S, Any]", self._extend(*parse(p)))
+            return cast("Lens[Any, Any]", self._extend(*parse(p)))
         raise NotImplementedError
 
     # ---- runtime checks (V5, planned: NotImplementedError for now)
@@ -839,7 +839,7 @@ class Traversal[S, A](_Optic):
         No attribute names or lambdas either: record fields use ``.field``."""
         raise NotImplementedError
 
-    def __floordiv__(self, p: PathLike) -> Traversal[S, Any]:
+    def __floordiv__(self, p: PathLike) -> Traversal[Any, Any]:
         """``t // "a.b[0]"`` is ``t.path("a.b[0]")`` (untyped focus), like
         :meth:`Lens.__floordiv__` (V6 stub)."""
         raise NotImplementedError
@@ -913,12 +913,12 @@ class Traversal[S, A](_Optic):
         raise NotImplementedError
 
     @overload
-    def path(self, p: PathLike, /) -> Traversal[S, Any]: ...
+    def path(self, p: PathLike, /) -> Traversal[Any, Any]: ...
     @overload
     def path[T](self, p: PathLike, t: TypeAdapter[T], /) -> Traversal[S, T]: ...
     @overload
     def path[T](self, p: PathLike, t: TypeForm[T], /) -> Traversal[S, T]: ...
-    def path(self, p: PathLike, t: Any = MISSING, /) -> Traversal[S, Any]:
+    def path(self, p: PathLike, t: Any = MISSING, /) -> Traversal[Any, Any]:
         """:meth:`Lens.path` below every focus; ``path(p, T)`` adds a ``Check``."""
         raise NotImplementedError
 

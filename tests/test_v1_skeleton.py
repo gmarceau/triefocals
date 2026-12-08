@@ -23,14 +23,14 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     m: Map[str, Map[str, int]] = Map()
     d: dict[str, Any] = {}
 
-    # writes keep S with raw paths
-    assert_type(set_(m, "a.b", 1), Map[str, Map[str, int]])
-    assert_type(set_(d, ["a", 0, "b"], 1), dict[str, Any])
-    assert_type(set_(m, 3, 1), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n: n + 1), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n: n, default=None), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n, k, p: n), Map[str, Map[str, int]])
+    # raw-path writes are untyped (Q4); unset keeps S
+    assert_type(set_(m, "a.b", 1), Any)
+    assert_type(set_(d, ["a", 0, "b"], 1), Any)
+    assert_type(set_(m, 3, 1), Any)
+    assert_type(update(m, "a.b", lambda n: n + 1), Any)
+    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Any)
+    assert_type(update(m, "a.b", lambda n: n, default=None), Any)
+    assert_type(update(m, "a.b", lambda n, k, p: n), Any)
     assert_type(unset(m, "a.b"), Map[str, Map[str, int]])
 
     # reads

@@ -29,9 +29,9 @@ NESTED = Map(a=Map(b=(1, Map(c=2))), n=None, z=0)
 
 def _typing_checks() -> None:  # pragma: no cover - mypy only
     m: Map[str, int] = Map()
-    assert_type(set_(m, "a.b[0].c", 1), Map[str, int])
-    assert_type(update(m, "a", lambda n: n), Map[str, int])
-    assert_type(update(m, "a", lambda n: n + 1, default=0), Map[str, int])
+    assert_type(set_(m, "a.b[0].c", 1), Any)  # raw-path writes are untyped (Q4)
+    assert_type(update(m, "a", lambda n: n), Any)
+    assert_type(update(m, "a", lambda n: n + 1, default=0), Any)
     assert_type(unset(m, ["a"]), Map[str, int])
 
 

@@ -36,7 +36,7 @@ def test_typing() -> None:
     assert_type(AB.get(m), int)
     assert_type(at[M].key("a").then(at[Map[str, int]].key("b")), Lens[M, int])
     assert_type(set_(m, path("a.b"), 1), Any)  # accepted gap
-    assert_type(set_(m, at[M].path("a.b"), 1), M)
+    assert_type(set_(m, at[M].path("a.b"), 1), Any)  # .path(p) drops S (Q4)
 
 
 # ---- entry points and builders

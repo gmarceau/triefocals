@@ -57,7 +57,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(apples, Lens[Inventory, int])
     assert_type(at[Inventory].field(lambda i: i.tags).index(0), Lens[Inventory, str])
     assert_type(at[Inventory].attr("counts"), Lens[Inventory, Any])
-    assert_type(at[Inventory].path("counts.apples"), Lens[Inventory, Any])
+    assert_type(at[Inventory].path("counts.apples"), Lens[Any, Any])  # untyped (Q4)
     assert_type(at().key("a").key(1), Lens[Any, Any])  # Any focus matches Map[K, V]
     assert_type(path("a").then(path("b")), Lens[Any, Any])
     counts = at[Inventory].field(lambda i: i.counts)
@@ -66,10 +66,10 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     # `/` = then (an optic composes) or key (one exact key, typed); `//` = path (a raw path)
     assert_type(counts / at[Map[str, int]].key("apples"), Lens[Inventory, int])
     assert_type(counts / "apples", Lens[Inventory, int])
-    assert_type(counts // "apples", Lens[Inventory, Any])
-    assert_type(counts // 3, Lens[Inventory, Any])
+    assert_type(counts // "apples", Lens[Any, Any])
+    assert_type(counts // 3, Lens[Any, Any])
     assert_type(path("b") // ["c", 0], Lens[Any, Any])
-    assert_type(at[Inventory] // "counts" // "apples", Lens[Inventory, Any])
+    assert_type(at[Inventory] // "counts" // "apples", Lens[Any, Any])
     assert_type(path("a") // ["b", 0] // 3, Lens[Any, Any])
 
     # Lens.of
@@ -106,9 +106,9 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(unset(inv, apples), Inventory)
     # accepted gap: an untyped lens unifies S with Any
     assert_type(set_(m, path("a.b"), 1), Any)
-    # raw paths unchanged
-    assert_type(set_(m, "a.b", 1), Map[str, Map[str, int]])
-    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Map[str, Map[str, int]])
+    # raw paths are untyped writes (Q4)
+    assert_type(set_(m, "a.b", 1), Any)
+    assert_type(update(m, "a.b", lambda n: n + 1, default=0), Any)
 
     assert_type(check_laws(apples, inv, 1, 2), None)
 

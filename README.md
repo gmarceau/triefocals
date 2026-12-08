@@ -125,7 +125,10 @@ assert pop(m, "a.zzz", default=None) == (None, m)
   dataclass (frozen or not) or anything else with `__replace__` via
   `copy.replace`. A name that isn't a field of the record raises `TypeError`.
 - Writing the value that is already there returns the same object (`is`).
-- Every write keeps the static type of its input under `mypy --strict`.
+- Every typed write keeps the static type of its input under `mypy --strict`.
+  An untyped write (a raw path, `//`, `.path(p)`) returns `Any`, and `merge`
+  with sources of another type returns `object`: mypy can't vouch for what a
+  raw path writes, so the result doesn't claim the input's type. `unset` keeps it.
 
 ```python
 from dataclasses import dataclass
@@ -205,7 +208,7 @@ assert city.set(inv, "Lyon").users["bob"].addr == Address("Lyon", "75001")
 first_tag = at[User].field(lambda u: u.tags).index(0)  # Lens[User, str]
 assert first_tag.get(bob) == "admin"
 
-loose = at[Inventory].path("users.bob.addr.city")  # Lens[Inventory, Any]
+loose = at[Inventory].path("users.bob.addr.city")  # Lens[Any, Any]: untyped
 assert loose.get(inv) == "Paris"
 assert loose != city  # they differ on writes through a missing parent (below)
 ```
@@ -375,10 +378,10 @@ assert has(m, apples)
 assert unset(m, apples) == Map()
 ```
 
-One gap: the source type comes from the lens, so `set_(m, path("a.b"), 1)` is
-`Any`, since `path(...)` is a `Lens[Any, Any]`. A raw string path,
-`set_(m, "a.b", 1)`, keeps `m`'s type, and so does a lens built from
-`at[T].path(...)`.
+Untyped writes are `Any`: a raw path (`set_(m, "a.b", 1)`), `path(...)`, and
+`at[T].path(...)` or `at[T] // ...` (a `Lens[Any, Any]`) can write anything, so
+the result doesn't claim `m`'s type. `unset` with a raw path keeps it. For a typed
+result, spell the path with typed steps (`/`, `.key`, `.field`...).
 
 ### Inline paths: `/` and `//`
 
@@ -388,7 +391,8 @@ one exact item (`a / k` is `a.getitem(k)`). That key is never parsed, so
 `a / "x.y"`, `a / "[0]"` and `a / 3` are each a single literal key, and mypy
 checks it against a `Map[K, V]` focus (a `K`) or a `tuple[E, ...]` focus (an
 `int`). `//` is the untyped one: `a // "x.y[0]"`
-is `a.path("x.y[0]")`, a raw pydash path with an `Any` focus. A key that is
+is `a.path("x.y[0]")`, a raw pydash path, untyped: `Lens[Any, Any]`, so
+writes through it return `Any`. A key that is
 itself a lens isn't supported, because an optic after `/` always composes, and
 `//` takes only a raw path (`str`, `int` or `list`), so a tuple is a
 `TypeError`.

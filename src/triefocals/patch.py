@@ -56,7 +56,7 @@ def has_path(self: Map[Any, Any], path: PathLike) -> bool:
     return has(self, path)
 
 
-def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Map[Any, Any]:
+def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Any:
     """``m.set_path(path, value)`` = ``triefocals.set_(m, path, value)``.
 
     A new ``Map`` with ``value`` at ``path``; ``m`` itself if it was already there.
@@ -66,7 +66,7 @@ def set_path(self: Map[Any, Any], path: PathLike, value: Any) -> Map[Any, Any]:
 
 def update_path(
     self: Map[Any, Any], path: PathLike, updater: Callable[..., Any], *, default: Any = NO_DEFAULT
-) -> Map[Any, Any]:
+) -> Any:
     """``m.update_path(path, f, default=d)`` = ``triefocals.update(m, path, f, default=d)``.
 
     ``updater`` is called by arity (``f(value)``, ``f(value, key)``,

@@ -20,7 +20,7 @@ import copy
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, cast
+from typing import Any, cast, overload
 
 import immutables
 
@@ -205,7 +205,14 @@ def _fold(obj: object, sources: tuple[object, ...], combine: Combine | None) -> 
     return out
 
 
-def merge[S](obj: S, /, *sources: object) -> S:
+# Typed overload first: sources of ``obj``'s type keep ``S``. Otherwise ``object``,
+# not ``Any``: an ``Any`` fallback would silently accept a mismatched source under an
+# assignment context (sound-creation.md F3).
+@overload
+def merge[S](obj: S, /, *sources: S) -> S: ...
+@overload
+def merge(obj: object, /, *sources: object) -> object: ...  # type: ignore[overload-cannot-match]
+def merge(obj: object, /, *sources: object) -> object:
     """A copy of ``obj`` with each source deep-merged into it, left to right.
 
     pydash ``merge``, but pure: ``obj`` and the sources are never mutated. At each
@@ -232,7 +239,9 @@ def merge[S](obj: S, /, *sources: object) -> S:
     Top level: ``obj`` ``None`` returns ``None`` and ``None`` sources are skipped
     (both as pydash). A source that can't be merged into ``obj`` as a whole (a
     scalar, a callable, a list into a ``Map``) raises ``TypeError``, as does a
-    non-container ``obj``. Keeps ``obj``'s static type.
+    non-container ``obj``. Sources of ``obj``'s static type keep it; any other
+    source makes the result ``object`` (a partial source, a ``dict`` into a ``Map``:
+    ``cast`` it back when every key of it fits).
 
     Iterative, so arbitrarily deep data merges without ``RecursionError``.
     See :func:`merge_with` for a parametric collision rule.
@@ -242,10 +251,14 @@ def merge[S](obj: S, /, *sources: object) -> S:
     ... )
     True
     """
-    return cast("S", _fold(obj, sources, None))
+    return _fold(obj, sources, None)
 
 
-def merge_with[S](obj: S, /, *sources: object, combine: Combine) -> S:
+@overload
+def merge_with[S](obj: S, /, *sources: S, combine: Combine) -> S: ...
+@overload
+def merge_with(obj: object, /, *sources: object, combine: Combine) -> object: ...  # type: ignore[overload-cannot-match]
+def merge_with(obj: object, /, *sources: object, combine: Combine) -> object:
     """A copy of ``obj`` with each source deep-merged into it under ``combine``.
 
     :func:`merge`, except that a collision which would not deep-merge takes
@@ -271,4 +284,4 @@ def merge_with[S](obj: S, /, *sources: object, combine: Combine) -> S:
     >>> merge_with(Map(a=Map(x=1)), Map(a=Map(x=2, y=3)), combine=lambda d, s: d + s) == Map(a=Map(x=3, y=3))
     True
     """
-    return cast("S", _fold(obj, sources, combine))
+    return _fold(obj, sources, combine)

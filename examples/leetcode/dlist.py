@@ -28,7 +28,7 @@ Friction notes and findings: examples/leetcode/FINDINGS.md (146 and 432 sections
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, cast
 
 from immutables import Map
 
@@ -121,7 +121,10 @@ class DList(Generic[K, V]):
             b: Map(prev=k),
         }
         sources.append(Map(link))
-        return self._wrap(tf.merge(m, *sources))
+        # cast: the Map sources are partial records, and every key they hold
+        # already exists as a record, so the merge keeps _State (a full-record
+        # source would clobber the fields the two sources combine).
+        return self._wrap(cast(_State[K, V], tf.merge(m, *sources)))
 
     def _node(self, k: K) -> _Node[K, V]:
         n = self._m.get(k)
@@ -187,7 +190,9 @@ class DList(Generic[K, V]):
         """The list without k. Missing: KeyError."""
         node = self._node(k)
         p, n = node.prev, node.next
-        relinked = tf.merge(self._m, Map({p: Map(next=n), n: Map(prev=p)}))
+        # cast: p and n already exist as records, so the partial-record Map
+        # source merges into them and the result keeps _State.
+        relinked = cast(_State[K, V], tf.merge(self._m, Map({p: Map(next=n), n: Map(prev=p)})))
         return self._wrap((at(relinked) / k).unset())  # merge cannot delete
 
     def __iter__(self) -> Iterator[K]:

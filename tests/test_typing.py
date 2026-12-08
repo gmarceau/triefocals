@@ -8,11 +8,12 @@ accept a wrong call is caught.
 """
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, Optional, TypeAlias, Union, assert_type
 
 from immutables import Map
 
+import triefocals as tf
 from triefocals import Focus, Lens, at, get, path, pop, set_, update
 from triefocals._api import UseAtBracketsForAType
 from triefocals.testing import check_laws
@@ -82,8 +83,8 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
     assert_type(addr / city, Lens[User, str])
     assert_type(addr.then(at[Addr]), Lens[User, Addr])  # at[T] is the identity
     assert_type(at().then(city), Lens[Any, str])
-    assert_type(addr.then(path("city")), Lens[User, Any])
-    assert_type(addr // "city", Lens[User, Any])
+    assert_type(addr.then(path("city")), Lens[User, Any])  # then keeps the outer S
+    assert_type(addr // "city", Lens[Any, Any])  # // drops S (Q4)
     assert_type(addr.then(city).then(at[str]), Lens[User, str])
 
     addr.then(at[Inventory].field(lambda i: i.tags))  # type: ignore[arg-type]
@@ -104,7 +105,7 @@ def _slash_key_typing() -> None:  # pragma: no cover - mypy only
     assert_type(at() / "a" / 1, Lens[Any, Any])  # an Any focus takes any key
     assert_type(at / "a", Lens[Any, Any])
     assert_type(at // "a.b", Lens[Any, Any])
-    assert_type(mm // "a.b", Lens[Map[str, Map[str, int]], Any])
+    assert_type(mm // "a.b", Lens[Any, Any])  # // drops S (Q4)
     mm / 1  # type: ignore[operator]  # wrong key type
     at[Map[int, str]] / "a"  # type: ignore[operator]  # wrong key type
     at[Inventory] / "counts"  # type: ignore[operator]  # not a Map focus
@@ -268,10 +269,10 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     assert_type(leg.obj, Trips)
     at(trips) / LEG  # type: ignore[operator]  # LEG starts at Map[str, Totals], not Trips
 
-    # -- // and the untyped builders: untyped focus, S kept
-    assert_type(at(trips) // "A.B", Focus[Trips, Any])
-    assert_type((at(trips) // "A.B").set(Totals(0, 0)), Trips)
-    assert_type(at(trips).path(["A", "B"]), Focus[Trips, Any])
+    # -- // and .path(p): untyped, S dropped too (Q4); .attr keeps S
+    assert_type(at(trips) // "A.B", Focus[Any, Any])
+    assert_type((at(trips) // "A.B").set(Totals(0, 0)), Any)
+    assert_type(at(trips).path(["A", "B"]), Focus[Any, Any])
     assert_type(leg.attr("count"), Focus[Trips, Any])
     at(trips) // LEG  # type: ignore[operator]  # an optic composes with /
 
@@ -311,11 +312,11 @@ def _pop_typing(trips: Trips, loose: Map[str, Any]) -> None:  # pragma: no cover
     assert_type(pop(trips, LEG, default=None), tuple[Totals, Trips] | tuple[None, Trips])
     pd, _ = pop(trips, LEG, default=None)
     assert_type(pd, Totals | None)
-    assert_type(pop(trips, ["A", "B"]), tuple[Any, Trips])  # raw path: value Any, root kept
-    assert_type(pop(trips, "A.B", default=0), tuple[Any, Trips])
+    assert_type(pop(trips, ["A", "B"]), tuple[Any, Any])  # raw path: untyped (Q4)
+    assert_type(pop(trips, "A.B", default=0), tuple[Any, Any])
     # P5 untyped spellings stay untyped
     assert_type((at() // "A.B").pop(trips), tuple[Any, Any])
-    assert_type((at(trips) // "A.B").pop(), tuple[Any, Trips])
+    assert_type((at(trips) // "A.B").pop(), tuple[Any, Any])
 
     # P6 unpacking in the wrong order is caught when A and S differ
     t: Totals
@@ -354,6 +355,38 @@ def _default_is_keyword_only(trips: Trips, m: Map[str, Any]) -> None:  # pragma:
     pop(m, "a.b", 0)  # type: ignore[call-overload]
     leg.update(lambda x: x, Totals(0, 0))  # type: ignore[call-overload]
     update(m, "a", lambda x: x, 0)  # type: ignore[call-overload]
+
+
+class _Tweeter(NamedTuple):
+    tweets: tuple[int, ...] = ()
+
+
+def _untyped_writes_typing(mm: Map[str, Map[str, int]], users: Map[int, _Tweeter]) -> None:  # pragma: no cover - mypy only
+    """sound-creation.md Q4 (triefocals-4az.86.11): untyped writes don't claim ``S``."""
+    MM = Map[str, Map[str, int]]
+    # // drops S
+    assert_type(at[MM] // "b.y", Lens[Any, Any])
+    assert_type(at(mm) // "b.y", Focus[Any, Any])
+    assert_type((at(mm) // "b.y").set("str"), Any)
+    assert_type(set_(mm, at[MM] // "b.y", "str"), Any)
+    # PathLike writes return Any; unset keeps S
+    assert_type(set_(mm, "b.y", "str"), Any)
+    assert_type(update(mm, "b.y", lambda v: v), Any)
+    assert_type(pop(mm, "b.y")[1], Any)
+    assert_type(tf.unset(mm, "b.y"), Map[str, Map[str, int]])
+    # typed paths keep S
+    assert_type(set_(mm, at[MM] / "b" / "y", 1), Map[str, Map[str, int]])
+    # merge / merge_with: typed sources -> S, anything else -> object (not Any: F3)
+    assert_type(tf.merge(mm, Map(a=Map(b=2))), Map[str, Map[str, int]])
+    assert_type(tf.merge_with(mm, Map(a=Map(b=2)), combine=lambda d, s: s), Map[str, Map[str, int]])
+    ok: Map[int, _Tweeter] = tf.merge(users, Map({2: _Tweeter((11,))}))
+    bad: Map[int, _Tweeter] = tf.merge(users, Map({2: Map(tweets=(11,))}))  # type: ignore[assignment]
+    bad2: Map[int, _Tweeter] = tf.merge_with(  # type: ignore[assignment]
+        users, Map({2: Map(tweets=(11,))}), combine=lambda d, s: s
+    )
+    # a dict source of another type: the honest join (no context)
+    assert_type(tf.merge(mm, {"b": {"y": "str"}}), Mapping[str, Mapping[str, object]])
+    del ok, bad, bad2
 
 
 def test_typing_suite_module_imports() -> None:

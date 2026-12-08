@@ -304,11 +304,12 @@ def set_[S, A](obj: S, path: Lens[S, A], value: A) -> S: ...
 @overload
 def set_[S, A](obj: S, path: Traversal[S, A], value: A) -> S: ...
 @overload
-def set_[S](obj: S, path: PathLike, value: Any) -> S: ...
+def set_(obj: object, path: PathLike, value: Any) -> Any: ...
 def set_[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any], value: Any) -> S:
     """A copy of ``obj`` with ``value`` at ``path``, creating missing intermediates.
 
-    Keeps ``obj``'s static type. Setting the value already there returns ``obj``
+    Through a lens it keeps ``obj``'s static type; a raw path can write anything, so
+    it returns ``Any`` (sound-creation.md Q4). Setting the value already there returns ``obj``
     itself (``is``). An empty list path ``[]`` addresses ``obj`` itself, so
     ``set_(obj, [], v)`` returns ``v`` (pydash instead writes a ``None`` key).
     With a ``Lens[S, A]``, ``value`` must be an ``A``; same as ``lens.set(obj, value)``.
@@ -345,7 +346,7 @@ def update[S, A](
     obj: S, path: Traversal[S, A], updater: Callable[[A, Any, Any], A], *, default: A = ...
 ) -> S: ...
 @overload
-def update[S](obj: S, path: PathLike, updater: Callable[..., Any], *, default: Any = ...) -> S: ...
+def update(obj: object, path: PathLike, updater: Callable[..., Any], *, default: Any = ...) -> Any: ...
 # NO_DEFAULT marks "no default= passed": a missing leaf then raises KeyError.
 def update[S](
     obj: S,
@@ -362,7 +363,8 @@ def update[S](
     calls ``f(default)`` if ``default=`` is given, else raises ``KeyError``; a
     ``None`` leaf is a real value and is passed as is. ``updater`` must be callable
     (``TypeError`` otherwise): use :func:`set_` to write a constant. Missing
-    intermediates are created as for :func:`set_`. Keeps ``obj``'s static type.
+    intermediates are created as for :func:`set_`. A raw path returns ``Any``, as
+    :func:`set_`.
 
     With a ``Lens[S, A]`` the updater takes 1, 2 or 3 arguments (the 1-argument
     form first so lambdas are fully checked), receives an ``A`` and ``default``
@@ -421,7 +423,7 @@ def pop[S, A](obj: S, path: Lens[S, A]) -> tuple[A, S]: ...
 @overload
 def pop[S, A, D](obj: S, path: Lens[S, A], *, default: D) -> tuple[A, S] | tuple[D, S]: ...
 @overload
-def pop[S](obj: S, path: PathLike, *, default: Any = ...) -> tuple[Any, S]: ...
+def pop(obj: object, path: PathLike, *, default: Any = ...) -> tuple[Any, Any]: ...
 # NO_DEFAULT marks "no default passed", so None is a real default.
 def pop(obj: object, path: PathLike | Lens[Any, Any], *, default: object = NO_DEFAULT) -> tuple[Any, Any]:
     """``(value, new_obj)``: the value at ``path`` and ``obj`` without it, in one walk.

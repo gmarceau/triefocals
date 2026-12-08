@@ -67,7 +67,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     names = users.each().field(lambda u: u.name)
     assert_type(names, Traversal[Org, str])
     assert_type(users.each().attr("name"), Traversal[Org, Any])
-    assert_type(users.each().path("email"), Traversal[Org, Any])
+    assert_type(users.each().path("email"), Traversal[Any, Any])  # untyped (Q4)
     assert_type(users.each().path("email", str), Traversal[Org, str])
     assert_type(users.each().check(User), Traversal[Org, User])
     teams = at[Org].field(lambda o: o.teams)
@@ -75,7 +75,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     assert_type(teams.each().filter(lambda u: u.active), Traversal[Org, User])
     assert_type(teams.each().index(0), Traversal[Org, User])
     assert_type(at[Map[str, Map[str, int]]].each().key("a"), Traversal[Map[str, Map[str, int]], int])
-    assert_type(users.each() // "name", Traversal[Org, Any])
+    assert_type(users.each() // "name", Traversal[Any, Any])
     assert_type(at[Map[str, Map[str, int]]].each() / "a", Traversal[Map[str, Map[str, int]], int])
 
     # composition

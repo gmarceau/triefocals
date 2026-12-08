@@ -33,7 +33,7 @@ pydash 8.1.0 facts (verified, the oracle for the parity block at the bottom):
 import copy
 import dataclasses
 from collections import namedtuple
-from typing import Any, assert_type
+from typing import Any, assert_type, cast
 
 import pydash
 import pytest
@@ -178,7 +178,7 @@ def test_dest_type_wins_tuple_list() -> None:
 
 
 def test_source_subtree_kept_as_is_where_dest_missing() -> None:
-    out: Map[str, Any] = merge(Map(), {"a": {"b": [1]}})
+    out = cast(Map[str, Any], merge(Map(), {"a": {"b": [1]}}))  # a dict source: object
     assert type(out["a"]) is dict  # like set_: the value is placed, not converted
 
 

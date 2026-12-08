@@ -32,7 +32,7 @@ Wave-1 friction notes and findings for this problem: examples/leetcode/FINDINGS.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -63,7 +63,8 @@ def shape(product: str) -> dict[str, Any]:
 
 def insert(trie: Node, product: str) -> Node:
     """Return a new trie with ``product`` added under every one of its prefixes."""
-    return tf.merge_with(trie, shape(product), combine=_cap3)
+    # cast: Node holds Any, so mypy can't pick a merge_with overload (Any result).
+    return cast(Node, tf.merge_with(trie, shape(product), combine=_cap3))
 
 
 class Solution:

@@ -139,7 +139,9 @@ class Focus[S, A]:
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, merge)
-        return merge(self.obj, *(_wrap(s, keys) for s in sources))
+        # The wrapped sources are Maps, not S; the result has the type of obj (each
+        # source is an A placed at the focus).
+        return cast("S", merge(self.obj, *(_wrap(s, keys) for s in sources)))
 
     def merge_with(self, *sources: A, combine: Combine) -> S:
         """:meth:`merge` under :func:`~triefocals.merge_with`'s collision rule
@@ -168,7 +170,7 @@ class Focus[S, A]:
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, lambda obj, *srcs: merge_with(obj, *srcs, combine=combine))
-        return merge_with(self.obj, *(_wrap(s, keys) for s in sources), combine=combine)
+        return cast("S", merge_with(self.obj, *(_wrap(s, keys) for s in sources), combine=combine))
 
     def _wrapped_keys(self) -> list[Hashable] | None:
         """The keys a source is wrapped in, or ``None`` when the lens is not made of
@@ -231,8 +233,8 @@ class Focus[S, A]:
         lens: Any = self.lens  # the runtime split is Lens.__truediv__'s: optic composes, else key
         return Focus(self.obj, lens / other)
 
-    def __floordiv__(self, p: PathLike) -> Focus[S, Any]:
-        """``f // "a.b[0]"`` appends a raw pydash path (untyped focus, ``S`` kept);
+    def __floordiv__(self, p: PathLike) -> Focus[Any, Any]:
+        """``f // "a.b[0]"`` appends a raw pydash path (untyped: ``Focus[Any, Any]``);
         anything but ``str``/``int``/``list`` -> ``TypeError``."""
         if isinstance(p, str | int | list):
             return Focus(self.obj, self.lens.path(p))
@@ -267,7 +269,7 @@ class Focus[S, A]:
         """:meth:`Lens.attr`: attribute ``name`` (untyped)."""
         return Focus(self.obj, self.lens.attr(name))
 
-    def path(self, p: PathLike, /) -> Focus[S, Any]:
+    def path(self, p: PathLike, /) -> Focus[Any, Any]:
         """:meth:`Lens.path`: a raw pydash path (untyped), same as ``//``."""
         return Focus(self.obj, self.lens.path(p))
 
