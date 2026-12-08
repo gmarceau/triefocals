@@ -3,8 +3,9 @@ uses type(v) as its form (sound-creation.md Q2).
 
 Run: uv run python proposals/probes/gates/gate_4az86_6.py   (every line PASS, exit 0)
 Static half: uv run mypy --strict proposals/probes/gates/gate_4az86_6_typing.py
-B3 and B5 also need triefocals-4az.86.5 (an int / without a form refuses), so the form
-is what makes them pass.
+Ordered after triefocals-4az.86.5 (decided 2026-12-08): once an int / without a form
+refuses, B3 passes only if the bound form really reaches the walk. B5 pins existing
+behaviour (at(v) already keeps type(v) as its root); it must keep passing after 86.5.
 """
 
 from __future__ import annotations
