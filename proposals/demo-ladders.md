@@ -429,6 +429,71 @@ resolution — whose papers the old hand can name on sight.
   for the self-similar subdivision; the paper's term is "non-uniform subdivisions".)
   gmarceau is acknowledged in the lab's MOBICOM 2004 paper on 802.11 localization.
 
+## Batch four — from Ladd's and the Kavraki lab's work
+
+Picked by vote (gmarceau, 2026-12): the flagship and the runner-up, both with full rungs.
+Lineage context and the personal threads are in batch three's path-planning hook.
+
+### 9. "The planner that stopped flipping coins" (PDST-EXPLORE)
+
+Lure: plan for a blimp under drift, a differential-drive robot, a kinodynamic point —
+systems where point-state sampling and "how far did we get" metrics behave badly. Ladd &
+Kavraki's answer (Algorithmic Foundations of Robotics VI, 2005) keeps the probabilistic
+completeness guarantee but puts the dice only in path generation: scheduling, coverage
+bookkeeping and the subdivision itself are deterministic. This is the demo to honor Ladd
+with: visual, and its shape (deterministic scheduling, deterministic-vs-random bookkeeping)
+arrives nearly as a four-rung ladder.
+
+- naive: resolution-complete grid over the state space — by-construction correct,
+  exponential in dimension, and *wrong under resolution* (a too-coarse grid misses the
+  passage); "it must be fine enough" is a circular argument.
+- fine: RRT — probabilistically complete, but the paper opens with why it strains: milestone
+  placement, metric sensitivity, and coverage estimation bite with dynamics. Rung-2's proof
+  story is "complete in the limit", and its practical meaning ("usually works") remains
+  unformalized everywhere.
+- clever mutation: **PDST-EXPLORE** — represent samples as *path segments* (regions, not
+  states), estimate coverage by *non-uniform subdivisions* of the state space, and drive
+  exploration with a *deterministic update schedule*; randomness is demoted to path
+  generation only. The named hard rung: a probabilistic-completeness proof that assumes
+  very little about the system — along with the negative-space argument (why the earlier
+  families were metric-misled), which the paper hands over on a plate.
+- value world: the subdivision tree is literally a Map trie — cell paths, coverage and
+  subdivision estimates stored as data; coverage bookkeeping is a fold; with a
+  deterministic schedule, a planner run is a pure function of `(world, seed, schedule)`,
+  so every claim about coverage becomes a property test; two explores from the same
+  parent subdivision share the untouched subtrees.
+- punchline: the plan that once argued its quality probabilistically now *demonstrates* it
+  with a checkable fold — and the rung-4 tree is also this series' deep-paths demo (the
+  demonstration of the mechanism is the mechanism).
+- honest note: the paper runs it on planar kinodynamic point robots, differential-drive,
+  and blimp-like robots — so the demo's vehicle list is the paper's, not invented.
+- honest note: the paper runs it on planar kinodynamic point robots, differential-drive,
+  and blimp-like robots — so the demo's vehicle list is the paper's, not invented.
+
+### 10. "Why the roadmap found a path" (Measure Theoretic Analysis, 2004)
+
+Lure: probabilistic roadmaps look like hammering nails in the dark — they succeed ~99% of
+the time and nobody sketches why. The paper notes the answer: the failure probability is
+controlled by the *measure* of the clearance tube around the true path.
+
+- naive: precompute all pair-collision checks — exact-connectivity census; big-O absurd,
+  correctness obvious; the rung the demo mocks to open.
+- fine: PRM with the folklore heuristics (sample count = fudge factor per environment) —
+  works, argued by habit, usually.
+- clever mutation: the **measure-theoretic analysis** (Ladd & Kavraki, IEEE TRA 2004) —
+  a bound tying PRM failure probability to the fraction of workspace covered by the
+  clearance tube around a true path; the "clearance tube measure" becomes the parameter
+  that explains the observed behavior across robots. (State the bound in one sentence and
+  cite the paper; don't re-derive it in the demo.)
+- value world: every roadmap edge carries a **clearance certificate** as data (waypoint
+  chain, margins at each waypoint); "is this path safe?" is a *pure function* of (path,
+  world) — recomputed against the certificate, not remembered; analysis forks and
+  robot-teams sharing roadmaps reuse every unchanged certificate.
+- punchline: rung-3's proof is a published theorem; rung-4's proof is "check the
+  certificate" — two lines of code on data we already trust.
+- honest note: certificates cost extra collision checks at roadmap build (a constant per
+  edge). The payoff buys the argument, not speed — the correctness claim becomes data.
+
 ## Back-burner (earlier brainstorm rounds)
 
 Hooks kept in reserve: Go's superko rule + Conway + HashLife (Gosper, 1984); ensemble
