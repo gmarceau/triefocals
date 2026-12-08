@@ -1,7 +1,8 @@
 """Runtime claims of proposals/q1-leftovers.md (triefocals-4az.86.13).
 
 Run: uv run python proposals/probes/q1/probe_runtime.py   (prints "ok")
-Each block asserts TODAY's behaviour; the line marked "proposed" says what the fix changes.
+Each block asserts TODAY's behaviour; the line marked "proposed" says what the fix changes
+(section (1) is fixed by 4az.86.16: its lines assert the new behaviour).
 """
 
 from __future__ import annotations
@@ -34,8 +35,9 @@ class R:
     m: Map[int, int] | tuple[int, ...] | None = None
 
 
-# pick(): the un-hinted int step picks the Map member; .key / .index pick their member
-assert pick(U, Prop(0, unhinted=True)) == Map[int, int]  # proposed: AMBIGUOUS
+# pick(): the un-hinted int step is AMBIGUOUS (fixed, 4az.86.16; it picked the Map
+# member before); .key / .index pick their member
+assert pick(U, Prop(0, unhinted=True)) is AMBIGUOUS
 assert pick(U, Prop(0)) == Map[int, int]
 assert pick(U, Prop(0, seq=True)) == tuple[int, ...]
 # a str un-hinted key only fits the Map member: unchanged by the fix
@@ -43,9 +45,8 @@ assert pick(Map[str, int] | tuple[int, ...], Prop("a", unhinted=True)) == Map[st
 
 # reachable without a cast: .attr(name) focuses Any but keeps the form, so / 0 types
 lens = at[R].attr("m") / 0
-assert lens.set(R(), 5) == R(
-    m=Map({0: 5})
-)  # proposed: KeyError (Map or tuple? say .key/.index)
+# fixed (4az.86.16): KeyError (Map or tuple? say .key/.index); it created Map({0: 5}) before
+assert raises(KeyError, lambda: lens.set(R(), 5))
 assert lens.set(R(m=(1,)), 5) == R(
     m=(5,)
 )  # an existing container: unaffected by the fix
@@ -54,9 +55,9 @@ assert (at[R].attr("m").index(0)).set(R(), 5) == R(m=(5,))
 # without a form the same int / refuses already (86.5): the union form is the odd one out
 assert raises(KeyError, lambda: (at().attr("m") / 0).set(R(), 5))
 
-# the walk below the wrong pick is wrong too: child() follows the Map member into an
-# existing tuple, so the next missing level is created from the Map's value type. mypy
-# agrees the result is ill-typed (the ignores are its arg-type errors on the expected value).
+# the walk below the wrong pick was wrong too: child() followed the Map member into an
+# existing tuple, so the next missing level was created from the Map's value type
+# (R2(m=(Map({0: 5}),)), which mypy flags as arg-type).
 
 
 @dataclass(frozen=True)
@@ -65,10 +66,9 @@ class R2:
 
 
 deep = at[R2].attr("m") / 0 / 0
-# m is a tuple, so m[0] is declared tuple[int, ...] | None; today the form says Map[int, int]
-assert deep.set(R2(m=(None,)), 5) == R2(m=(Map({0: 5}),))  # type: ignore[arg-type]
-# proposed: the pick is AMBIGUOUS, the walk loses the form below m, and the second / 0 has
-# no form: KeyError, as at().attr("m") / 0 / 0 already does
+# fixed (4az.86.16): the pick is AMBIGUOUS, the walk loses the form below m, and the
+# second / 0 has no form: KeyError, as at().attr("m") / 0 / 0 already does
+assert raises(KeyError, lambda: deep.set(R2(m=(None,)), 5))
 assert raises(KeyError, lambda: (at().attr("m") / 0 / 0).set(R2(m=(None,)), 5))
 
 

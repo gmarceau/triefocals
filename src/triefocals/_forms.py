@@ -17,8 +17,10 @@ The form walk
   (string annotations resolved with ``get_type_hints``);
 * a union -> the one member the step can enter (:func:`pick`): a record step
   (``.attr``, ``.field`` attribute) a record, an index step (``.index``, ``[i]``) a
-  sequence, a key step a mapping (else a record, for a ``str`` key); ``None``
-  members are dropped, and a lone remaining member is taken whatever the step;
+  sequence, a key step a mapping (else a record, for a ``str`` key), an un-hinted
+  int item step (``/ 0``, ``.getitem(0)``) a mapping or a sequence, refusing when
+  the union has both; ``None`` members are dropped, and a lone remaining member is
+  taken whatever the step;
 * PEP 695 aliases (``type X = ...``) unwrap ``__value__``; ``Annotated`` its first
   argument; ``NewType`` its supertype.
 
@@ -178,7 +180,9 @@ def _wants(step: Step) -> tuple[str, ...]:
 def pick(form: object, step: Step) -> object:
     """The resolved form ``step`` steps into: ``form`` itself, or for a union the one
     member ``step`` can enter (``None`` members dropped; a lone remaining member is
-    taken whatever the step: the form wins). ``None`` when there is no form,
+    taken whatever the step: the form wins). An un-hinted int item step (``/ 0``,
+    ``.getitem(0)``) enters a mapping and a sequence alike, so it picks the single
+    mapping-or-sequence member (Q1). ``None`` when there is no form,
     :data:`AMBIGUOUS` when a union has no or several members ``step`` can enter."""
     form = resolve(form)
     if form is None or not _is_union(form):
@@ -188,6 +192,10 @@ def pick(form: object, step: Step) -> object:
         return members[0]
     if any(m is None for m in members):
         return AMBIGUOUS  # a member says nothing (Any, a TypeVar): can't rule it out
+    if type(step) is Prop and step.unhinted and _index(step) is not None:
+        # an un-hinted int (/ 0, .getitem(0)) enters a Map[int, V] and a tuple alike (Q1)
+        found = [m for m in members if _family(m) in ("mapping", "sequence")]
+        return found[0] if len(found) == 1 else AMBIGUOUS
     for family in _wants(step):
         found = [m for m in members if _family(m) == family]
         if len(found) == 1:
@@ -325,12 +333,13 @@ def create(declared: object, nxt: Step, key: Hashable | None) -> object:
 
     No form -> ``nxt.empty()`` (which may be ``MISSING``: the caller decides), except
     an un-hinted int item step (``/ 0``, ``.getitem(0)``), which raises ``KeyError``:
-    an int fits both ``Map[int, V]`` and ``tuple[E, ...]`` (Q1). Raw
+    an int fits both ``Map[int, V]`` and ``tuple[E, ...]`` (Q1); so does a union with
+    both a mapping and a sequence member (:func:`pick` is :data:`AMBIGUOUS`). Raw
     ``nxt`` -> ``nxt.empty()`` checked by :func:`check_raw` (``TypeError``). Typed
     ``nxt`` -> the form's empty value, else ``KeyError``.
     """
     m = pick(declared, nxt)
-    if m is None and isinstance(nxt, Prop) and nxt.unhinted and isinstance(nxt.key, int):
+    if (m is None or m is AMBIGUOUS) and isinstance(nxt, Prop) and nxt.unhinted and isinstance(nxt.key, int):
         raise KeyError(
             f"cannot create {key!r}: no type form says whether it is a Map or a tuple for "
             f"the int item step {nxt.key!r}; spell the step .key({nxt.key!r}) (Map) or "
