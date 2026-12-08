@@ -5,9 +5,11 @@ import dataclasses
 from collections import OrderedDict, namedtuple
 from typing import Any, NamedTuple
 
+import pydantic
 import pytest
 from immutables import Map
 
+from triefocals import at, set_
 from triefocals._containers import (
     delete,
     empty,
@@ -336,6 +338,70 @@ class TestReplace:
     def test_entries_raises(self) -> None:
         with pytest.raises(TypeError):
             entries(User("ann", 3))
+
+
+# --------------------------------------------------------------------- pydantic
+
+
+class PIgnore(pydantic.BaseModel):  # extra="ignore" (the default)
+    model_config = pydantic.ConfigDict(frozen=True)
+    val: int = 1
+
+
+class PForbid(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+    val: int = 1
+
+
+class PMutable(pydantic.BaseModel):
+    val: int = 1
+
+
+class PAlias(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True)
+    v: int = pydantic.Field(default=1, alias="vv")
+
+
+class PAllow(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, extra="allow")
+    val: int = 1
+
+
+class TestPydantic:
+    """A model refuses a name that is not one of its fields (an alias is not one),
+    with the dataclass message; ``extra="allow"`` takes it as a real extra."""
+
+    @pytest.mark.parametrize(
+        ("obj", "key"),
+        [(PIgnore(), "nope"), (PForbid(), "nope"), (PMutable(), "nope"), (PAlias(), "vv")],
+    )
+    def test_unknown_field_refused(self, obj: pydantic.BaseModel, key: str) -> None:
+        msg = rf"^cannot write key '{key}' into {type(obj).__name__}: no such field$"
+        with pytest.raises(TypeError, match=msg):
+            store(obj, key, 2)
+        with pytest.raises(TypeError, match=msg):
+            rebuild(obj, [(key, 2)])
+        with pytest.raises(TypeError, match=msg):
+            set_(obj, key, 2)
+        with pytest.raises(TypeError, match=msg):
+            at(obj).attr(key).set(2)
+        with pytest.raises(TypeError, match=msg):
+            at[type(obj)].attr(key).set(obj, 2)
+        with pytest.raises(TypeError, match=msg):
+            set_(Map(k=obj), f"k.{key}", 2)
+
+    def test_known_field(self) -> None:
+        assert store(PIgnore(), "val", 2) == PIgnore(val=2)
+        assert store(PMutable(), "val", 2) == PMutable(val=2)
+        assert lookup(store(PAlias(), "v", 2), "v") == 2
+        assert set_(Map(k=PIgnore()), "k.val", 2) == Map(k=PIgnore(val=2))
+
+    def test_allow_takes_a_new_name_as_an_extra(self) -> None:
+        want = PAllow.model_validate({"val": 1, "nope": 2})
+        new = store(PAllow(), "nope", 2)
+        assert new == want
+        assert new.model_dump() == {"val": 1, "nope": 2}
+        assert set_(PAllow(), "nope", 2) == want
 
 
 # ---------------------------------------------------------------- str / bytes

@@ -23,6 +23,7 @@ from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Seq
 from typing import Any, cast
 
 import immutables
+from pydantic import BaseModel
 from pydash.helpers import _raise_if_restricted_key, base_get
 
 from triefocals._sentinel import DELETE, MISSING, Missing
@@ -137,8 +138,10 @@ def _field_name(obj: object, key: Hashable) -> str:
 def _writable_field(obj: object, key: Hashable) -> str:
     """:func:`_field_name`, checked against the record's fields before
     ``copy.replace``/``_replace``, so the stdlib's own message for an unknown or
-    ``init=False`` field never leaks. Records that are neither a dataclass nor a
-    namedtuple (only ``__replace__``) are not checked."""
+    ``init=False`` field never leaks. A pydantic model knows its field names
+    (not aliases), and any name when ``extra="allow"`` (it lands in
+    ``__pydantic_extra__``). Other records (only ``__replace__``) are not
+    checked."""
     name = _field_name(obj, key)
     if _is_namedtuple(obj):
         known = name in getattr(obj, "_fields")
@@ -150,6 +153,8 @@ def _writable_field(obj: object, key: Hashable) -> str:
                 " the field is declared with init=False and can't be replaced"
             )
         known = name in by_name
+    elif isinstance(obj, BaseModel):
+        known = name in type(obj).model_fields or obj.model_config.get("extra") == "allow"
     else:
         known = True
     if not known:
