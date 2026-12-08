@@ -326,32 +326,100 @@ sample counts.
   collision-freedom induction is tree-data. Honest: the proof win is modest; the win is
   branching experiments.
 
-## Batch three — in discussion (half-formed hooks)
+## Batch three — full ladders
 
-- **The secretary problem chapter**: the bandit triangle's one-shot corner; the 37% rule;
-  pairs with A3 ("optimal stopping vs adaptive allocation": full information, no takebacks
-  vs partial feedback, everything reusable).
-- **Fair process scheduling**: CFS replaced by EEVDF (mainline, 2023) and BPF-programmable
-  schedulers via sched_ext (2024+); theory anchors: ideal fluid fair queuing, WFQ's
-  catch-up bound (Demers et al., 1989; Parekh–Gallager), lottery/stride scheduling
-  (Waldspurger, 1995). Ladder candidate: round-robin → WFQ/stride with a provable bound →
-  CFS/EEVDF machinery (fairness heuristic, never formally bounded) → runqueue as a fold
-  (fairness = the fluid limit, property-checked).
+### 6. "The 37% rule" (secretary problem — the one-shot corner of the bandit triangle)
+
+Lure: hire one candidate from n seen in random order, irrevocably. The folk rule — "observe
+~37% of the pool, then commit to the first who beats everyone watched" — is exactly optimal,
+and both the cutoff and the chance of ending with the true best settle at 1/e ≈ 37%. It is
+the full-information, no-takebacks sibling of A3's bandits (partial feedback, everything
+reusable) and of the fixed-budget A/B holdout.
+
+- naive: commit immediately (or pick at random) — best-of-n lands with probability ≈ 1/n;
+  correctness obvious, performance humiliating.
+- fine: the fixed n/e threshold with the exchange-and-threshold argument — a paragraph of
+  proof buys the double-37% (cutoff *and* success probability converge to 1/e).
+- clever mutation: the bandit corner — Thompson sampling / UCB1 under partial feedback; the
+  honest statement is a regret bound (Auer et al., 2002; Agrawal–Goyal, 2013),
+  research-grade, not a threshold argument. Finite-n dynamic thresholds are the cute
+  middle ground.
+- value world: policies are pure functions of the observed prefix (order statistics only):
+  the same arrival order replayed under different policies makes every claim a property
+  test; variant posteriors are values (A3), so campaigns fork without state bleed.
+- punchline: three corners, one theorem — the difficulty is the feedback shape, not the
+  arithmetic.
+
+### 7. "Fairness, to a deadline" (process scheduling: CFS → EEVDF → sched_ext)
+
+Lure: every millisecond the kernel picks one of thousands of runnable tasks, and when the
+machine feels sluggish you are feeling one of those picks. Fresh vintage: after 16 years,
+CFS was replaced by EEVDF (Linux 6.6, 2023), and sched_ext (6.12, 2024+) made the policy
+itself loadable in BPF.
+
+- naive: fixed round-robin slices — equal treatment provable in one line, but the wait tail
+  grows with task count and interactive tasks queue like everyone else.
+- fine: shares by lottery/stride scheduling (Waldspurger, 1995) or WFQ/DRR from the fair
+  queuing literature (Demers et al., 1989; Parekh–Gallager) — max-deficit bounds,
+  provable.
+- clever mutation: CFS's vruntime red-black tree — "the leftmost runs next"; fairness only
+  by catch-up, never formally bounded ("completely fair" is design, not theorem); EEVDF
+  keeps the tree choreography while adding eligibility + virtual deadlines, so latency
+  becomes a first-class knob.
+- value world: the runqueue is a fold: tasks as immutable Map entries keyed by (virtual
+  deadline, tid); fairness = the fluid limit over any window — checked as a property test
+  ("every task's share within ε over each second"), not hoped for asymptotically; weight
+  changes and wakeups are value swaps.
+- punchline: the runqueue is data; "was the scheduler fair this second" becomes a checkable
+  claim — and that is more than CFS ever formally had.
+
+### 8. "Your front-end is a distributed system" (derived caches — TanStack & friends)
+
+Lure: the view layer's libraries (Query/Table/Virtual/Form/Router/Store, and kin) quietly
+implement a distributed-systems stack — coherence, incremental maintenance, conflict
+resolution — whose papers the old hand can name on sight.
+
+- naive: fetch-on-render, mutate the local copy — the stale-data family; resync = reload;
+  "correct because I clicked slowly."
+- fine: server state in a keyed store with explicit invalidation per mutation — works until
+  a mutation's dependent call sites are five screens away ("did I forget one?" — every
+  forgotten dependency is a hand-maintained invariant).
+- clever mutation: stale-while-revalidate + in-flight dedup + optimistic writes with
+  rollback + TTL GC — coherence by hand; every new mutation call site re-answers the same
+  fuzzy questions (rollback composition, retry storms, GC vs pending write).
+- value world: cache and pending layer as data: pending writes are a fold of accepted ops,
+  server truth merges purely, rollback drops a world, per-key GC is one `omit`; the rung
+  lands on batch-two's laws verbatim — merge laws (B1), idempotent keys (B2),
+  version-swap reads (B3).
+- kin: Table's row-model pipeline (filter→sort→group→expand→paginate) as staged pure
+  functions with fingerprint memoization — incremental view maintenance in miniature
+  (neighbors: Adapton/self-adjusting computation; differential dataflow at scale);
+  Virtual's variable-height offset caches; Form's field paths as lens trees (the path
+  model, wearing a costume); Router's route table as data; Store/signals as dependency
+  graphs with dirty propagation. Nearby: Automerge/Yjs (document truth), Immer
+  (structural sharing), RxJS virtual time, XState actors.
+- punchline: the browser is a distributed system, and rung 4 hands the client the same
+  correctness argument the server already got.
+
+## Batch three — still hooks
+
 - **Memory-hierarchy skip lists**: cache-oblivious skip lists (Bender–Demaine–Farach-Colton),
   the packed memory array behind them — and behind learned indexes (Kraska et al., 2018) —
   and Cassandra's proactive skip list. Recent-vintage ladder candidate; the "learned" rung
   carries an honest distribution-shift caveat.
-- **The view layer's CS (TanStack & friends)**: Query as a client-side coherent cache (SWR +
-  dedup + optimistic rollback — pairs with B2/B3); Table's row-model pipeline as staged
-  pure functions with per-stage memoization — incremental view maintenance in miniature
-  (pairs with the IVM thread); Virtual's variable-height offset caches; Form's field paths
-  as lens trees (direct overlap with the library's path model); Router's route table as
-  data (pairs with B3); Store/signals as dependency graphs with dirty propagation.
-  Nearby: Automerge/Yjs (CRDT proofs — pairs with B1), Immer (structural sharing), RxJS
-  virtual time (deterministic-concurrency oracle), XState (actors). Meta-frame: "the
-  browser is a distributed system; the npm ecosystem is its theory, hiding."
 - **Geometry, what's new (one-liner)**: kinetic data structures (Basch–Guibas) for moving
   hubs; the shipped frontier is approximate/vector search (C3's world).
+- **Path planning, the deterministic turn (counter-chapter to C4)**: PRMs came from
+  Kavraki's lab (mid-1990s); Andrew M. Ladd (Kavraki lab; McGill 2000, Rice PhD 2006) put
+  the probabilistic line on theoretical footing — "Measure Theoretic Analysis of
+  Probabilistic Path Planning" (IEEE T-RA, 2004) is the why-PRMs-work paper — and pushed
+  kinodynamic planning for systems "not nice" from control theory (RSS 2005), parallel
+  planning via SRT (T-RO, 2005), and knot untangling by motion planning (IJRR, 2004). He
+  became a Michigan EECS assistant professor (2007) and died young; Rice's Ken Kennedy
+  Institute awards the Andrew Ladd Memorial Fellowship in his name. The deterministic
+  sampling that followed the PRM era (state lattices, quasi-random sequences) is the
+  counter-chapter; gmarceau's note that Ladd's own late work turned to deterministic
+  "fractal" planning is on record as a lead, awaiting a citable source.
 
 ## Back-burner (earlier brainstorm rounds)
 
