@@ -119,7 +119,8 @@ def _pop_steps(
     ``Lens.of`` focus that is absent reads as missing, as for ``get``. Missing focus:
     ``KeyError(where)`` without a default, else ``(default, s)`` with ``s`` itself.
     Zero steps -> ``TypeError`` (as ``unset``); an unremovable present focus
-    (record field, ``Lens.of``) -> ``TypeError`` from the engine.
+    (a record field that doesn't admit ``None``, ``Lens.of``) -> ``TypeError`` from
+    the engine; one that admits ``None`` gives ``(old, s with None there)``.
     """
     if not steps:
         raise TypeError(_UNSET_EMPTY)
@@ -350,8 +351,9 @@ class Lens[S, A](_Optic):
         type: a ``dict``/``tuple`` only loses an entry when ``at[T]`` declares it a
         non-TypedDict mapping or a variadic sequence (``at(v)``'s bare ``type(v)``
         doesn't count). A focus that can't be removed -> ``TypeError``, decided by type
-        before data: a TypedDict key, a fixed-tuple slot, a record field
-        (``.attr``/``.field`` on a record), a present ``Lens.of`` focus, or this identity lens —
+        before data: a TypedDict key, a fixed-tuple slot or a record field
+        (``.attr``/``.field`` on a record) whose type doesn't admit ``None`` (one
+        that does gets ``None``), a present ``Lens.of`` focus, or this identity lens —
         zero steps focus the whole object, which nothing stores, so the root raises
         the same ``TypeError`` as every other spelling of the empty path
         (``unset(s, [])``, docs section 7).

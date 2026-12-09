@@ -226,9 +226,9 @@ def test_unset_int_key_hit_by_fallback() -> None:
     assert unset(Map(a=Map({0: "x", 1: "y"})), "a.0") == Map(a=Map({1: "y"}))
 
 
-def test_unset_fixed_field_raises() -> None:
-    with pytest.raises(TypeError):
-        unset(Map(p=Point(1)), "p.x")
+def test_unset_field_admitting_none_writes_none() -> None:
+    # Point.x is Any, which admits None: the field gets None (triefocals-4az.86.30)
+    assert unset(Map(p=Point(1)), "p.x") == Map(p=Point(None))
 
 
 # --- pydash parity on plain dict data -------------------------------------------

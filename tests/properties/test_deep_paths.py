@@ -205,12 +205,12 @@ def run_leaf_ops(
     root0 = build(levels, sibs, leaf0)
     path = spell(levels, spelling)
     last = levels[-1] if levels else None
-    # unset of a present leaf: removes the slot, or raises (record field, Lens.of last
-    # step in the lens spelling, the empty path). The removal rule (triefocals-4az.86.20)
-    # refuses a record, a dict or a tuple as the last container with no declared type,
-    # present leaf or not.
+    # unset of a present leaf: removes the slot, writes None (a record field: all typed
+    # Any here), or raises (Lens.of last step in the lens spelling, the empty path). The
+    # removal rule (triefocals-4az.86.20) refuses a dict or a tuple as the last container
+    # with no declared type, present leaf or not.
     unremovable = last is None or (last == "of" and spelling == "lens")
-    refused = last in RECORDS or last in ("dict", "tuple")
+    refused = last in ("dict", "tuple")
 
     cur: Any = root0
     present: bool = True
@@ -231,6 +231,12 @@ def run_leaf_ops(
             noop = present and arg == 0
         else:
             got = outcome(lambda: tf.unset(cur, path))
+            if last in RECORDS and not (present and unremovable):
+                # a record field never vanishes; typed Any, it gets None (triefocals-4az.86.30).
+                # Checked here and dropped: the loop model below holds ints only.
+                check(got[0] == "ok" and tf.get(got[1], path) is None, f"unset of a record field: {got[0]}")
+                check(tf.unset(got[1], path) is got[1], "unset of a None record field returns the root itself")
+                continue
             if refused or (present and unremovable):
                 check(got[0] == "raise" and got[1] == "TypeError", f"unset of an unremovable leaf: {got[0]}")
                 continue

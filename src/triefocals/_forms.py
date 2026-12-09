@@ -362,25 +362,79 @@ def create(declared: object, nxt: Step, key: Hashable | None) -> object:
     return created
 
 
-def check_removal(container: object, key: Hashable, step: Step, form: object) -> None:
-    """``TypeError`` unless ``container`` may lose the entry at ``key`` (the removal
-    rule of ``unset``/``omit``/``pop``, triefocals-4az.86.20; ``proposals/86-20-review.md``).
+def admits_none_strictly(form: object) -> bool:
+    """``None`` is assignable to the declared type ``form``: ``Any``, ``object``,
+    ``None`` and a union holding one of them (a ``Literal`` holding ``None`` too),
+    looking through PEP 695 aliases, ``Annotated`` and ``NewType``. Everything else
+    is ``False``, including a TypeVar, a string or ``ForwardRef`` and an unknown form
+    (unlike :func:`_admits_none`, which is lenient on what it can't judge; D4)."""
+    while True:
+        if form is None or form is type(None) or form in _FORMLESS:
+            return True
+        if isinstance(form, typing.TypeAliasType):
+            form = form.__value__
+            continue
+        if isinstance(form, NewType):
+            form = form.__supertype__
+            continue
+        origin = get_origin(form)
+        if origin is typing.Annotated:
+            form = get_args(form)[0]
+            continue
+        if isinstance(origin, typing.TypeAliasType):
+            form = origin.__value__  # a parameter left as a TypeVar answers False: conservative
+            continue
+        if origin is typing.Literal:
+            return None in get_args(form)
+        if _is_union(form):
+            return any(admits_none_strictly(a) for a in get_args(form))
+        return False
+
+
+_UNDECLARED: Final = object()
+""":func:`_record_slot`'s type for a field without an annotation (``collections.namedtuple``)."""
+
+
+def _record_slot(cls: type, key: Hashable) -> tuple[str, object] | None:
+    """The field name and declared type ``key`` addresses in record ``cls`` (a
+    namedtuple int index maps to its field; :data:`_UNDECLARED` for a field with no
+    annotation), or ``None`` for an absent field."""
+    fields: tuple[str, ...] = getattr(cls, "_fields", ())
+    if isinstance(key, int) and not isinstance(key, bool) and fields:
+        key = fields[key] if -len(fields) <= key < len(fields) else None
+    if not isinstance(key, str):
+        return None
+    hints = _hints(cls)
+    if key in hints:
+        return key, hints[key]
+    return (key, _UNDECLARED) if key in fields else None
+
+
+def check_removal(container: object, key: Hashable, step: Step, form: object) -> bool:
+    """How ``container`` loses the entry at ``key`` (the removal rule of
+    ``unset``/``omit``/``pop``, triefocals-4az.86.20 and 86.30;
+    ``proposals/86-20-review.md``): ``False`` to delete it, ``True`` to write ``None``
+    in its slot, ``TypeError`` when neither is sound.
 
     ``form`` is ``container``'s declared type (``None``: no form); ``step`` addresses
     the entry. ``container`` is ``MISSING`` for an absent container, which only a
     known form can refuse (formless: the removal is a no-op, D2). Decided by type
     before data: whether ``key`` is present is never looked at. In order:
 
-    * class first: an ``immutables.Map`` or a ``list`` may lose an entry;
+    * class first: an ``immutables.Map`` or a ``list`` deletes;
     * then the form, parametrized only (``at(v)``'s bare ``type(v)`` is no form, D1;
       a union resolved by :func:`pick`, :data:`AMBIGUOUS` is no form): a variadic
       sequence (``tuple[T, ...]``, ``list[T]``, ``Sequence[T]``) or a mapping that is
-      not a TypedDict (``dict[K, V]``, ``Mapping[K, V]``, ``Map[K, V]``) may;
+      not a TypedDict (``dict[K, V]``, ``Mapping[K, V]``, ``Map[K, V]``) deletes;
+    * a fixed-shape container writes ``None`` when the slot's declared type admits it
+      (:func:`admits_none_strictly`): a fixed tuple (by its form; an index past the
+      form's length has no slot, so there is nothing to remove) or a record (by the
+      form or ``container``'s class: its field hints; an absent field refuses);
     * everything else refuses: a tuple or dict without a form, a TypedDict, a fixed
-      tuple, a record field, a value with no entries.
+      tuple slot or record field that doesn't admit ``None``, a value with no entries.
     """
     if isinstance(container, (Map, list)):
-        return
+        return False
     m = pick(form, step)
     if m is AMBIGUOUS:
         m = None
@@ -392,16 +446,36 @@ def check_removal(container: object, key: Hashable, step: Step, form: object) ->
         )
     if cls is not None and get_args(m):
         if issubclass(cls, collections.abc.Mapping):
-            return
+            return False
         if _family(m) == "sequence":
-            if _fixed_tuple(m) is None:
-                return
-            raise TypeError(f"cannot remove index {key!r} from {_show(m)}: a fixed tuple never changes length")
+            fixed = _fixed_tuple(m)
+            if fixed is None:
+                return False
+            if not (isinstance(key, int) and not isinstance(key, bool) and -len(fixed) <= key < len(fixed)):
+                return True  # no such slot: nothing present to remove
+            slot = fixed[key]
+            if admits_none_strictly(slot):
+                return True
+            raise TypeError(
+                f"cannot remove index {key!r} from {_show(m)}: a fixed tuple never changes length and "
+                f"{_show(slot)} does not admit None; declare it {_show(slot)} | None"
+            )
     record = cls if cls is not None and is_record(cls) else type(container)
     if is_record(record):
-        raise TypeError(f"cannot remove field {key!r} from {record.__qualname__}: a record field never vanishes")
+        found = _record_slot(record, key)
+        if found is None:
+            raise TypeError(f"cannot remove field {key!r} from {record.__qualname__}: it is not a record field")
+        name, slot = found
+        if slot is not _UNDECLARED and admits_none_strictly(slot):
+            return True
+        why = "its type is not declared" if slot is _UNDECLARED else f"{_show(slot)} does not admit None"
+        fix = "X | None" if slot is _UNDECLARED else f"{_show(slot)} | None"
+        raise TypeError(
+            f"cannot remove field {name!r} from {record.__qualname__}: a record field never vanishes and "
+            f"{why}; declare it {fix}"
+        )
     if container is MISSING:
-        return  # an absent container whose form says nothing: nothing to remove (D2)
+        return False  # an absent container whose form says nothing: nothing to remove (D2)
     kind = type(container).__name__
     if isinstance(container, (dict, tuple)):
         example = "dict[str, int]" if isinstance(container, dict) else "tuple[int, ...]"

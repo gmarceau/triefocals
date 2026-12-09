@@ -408,7 +408,9 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
     non-TypedDict mapping. Anything else -> ``TypeError``, decided by type before
     data (an absent key too): a ``dict``/``tuple`` with no declared type (so a raw
     path never removes from one; spell ``unset(d, at[dict[str, int]] // "a")``), a
-    TypedDict, a fixed tuple, a record field, a scalar.
+    TypedDict, a fixed tuple, a record field, a scalar. Except: a fixed tuple slot
+    or a record field whose declared type admits ``None`` (``X | None``, ``Any``,
+    ``object``) gets ``None`` (``obj`` itself when it already holds ``None``).
 
     The empty path is not a missing path: it is ``obj`` itself (section 7), which
     nothing stores, so there is no slot to remove -> ``TypeError``, the same under

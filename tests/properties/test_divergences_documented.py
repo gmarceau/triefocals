@@ -408,7 +408,10 @@ def check_unset(data: Any, toks: list[Token], p: Any) -> None:
         assert labels == {EMPTY_PATH, UNSET_RETURN}, labels
         assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
         return
-    if labels & {UNSET_FIELD, LEAF_WRITE, REMOVAL_REFUSED}:  # doc 6 (record field, the removal rule), doc 3 (str)
+    if UNSET_FIELD in labels and tf.has(data, p):  # doc 6: a present record field (typed Any) gets None
+        assert outcome[0] == "ok" and outcome[1] == tf.set_(data, p, None), outcome
+        return
+    if labels & {UNSET_FIELD, LEAF_WRITE, REMOVAL_REFUSED}:  # doc 6 (absent field, the removal rule), doc 3 (str)
         assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
         return
     assert outcome[0] == "ok", outcome
@@ -486,7 +489,8 @@ def test_update_default_divergences(case: tuple[Any, list[Token], Any]) -> None:
 @given(cases())
 @example((Map(a=Map(b=1, c=2)), ["a", "b"], "a.b"))  # doc 6: the new object
 @example((Map(a=Map(b=1, c=2)), ["a", "zzz"], "a.zzz"))  # doc 6: obj itself
-@example((Map(a=FrozenRec(1, 2)), ["a", "a"], "a.a"))  # doc 6: TypeError
+@example((Map(a=FrozenRec(1, 2)), ["a", "a"], "a.a"))  # doc 6: an Any field gets None
+@example((Map(a=FrozenRec(1, 2)), ["a", "zzz"], "a.zzz"))  # doc 6: an absent field, TypeError
 @example((Map(a=Map({0: "x"})), ["a", "0"], "a.0"))  # doc 5
 @example((Map(a=1), [], []))  # doc 7: present but unremovable, TypeError
 @example((Map(a=(1, 2, 3)), ["a", 1], "a[1]"))  # doc 6: a raw tuple refuses removal
@@ -592,10 +596,11 @@ def test_doc6_unset_returns_the_new_object() -> None:
     assert tf.unset(m, "a.b") == Map(a=Map(c=2))
     assert tf.unset(m, "a.zzz") is m
     assert tf.unset(Map(a=None), "a.b") is not None
+    # a record field never vanishes: typed Any, it gets None (triefocals-4az.86.30)
+    assert tf.unset(Map(a=FrozenRec(1, 2)), "a.a") == Map(a=FrozenRec(None, 2))
+    assert tf.unset(Map(a=NTRec(1, 2)), "a.a") == Map(a=NTRec(None, 2))
     with pytest.raises(TypeError):
-        tf.unset(Map(a=FrozenRec(1, 2)), "a.a")
-    with pytest.raises(TypeError):
-        tf.unset(Map(a=NTRec(1, 2)), "a.a")
+        tf.unset(Map(a=FrozenRec(1, 2)), "a.zzz")
 
 
 def test_doc7_empty_path_is_the_whole_object() -> None:

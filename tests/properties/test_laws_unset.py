@@ -77,12 +77,14 @@ def _expect_unset_unchanged(s: Any, p: list[Token]) -> None:
 @given(containers(), st.data())
 def test_refused_containers_raise(s: Any, data: st.DataObject) -> None:
     """The removal rule: a present slot of anything but a Map or a list can't be
-    removed through a raw path."""
+    removed through a raw path; a record field (all typed Any here) gets None."""
     assume(has_existing_path(s))
     p = data.draw(existing_paths(s))
     parent = walk(s, p[:-1])
     if removal_allowed(parent):
         unset(s, p)
+    elif is_record(parent):
+        assert unset(s, p) == set_(s, p, None)
     else:
         with pytest.raises(TypeError):
             unset(s, p)
@@ -104,15 +106,14 @@ def _sequence_without(seq: Any, i: int) -> Any:
     return rest if isinstance(seq, list) else tuple(rest)
 
 
-# ---- record fields can't be removed
+# ---- record fields never vanish: an Any field gets None (triefocals-4az.86.30)
 
 
 @given(containers().filter(has_existing_path), st.data())
-def test_unset_record_field_raises(s: Any, data: st.DataObject) -> None:
+def test_unset_record_field_writes_none(s: Any, data: st.DataObject) -> None:
     p = data.draw(existing_paths(s))
     assume(is_record(walk(s, p[:-1])))
-    with pytest.raises(TypeError):
-        unset(s, p)
+    assert unset(s, p) == set_(s, p, None)
 
 
 # ---- removal

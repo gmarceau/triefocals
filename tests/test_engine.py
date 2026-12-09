@@ -228,10 +228,16 @@ def test_unset_root_none_is_unchanged() -> None:
     assert unset(None, "a.b") is None
 
 
-@pytest.mark.parametrize("obj, path", [(Point(x=1), "x"), (NT(1, 2), "a"), (Map(p=Point(x=1)), "p.y")])
-def test_unset_unremovable_is_type_error(obj: object, path: str) -> None:
+def test_unset_unremovable_is_type_error() -> None:
     with pytest.raises(TypeError):
-        unset(obj, path)
+        unset(NT(1, 2), "a")
+
+
+def test_unset_field_admitting_none_writes_none() -> None:
+    # Point's fields are Any, which admits None (triefocals-4az.86.30)
+    assert unset(Point(x=1), "x") == Point(x=None)
+    m = Map(p=Point(x=1))
+    assert unset(m, "p.y") is m  # y already holds None: the input itself
 
 
 def test_unset_missing_field_on_record_raises() -> None:

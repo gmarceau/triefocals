@@ -110,6 +110,9 @@ from a container declared a variadic sequence or a non-`TypedDict` mapping
 declared type (it may be a `TypedDict` or a fixed tuple), a `TypedDict`, a fixed
 tuple, a record field and a scalar raise `TypeError`, even when the key is
 absent ([differences from pydash](docs/differences-from-pydash.md), section 6).
+The one exception: a fixed tuple slot or a record field whose declared type
+admits `None` (`int | None`, `Any`, `object`) gets `None` instead, so
+`unset(Box(w=3), "w") == Box(w=None)` for a dataclass with `w: int | None`.
 
 ```python
 import pytest

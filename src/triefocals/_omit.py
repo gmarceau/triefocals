@@ -52,8 +52,8 @@ def omit(obj: object, *paths: OmitArg) -> object:
     as pydash does on its copy. Each path is anything ``unset`` takes (raw path,
     lens, or a traversal once V6 lands) and follows its rules: a missing path is a no-op, writes go
     to the slot the read hit, the removal rule refuses what may not lose an entry
-    (a ``dict``/``tuple`` with no declared type, a TypedDict, a fixed tuple, a
-    record field) and the empty path raises (``TypeError``). Untouched subtrees are shared, and the result is
+    (a ``dict``/``tuple`` with no declared type, a TypedDict, a fixed tuple slot or
+    record field that doesn't admit ``None``; one that does gets ``None``) and the empty path raises (``TypeError``). Untouched subtrees are shared, and the result is
     ``obj`` itself when nothing was removed. As in pydash, a ``list``/``tuple``
     *argument* is several paths, flattened one level: ``omit(m, ["a", "c"])``
     removes ``a`` and ``c``; spell a token path inside it, ``omit(m, [["a", "b"]])``.

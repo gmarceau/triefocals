@@ -36,7 +36,9 @@ Write semantics, all ops:
 * A removal first asks :func:`_forms.check_removal` whether the container that would
   lose the entry may lose one (by its class or its declared form, before looking at
   the data: ``TypeError`` otherwise, even for an absent key). An absent container is
-  judged only when its form is known (triefocals-4az.86.20).
+  judged only when its form is known (triefocals-4az.86.20). A fixed tuple slot or a
+  record field whose declared type admits ``None`` gets ``None`` instead of losing
+  the entry (triefocals-4az.86.30).
 """
 
 from collections.abc import Callable, Hashable, Iterator
@@ -167,17 +169,26 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: objec
     return _over(steps, 0, obj, None, None, leaf, ctx, forms, form)
 
 
-def _check_removal(steps: tuple[Step, ...], parent: object, key: Hashable | None, cforms: tuple[object, ...]) -> None:
+def _check_removal(steps: tuple[Step, ...], parent: object, key: Hashable | None, cforms: tuple[object, ...]) -> bool:
     """The removal rule (:func:`_forms.check_removal`) for the leaf of ``steps``:
     ``parent`` holds it at ``key`` (``MISSING``: an absent container). ``cforms[i]``
     is the declared type of the container ``steps[i]`` enters (the root's form first).
     The leaf's step is the last structural one; a ``Custom`` step keeps its own rule
-    (``Custom.over``), and a leaf at the root (only transparent steps) has no container."""
+    (``Custom.over``), and a leaf at the root (only transparent steps) has no container.
+    ``True``: a present leaf gets ``None`` in place of ``DELETE`` (a fixed tuple slot
+    or a record field that admits ``None``)."""
     j = next((i for i in range(len(steps) - 1, -1, -1) if not steps[i].transparent), None)
     if j is None or type(steps[j]) is not Prop:
-        return
+        return False
     step = cast("Prop", steps[j])
-    _forms.check_removal(parent, step.key if key is None else key, step, cforms[j])
+    return _forms.check_removal(parent, step.key if key is None else key, step, cforms[j])
+
+
+def _removed(write_none: bool, old: object, new: object) -> object:
+    """The leaf's result ``new`` after the removal rule: ``DELETE`` of a present
+    ``old`` becomes ``None`` when the slot takes ``None`` (``old`` itself when it is
+    already ``None``, so the root comes back unchanged)."""
+    return None if write_none and new is DELETE and old is not MISSING else new
 
 
 def _over(
@@ -199,7 +210,8 @@ def _over(
     """
     if i == len(steps):
         if not ctx.create:
-            _check_removal(steps, parent, key, (root, *forms))
+            write_none = _check_removal(steps, parent, key, (root, *forms))
+            return _removed(write_none, obj, leaf(obj, key, parent))
         return leaf(obj, key, parent)
     step = steps[i]
 
@@ -282,9 +294,8 @@ def _over_spine(
         parent = child
 
     _step, leaf_parent, leaf_key, leaf_old, _entered = spine[-1]  # at the leaf, child is v
-    if not ctx.create:
-        _check_removal(steps, leaf_parent, leaf_key, cforms)
-    result = leaf(leaf_old, leaf_key, leaf_parent)
+    write_none = not ctx.create and _check_removal(steps, leaf_parent, leaf_key, cforms)
+    result = _removed(write_none, leaf_old, leaf(leaf_old, leaf_key, leaf_parent))
     for step, container, key, v, child in reversed(spine):
         if result is child and child is not v:
             result = v  # the container created for a missing/None came back unchanged

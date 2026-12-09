@@ -307,14 +307,13 @@ def test_update_missing_leaf_uses_default(s: Any, data: st.DataObject, d: Any) -
 
 
 @given(record_data(), st.data())
-def test_unset_record_field_raises_type_error(s: Any, data: st.DataObject) -> None:
-    """The last step is a record field (or namedtuple index): TypeError, not FieldRecordError."""
+def test_unset_record_field_writes_none(s: Any, data: st.DataObject) -> None:
+    """The last step is a record field (or namedtuple index), typed Any: it gets None
+    (triefocals-4az.86.30), through either lens spelling."""
     p = data.draw(field_paths(s))
     assume(is_record(walk(s, p[:-1])))
     for lens in both_lenses(s, p):
-        with pytest.raises(TypeError, match="cannot remove field") as ei:
-            lens.unset(s)
-        assert not isinstance(ei.value, FieldRecordError)
+        assert lens.unset(s) == lens.set(s, None)
 
 
 @given(record_data(), st.data())

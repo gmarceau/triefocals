@@ -165,7 +165,7 @@ the fallback off, call `set_int_key_fallback(False)`, or use
 
 **triefocals:** since nothing is mutated, `unset` returns the new object. A
 missing path returns `obj` itself. A field that can't be removed, such as a
-dataclass field, raises `TypeError` (pydash returns `False`).
+dataclass field typed `int`, raises `TypeError` (pydash returns `False`).
 
 A removal (`unset`, `omit`, `pop`, and the lens and focus methods) must also
 leave a value its static type admits, so it only deletes where an entry may
@@ -188,6 +188,20 @@ looking at the data: removing an absent key from a refused container raises
 too, and so does `pop` with a default. A missing intermediate gives `obj`
 itself, unless its declared type refuses.
 
+One exception writes `None` instead of refusing: a slot of a fixed-shape
+container whose declared type admits `None`. That is a fixed tuple slot (by its
+declared type, e.g. `at[tuple[int, str | None]]`) or a record field (a
+dataclass, namedtuple or pydantic model field, by the class's hints, so `at(v)`
+and raw paths work too). The slot admits `None` when its type is `Any`,
+`object`, `None` or a union holding one of them (looking through aliases,
+`Annotated` and `NewType`); a TypeVar, an unresolved string annotation and a
+`Literal` without `None` don't. pydash `unset` would delete the tuple entry
+(shifting the rest) or `delattr` the field; triefocals keeps the shape and
+writes `None`, and `pop` returns `(old value, obj with None there)`. A slot
+already holding `None` gives `obj` itself. A field the record doesn't have still
+raises, and so does a `TypedDict` `NotRequired` key; the field's default is not
+restored.
+
 ```python
 from dataclasses import dataclass
 
@@ -206,8 +220,14 @@ class Box:
     w: int
 
 
+@dataclass(frozen=True)
+class OptBox:
+    w: int | None
+
+
 with pytest.raises(TypeError):
     unset(Map(a=Box(1)), "a.w")
+assert unset(Map(a=OptBox(1)), "a.w") == Map(a=OptBox(None))  # pydash: delattr
 
 d = {"a": 1, "b": 2}
 with pytest.raises(TypeError):
@@ -416,8 +436,9 @@ what wasn't removed, and is `obj` itself when nothing was. Where pydash gives a
 the argument flattening (a list or tuple argument is several paths), sequence
 shifts in argument order, and a parent removed with its child. Each path
 follows `unset`'s rules, so the differences above apply per path: writes go to
-the slot the read hit (section 5), a record field can't be removed and the
-empty path raises (sections 6 and 7). `omit_by` takes only a callable
+the slot the read hit (section 5), a record field can't be removed (it gets
+`None` when its type admits `None`) and the empty path raises (sections 6
+and 7). `omit_by` takes only a callable
 (`TypeError` otherwise): pass paths to `omit`. And `omit_by` takes only an
 `immutables.Map`, a `list` or a `tuple`: a `dict` or `TypedDict` raises
 `TypeError` (statically too), where pydash returns a new `dict`.
