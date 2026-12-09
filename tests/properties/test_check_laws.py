@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 from hypothesis import assume, event, given
 from hypothesis import strategies as st
+from immutables import Map
 
 from strategies.data import containers, is_record, leaves
 from strategies.paths import (
@@ -137,6 +138,27 @@ def generated_lenses(draw: st.DrawFn, s: object, toks: list[Token]) -> Lens[Any,
     return lens
 
 
+def field_subscript_creates(lens: Lens[Any, Any], s: object) -> bool:
+    """Whether writing through ``lens`` on ``s`` must create a missing (or ``None``)
+    level in front of a ``.field`` subscript step: with no root form that refuses
+    with ``KeyError`` (triefocals-4az.86.21, soundness-audit S3). Creation happens on
+    the way down, before any padding check."""
+    from triefocals._containers import lookup  # noqa: PLC0415 - test helper only
+    from triefocals._sentinel import MISSING  # noqa: PLC0415
+    from triefocals._steps import Prop  # noqa: PLC0415
+
+    node: object = s
+    for st_ in lens.steps:
+        assert isinstance(st_, Prop)
+        if node is None:
+            if st_.subscript:
+                return True
+            node = () if st_.seq else Map()
+        found = lookup(node, st_.key)
+        node = None if found is MISSING else found
+    return False
+
+
 @given(st.data(), containers(), leaves(), leaves())
 def test_check_laws_passes_on_generated_lenses(
     data: st.DataObject, s: Any, a: Any, b: Any
@@ -150,6 +172,12 @@ def test_check_laws_passes_on_generated_lenses(
         cur = lens.get(s)
         assert cur is get(s, toks)  # the generated lens focuses the drawn path
         assume(a != cur and b != cur)
+    if field_subscript_creates(lens, s):
+        # a .field subscript never creates its parent without a form (86.21)
+        event("field subscript refuses creation")
+        with pytest.raises(KeyError):
+            lens.set(s, a)
+        return
     if typed_pads(lens, s):
         # a typed index never pads (triefocals-4az.76): the write refuses
         event("typed step past the end")
