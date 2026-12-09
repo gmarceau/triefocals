@@ -16,6 +16,7 @@ from immutables import Map
 import triefocals as tf
 from triefocals import Focus, Lens, at, get, path, pop, set_, update
 from triefocals._api import UseAtBracketsForAType
+from triefocals._optics import Traversal
 from triefocals.testing import check_laws
 
 
@@ -83,7 +84,7 @@ def _then_typing() -> None:  # pragma: no cover - mypy only
     assert_type(addr / city, Lens[User, str])
     assert_type(addr.then(at[Addr]), Lens[User, Addr])  # at[T] is the identity
     assert_type(at().then(city), Lens[Any, str])
-    assert_type(addr.then(path("city")), Lens[User, Any])  # then keeps the outer S
+    assert_type(addr.then(path("city")), Lens[Any, Any])  # an untyped right-hand lens drops S
     assert_type(addr // "city", Lens[Any, Any])  # // drops S (Q4)
     assert_type(addr.then(city).then(at[str]), Lens[User, str])
 
@@ -269,11 +270,11 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     assert_type(leg.obj, Trips)
     at(trips) / LEG  # type: ignore[operator]  # LEG starts at Map[str, Totals], not Trips
 
-    # -- // and .path(p): untyped, S dropped too (Q4); .attr keeps S
+    # -- // and .path(p): untyped, S dropped too (Q4); .attr too
     assert_type(at(trips) // "A.B", Focus[Any, Any])
     assert_type((at(trips) // "A.B").set(Totals(0, 0)), Any)
     assert_type(at(trips).path(["A", "B"]), Focus[Any, Any])
-    assert_type(leg.attr("count"), Focus[Trips, Any])
+    assert_type(leg.attr("count"), Focus[Any, Any])
     at(trips) // LEG  # type: ignore[operator]  # an optic composes with /
 
     # -- records: field() is typed; tuples: index() and / are typed
@@ -387,6 +388,51 @@ def _untyped_writes_typing(mm: Map[str, Map[str, int]], users: Map[int, _Tweeter
     # a dict source of another type: the honest join (no context)
     assert_type(tf.merge(mm, {"b": {"y": "str"}}), Mapping[str, Mapping[str, object]])
     del ok, bad, bad2
+
+
+class _Rec(NamedTuple):
+    x: int = 0
+
+
+class _Wrap(NamedTuple):
+    rec: _Rec = _Rec()
+
+
+def _untyped_builders_typing(mm: Map[str, Map[str, int]], nt: _Rec) -> None:  # pragma: no cover - mypy only
+    """Untyped builders drop ``S`` (triefocals-4az.86.26; proposals/untyped-builders-claim-s.md)."""
+    MM = Map[str, Map[str, int]]
+    MS = Map[str, Map[str, str]]
+    # B1 .attr(name): copy.replace checks the name, never the value -> [Any, Any]
+    assert_type(at[_Rec].attr("x"), Lens[Any, Any])
+    assert_type(at(nt).attr("x"), Focus[Any, Any])
+    assert_type(at[_Rec].attr("x").set(nt, "str"), Any)
+    assert_type(at(nt).attr("x").set("str"), Any)
+    assert_type(at[_Wrap].attr("rec") / "x", Lens[Any, Any])
+    assert_type(at[_Wrap].attr("rec").field(lambda r: r.x), Lens[Any, Any])
+    assert_type(at[_Rec].field(lambda r: r.x), Lens[_Rec, int])  # the typed spelling keeps S
+    # B2 then / `/` with an untyped (source Any) right-hand lens -> [Any, B]
+    assert_type(at[MM].then(path("b.y")), Lens[Any, Any])
+    assert_type(at[MM] / path("b.y"), Lens[Any, Any])
+    assert_type(at[MM] / (at() // "b.y"), Lens[Any, Any])
+    assert_type(at(mm) / path("b.y"), Focus[Any, Any])
+    assert_type(at(mm).then(path("b.y")), Focus[Any, Any])
+    assert_type((at[MM] / path("b.y")).set(mm, "str"), Any)
+    assert_type(set_(mm, at[MM] / path("b.y"), "str"), Any)
+    assert_type((at[MM] / path("b.y"))(mm), Focus[Any, Any])
+    assert_type(at[MM].each() / path("y"), Traversal[Any, Any])
+    assert_type(at[MM].each().then(path("y")), Traversal[Any, Any])
+    # `at / l` forgets l's source; composing it now drops S too
+    by_int: Lens[Map[str, int], int] = at[Map[str, int]] / "y"
+    assert_type(at / by_int, Lens[Any, int])
+    assert_type(at[MS] / "b" / (at / by_int), Lens[Any, Any])  # mypy's Any rule loses the int
+    at[MS] / "b" / by_int  # type: ignore[operator]  # the typed spelling is rejected
+    # a typed right-hand lens keeps S
+    assert_type(at[MM] / "b" / (at[Map[str, int]] / "y"), Lens[MM, int])
+    assert_type(at[MM].each().then(at[Map[str, int]] / "y"), Traversal[MM, int])
+    # an Any focus declared by S keeps S (JSON-like data)
+    assert_type(at[Map[str, Any]] / "a" / "b", Lens[Map[str, Any], Any])
+    # Lens.of: the caller states S and A
+    assert_type(Lens[MM, Any].of(lambda s: s["b"], lambda s, v: s.set("b", v)), Lens[MM, Any])
 
 
 def test_typing_suite_module_imports() -> None:

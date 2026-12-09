@@ -74,7 +74,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Hashable
-from typing import TYPE_CHECKING, Any, Final, cast, overload
+from typing import TYPE_CHECKING, Any, Final, Never, cast, overload
 
 from immutables import Map
 from pydantic import TypeAdapter
@@ -383,10 +383,12 @@ class Lens[S, A](_Optic):
     # ---- composition
 
     @overload
+    def then[B](self, other: Lens[Never, B]) -> Lens[Any, B]: ...
+    @overload
     def then[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
     @overload
     def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
-    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Lens[S, Any] | Traversal[S, Any]:
+    def then(self, other: Lens[Any, Any] | Traversal[A, Any]) -> Lens[Any, Any] | Traversal[S, Any]:
         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
 
         Associative; ``at()`` / ``at[T]`` (no steps) is the identity. A lens then a
@@ -424,6 +426,8 @@ class Lens[S, A](_Optic):
 
         return Focus(v, self)
 
+    @overload
+    def __truediv__[B](self, other: Lens[Never, B]) -> Lens[Any, B]: ...
     @overload
     def __truediv__[B](self, other: Lens[A, B]) -> Lens[S, B]: ...
     @overload
@@ -609,7 +613,7 @@ class Lens[S, A](_Optic):
 
     # ---- untyped builders
 
-    def attr(self, name: str) -> Lens[S, Any]:
+    def attr(self, name: str) -> Lens[Any, Any]:
         """Focus attribute ``name`` (untyped: the focus is ``Any``).
 
         One ``Prop(name)`` step: reads dispatch like ``pydash.get`` (item first on
@@ -619,7 +623,7 @@ class Lens[S, A](_Optic):
         declared type (``Rec()`` when every field has a default), otherwise a write
         through it raises ``KeyError``.
         """
-        return cast("Lens[S, Any]", self._extend(Prop(name, record=True)))
+        return cast("Lens[Any, Any]", self._extend(Prop(name, record=True)))
 
     @overload
     def path(self, p: PathLike, /) -> Lens[Any, Any]: ...
@@ -814,16 +818,20 @@ class Traversal[S, A](_Optic):
     # ---- composition
 
     @overload
+    def then[B](self, other: Lens[Never, B]) -> Traversal[Any, B]: ...
+    @overload
     def then[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
     @overload
     def then[B](self, other: Traversal[A, B]) -> Traversal[S, B]: ...
-    def then(self, other: Lens[A, Any] | Traversal[A, Any]) -> Traversal[S, Any]:
+    def then(self, other: Lens[Any, Any] | Traversal[A, Any]) -> Traversal[Any, Any]:
         """``self`` followed by ``other`` (a lens or a traversal): always a traversal.
 
         Steps concatenated, ``self.root`` kept, associative.
         """
         raise NotImplementedError
 
+    @overload
+    def __truediv__[B](self, other: Lens[Never, B]) -> Traversal[Any, B]: ...
     @overload
     def __truediv__[B](self, other: Lens[A, B]) -> Traversal[S, B]: ...
     @overload
@@ -908,7 +916,7 @@ class Traversal[S, A](_Optic):
 
     # ---- untyped builders
 
-    def attr(self, name: str) -> Traversal[S, Any]:
+    def attr(self, name: str) -> Traversal[Any, Any]:
         """:meth:`Lens.attr` below every focus (untyped)."""
         raise NotImplementedError
 

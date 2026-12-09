@@ -255,7 +255,7 @@ def test_of_composes_on_both_sides() -> None:
     box_age = user.then(AGE)
     assert box_age.steps == user.steps + AGE.steps
     assert box_age.set(Box(User("a", 1)), 2) == Box(User("a", 2))
-    city = user / at[User].field(lambda u: u.addr.city)  # type: ignore[union-attr]
+    city = user / at[User].field(lambda u: u.addr.city)  # type: ignore[union-attr, operator]
     b = Box(User("a", 1, Addr("x")))
     assert city.get(b) == "x"
     assert city.set(b, "y") == Box(User("a", 1, Addr("y")))

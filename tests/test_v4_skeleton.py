@@ -56,7 +56,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert_type(apples, Lens[Inventory, int])
     assert_type(at[Inventory].field(lambda i: i.tags).index(0), Lens[Inventory, str])
-    assert_type(at[Inventory].attr("counts"), Lens[Inventory, Any])
+    assert_type(at[Inventory].attr("counts"), Lens[Any, Any])  # untyped: S dropped
     assert_type(at[Inventory].path("counts.apples"), Lens[Any, Any])  # untyped (Q4)
     assert_type(at().key("a").key(1), Lens[Any, Any])  # Any focus matches Map[K, V]
     assert_type(path("a").then(path("b")), Lens[Any, Any])

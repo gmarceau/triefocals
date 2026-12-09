@@ -66,7 +66,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
     # builders on a Traversal stay Traversal
     names = users.each().field(lambda u: u.name)
     assert_type(names, Traversal[Org, str])
-    assert_type(users.each().attr("name"), Traversal[Org, Any])
+    assert_type(users.each().attr("name"), Traversal[Any, Any])
     assert_type(users.each().path("email"), Traversal[Any, Any])  # untyped (Q4)
     assert_type(users.each().path("email", str), Traversal[Org, str])
     assert_type(users.each().check(User), Traversal[Org, User])

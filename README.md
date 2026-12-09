@@ -126,7 +126,8 @@ assert pop(m, "a.zzz", default=None) == (None, m)
   `copy.replace`. A name that isn't a field of the record raises `TypeError`.
 - Writing the value that is already there returns the same object (`is`).
 - Every typed write keeps the static type of its input under `mypy --strict`.
-  An untyped write (a raw path, `//`, `.path(p)`) returns `Any`, and `merge`
+  An untyped write (a raw path, `//`, `.path(p)`, `.attr(name)`, or a lens
+  composed with an untyped one) returns `Any`, and `merge`
   with sources of another type returns `object`: mypy can't vouch for what a
   raw path writes, so the result doesn't claim the input's type. `unset` keeps it.
 
@@ -164,7 +165,10 @@ new lens; lenses are immutable, hashable, and equal when their steps are.
   an `int`), and `.index(i)` an element of a `tuple[T, ...]` focus. Each is
   typed on its own family only. `.getitem(k)` (and `/ k`, below) takes either.
 - `.attr(name)` and `.path(p)` take an attribute name or a raw pydash path.
-  They are untyped: the focus becomes `Any`.
+  They are untyped: the focus becomes `Any`, and the source too
+  (`Lens[Any, Any]`), since nothing checks what a write through them stores.
+  Composing an untyped lens (`/ path(p)`, `.then(at // p)`) drops the source
+  the same way.
 
 ```python
 from dataclasses import dataclass

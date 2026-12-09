@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Hashable
-from typing import Any, cast, overload
+from typing import Any, Never, cast, overload
 
 from immutables import Map
 
@@ -215,6 +215,8 @@ class Focus[S, A]:
     # ---- operators (the Lens operators, rebound)
 
     @overload
+    def __truediv__[B](self, other: Lens[Never, B]) -> Focus[Any, B]: ...
+    @overload
     def __truediv__[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
     @overload
     def __truediv__[K, V](self: Focus[S, Map[K, V]], other: K) -> Focus[S, V]: ...
@@ -265,7 +267,7 @@ class Focus[S, A]:
         """:meth:`Lens.field`: what ``f`` reads, recorded at build time."""
         return Focus(self.obj, self.lens.field(f))
 
-    def attr(self, name: str) -> Focus[S, Any]:
+    def attr(self, name: str) -> Focus[Any, Any]:
         """:meth:`Lens.attr`: attribute ``name`` (untyped)."""
         return Focus(self.obj, self.lens.attr(name))
 
@@ -273,7 +275,11 @@ class Focus[S, A]:
         """:meth:`Lens.path`: a raw pydash path (untyped), same as ``//``."""
         return Focus(self.obj, self.lens.path(p))
 
-    def then[B](self, other: Lens[A, B]) -> Focus[S, B]:
+    @overload
+    def then[B](self, other: Lens[Never, B]) -> Focus[Any, B]: ...
+    @overload
+    def then[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
+    def then(self, other: Lens[Any, Any]) -> Focus[Any, Any]:
         """:meth:`Lens.then`: compose an unbound lens, same as ``/``."""
         return Focus(self.obj, self.lens.then(other))
 
