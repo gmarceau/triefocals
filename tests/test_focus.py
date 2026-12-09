@@ -21,6 +21,7 @@ from typing import (
     NoReturn,
     Self,
     SupportsInt,
+    TypedDict,
     TypeVar,
     Union,
 )
@@ -516,6 +517,19 @@ def test_root_check_follows_the_numeric_tower() -> None:
     assert at[complex](1.5).get() == 1.5
     with pytest.raises(TypeError, match="float"):
         _A[float]("1")
+
+
+class _TD(TypedDict):
+    a: int
+
+
+def test_root_check_takes_a_typeddict_for_dict() -> None:
+    """A TypedDict value is a plain dict, and Python refuses isinstance against the
+    TypedDict class (triefocals-4az.86.31): the root check tests dict."""
+    td: _TD = {"a": 1}
+    assert at[_TD](td).get() == {"a": 1}
+    with pytest.raises(TypeError, match="binds a dict"):
+        _A[_TD]([1])
 
 
 def test_root_check_does_not_validate_the_inside() -> None:

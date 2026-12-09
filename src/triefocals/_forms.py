@@ -38,6 +38,7 @@ Typed steps (``/``, ``.key``, ``.index``, ``.field``, ``.attr``, ``Lens.of``):
 * ``Map``/``Mapping`` -> ``Map()``; ``dict``/``MutableMapping`` -> ``{}``;
 * ``tuple[T, ...]``/``Sequence[T]`` -> ``()``; ``list``/``MutableSequence`` -> ``[]``
   (a typed write appends at ``len`` only: ``_containers.store(pad=False)``);
+* a TypedDict refuses (``KeyError``): ``{}`` may lack its required keys;
 * a fixed tuple refuses (``KeyError``): one write into ``()`` gives a 1-tuple. The
   exception is ``tuple[X]`` written at index 0, which gives ``(v,)``;
 * a record whose fields all have defaults -> ``Rec()``; any other record, and any
@@ -63,6 +64,7 @@ from typing import Any, Final, NewType, get_args, get_origin, get_type_hints
 
 from immutables import Map
 from pydantic import BaseModel
+from typing_extensions import is_typeddict
 
 from triefocals._sentinel import MISSING
 from triefocals._steps import Custom, Prop, Step
@@ -124,6 +126,12 @@ _PROMOTIONS: Final[dict[type, tuple[type, ...]]] = {float: (float, int), complex
 """PEP 484's numeric tower: mypy accepts an ``int`` where a ``float`` is declared."""
 
 
+def _runtime_class(cls: type) -> type:
+    """The class ``cls``'s values have at runtime: ``dict`` for a TypedDict (its values
+    are plain dicts, and Python refuses ``isinstance``/``issubclass`` against it)."""
+    return dict if is_typeddict(cls) else cls
+
+
 def check_root(form: object, v: object) -> None:
     """``TypeError`` when ``v``'s class can't be the root of the form ``form``: an O(1)
     ``isinstance`` against the class ``form`` stands for (aliases, ``Annotated`` and
@@ -136,6 +144,7 @@ def check_root(form: object, v: object) -> None:
     cls = _origin_class(m)
     if cls is None or getattr(cls, "_is_protocol", False):
         return
+    cls = _runtime_class(cls)
     if not isinstance(v, _PROMOTIONS.get(cls, cls)):
         raise TypeError(
             f"this lens's root is {_show(form)}, so it binds a {cls.__qualname__}: "
@@ -280,8 +289,8 @@ def _typed_empty(m: object, nxt: Step) -> object:
     """The empty value of the resolved, non-union form ``m``, or ``MISSING`` when it
     has none (see the module docstring's creation table)."""
     cls = _origin_class(m)
-    if cls is None:
-        return MISSING
+    if cls is None or is_typeddict(cls):
+        return MISSING  # a TypedDict is never created: {} may lack its required keys
     if is_record(cls):
         return cls() if _all_defaults(cls) else MISSING
     if issubclass(cls, (dict, collections.abc.MutableMapping)):
@@ -309,7 +318,7 @@ def check_raw(m: object, created: object, nxt: Prop) -> str | None:
     """Why the container pydash creates (``created``, for raw token ``nxt``) disagrees
     with the resolved, non-union form ``m``, or ``None`` when it agrees. O(1)."""
     cls = _origin_class(m)
-    if cls is None or not isinstance(created, cls):
+    if cls is None or not isinstance(created, _runtime_class(cls)):
         return f"the raw path creates {type(created).__name__}"
     args = get_args(m)
     if isinstance(created, collections.abc.Mapping):

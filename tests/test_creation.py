@@ -9,7 +9,7 @@ level a typed write creates validates (strict pydantic) against the form.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Any, NamedTuple, TypeAliasType
+from typing import Annotated, Any, NamedTuple, TypeAliasType, TypedDict
 
 import pytest
 from hypothesis import given
@@ -181,6 +181,21 @@ def test_unknown_and_non_container_forms() -> None:
     lens: Any = at[Map[str, int]] / "a"
     with pytest.raises(KeyError):
         lens.key("b").set(Map(), 1)
+
+
+class _TD(TypedDict):
+    a: int
+
+
+def test_typeddict_is_never_created() -> None:
+    """triefocals-4az.86.31: {} may lack a TypedDict's required keys, so a missing TD
+    level refuses (KeyError), and a raw path's Map() disagrees with it (TypeError)."""
+    lens: Any = at[Map[str, _TD]] / "x" / "a"  # type: ignore[operator]
+    with pytest.raises(KeyError):
+        lens.set(Map(), 1)
+    assert lens.set(Map(x={"a": 0}), 5) == Map(x={"a": 5})
+    with pytest.raises(TypeError, match="raw path creates Map"):
+        (at[Map[str, _TD]] // "x.a").set(Map(), 1)
 
 
 def test_union_pick() -> None:
