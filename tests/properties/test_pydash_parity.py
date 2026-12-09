@@ -36,6 +36,10 @@ pydash's own string parser is exercised against ours) and a bare ``int`` (see
 ``strategies.paths`` for why some spellings are partial). The lens spellings
 are triefocals-only and covered by PT-L5/PT-L6.
 
+The removal rule (triefocals-4az.86.20) refuses every ``unset`` whose last
+container is a raw dict (``removal-refused``, skipped here like any flagged case),
+so the unset parity is on list removals and absent containers.
+
 Coverage: on record-free dict/list data, ``immutable-write`` and
 ``unset-field`` cannot arise (no tuple, namedtuple or frozen dataclass to write
 into; no record field to remove); PT-D2/PT-D3 cover them.
@@ -265,7 +269,7 @@ def _pydash_unset(data: Any, p: Any) -> tuple[bool, Any]:
 
 @given(cases())
 @example(({"a": [1, 2, 3]}, ["a", 0], "a[0]"))  # later elements shift down
-@example(({"a": {"b": 1}}, ["a", "c"], "a.c"))  # missing: no-op, False
+@example(({"a": [1]}, ["a", 3], "a[3]"))  # missing: no-op, False
 @example(({"a": None}, ["a", "b"], "a.b"))  # None intermediate: no-op, False
 def test_unset_parity(case: tuple[Any, list[Token], Any]) -> None:
     """Same post-state; pydash's bool says whether triefocals returned a new object."""
@@ -337,10 +341,12 @@ CLEAN: list[tuple[Op, Any, Any, Any]] = [
     ("update", {"a": {"b": 1}}, "a.b", {"a": {"b": ("U", 1)}}),
     ("update", {"a": [1, 2]}, ["a", 0], {"a": [("U", 1), 2]}),
     ("update", {"a": {0: 1}}, ["a", 0], {"a": {0: ("U", 1)}}),
-    ("unset", {"a": {"b": 1, "c": 2}}, "a.b", {"a": {"c": 2}}),
+    # unset: a raw dict refuses removal (removal-refused, triefocals-4az.86.20), so the
+    # clean cases remove from a list or cross an absent container
     ("unset", {"a": [1, 2, 3]}, "a[1]", {"a": [1, 3]}),
-    ("unset", {"a": 1}, "b", {"a": 1}),  # missing: unchanged
-    ("unset", {"a": {"0": 1, 0: 2}}, "a.0", {"a": {0: 2}}),  # the str key, not the fallback
+    ("unset", [[1, 2], 3], "[0][0]", [[2], 3]),
+    ("unset", {"a": [1]}, "a[5]", {"a": [1]}),  # missing: unchanged
+    ("unset", {"a": None}, "a.b", {"a": None}),  # None intermediate: unchanged
 ]
 
 
@@ -388,8 +394,8 @@ def tf_tokens(p: Any) -> list[Token]:
 
 def test_unset_bool_examples() -> None:
     """pydash's bool vs triefocals' identity on no-op (doc 6)."""
-    d = {"a": {"b": 1}}
-    assert pydash.unset(copy.deepcopy(d), "a.b") is True
-    assert tf.unset(d, "a.b") is not d
-    assert pydash.unset(copy.deepcopy(d), "a.c") is False
-    assert tf.unset(d, "a.c") is d
+    d = {"a": [1]}
+    assert pydash.unset(copy.deepcopy(d), "a[0]") is True
+    assert tf.unset(d, "a[0]") is not d
+    assert pydash.unset(copy.deepcopy(d), "a[3]") is False
+    assert tf.unset(d, "a[3]") is d

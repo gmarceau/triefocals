@@ -8,6 +8,11 @@ one-token paths, and every ``omit_by`` on a sequence), triefocals returns an
 ``dict`` (``TypeError``), so its ``dict`` cases run on the frozen data only. The same case run on the
 frozen data (``Map``/``tuple``) must give the frozen pydash result.
 
+The removal rule (triefocals-4az.86.20): with no declared type a raw dict or tuple
+refuses removal, so triefocals runs each ``omit`` case on ``removable(data)`` (dict -> Map,
+tuple -> list) and its result is compared thawed; the replay classifies each unset
+on that Map/list state too.
+
 pydash's ``omit`` is one ``unset`` after another on a copy, in argument order.
 The oracle replays those unsets step by step and skips (``assume``) a case where
 one of them hits a documented ``unset`` divergence (``docs/differences-from-pydash.md``,
@@ -22,7 +27,7 @@ import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
 from immutables import Map
-from strategies.data import freeze, plain_containers
+from strategies.data import freeze, plain_containers, removable, thaw
 from strategies.divergence import UNSET_RETURN, classify
 from strategies.paths import (
     Token,
@@ -81,7 +86,7 @@ def _replay(data: Any, paths: list[list[Token]]) -> Any:
     """pydash ``omit`` as one ``unset`` per path, skipping documented divergences."""
     state = pydash.to_dict(data) if _shallow_seq(data, paths) else copy.deepcopy(data)
     for p in paths:
-        assume(not (classify(state, p, "unset") - {UNSET_RETURN}))
+        assume(not (classify(removable(state), p, "unset") - {UNSET_RETURN}))
         pydash.unset(state, p)
     return state
 
@@ -97,18 +102,15 @@ def test_omit_matches_pydash(case: tuple[Any, list[list[Token]]]) -> None:
     data, paths = case
     theirs = _replay(data, paths)
     assert strict_eq(pydash.omit(copy.deepcopy(data), paths), theirs)  # the replay is pydash
-    before = copy.deepcopy(data)
-    ours = tf.omit(data, paths)
-    assert strict_eq(data, before)  # nothing mutated
-    frozen = tf.omit(freeze(data), paths)
+    ml = removable(data)
+    before = copy.deepcopy(ml)
+    ours = tf.omit(ml, paths)
+    assert strict_eq(ml, before)  # nothing mutated
     if _shallow_seq(data, paths):
-        assert isinstance(ours, Map) and strict_eq(dict(ours), theirs)
-        assert strict_eq(frozen, freeze(theirs))
-        return
-    assert strict_eq(ours, theirs)
-    assert strict_eq(frozen, freeze(theirs))
-    if strict_eq(theirs, data):
-        assert ours is data  # nothing removed: obj itself
+        assert isinstance(ours, Map)
+    assert strict_eq(thaw(ours), theirs)
+    if not _shallow_seq(data, paths) and strict_eq(theirs, data):
+        assert ours is ml  # nothing removed: obj itself
 
 
 @given(plain_containers(), st.sets(st.one_of(st.sampled_from("ab01"), st.integers(0, 3))))

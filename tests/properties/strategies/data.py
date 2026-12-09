@@ -90,31 +90,39 @@ def _pairs(children: st.SearchStrategy[Any]) -> st.SearchStrategy[list[tuple[str
     return st.lists(st.tuples(keys(), children), max_size=6)
 
 
-def _extend(records: bool) -> Callable[[st.SearchStrategy[Any]], st.SearchStrategy[Any]]:
+def _extend(records: bool, removable: bool = False) -> Callable[[st.SearchStrategy[Any]], st.SearchStrategy[Any]]:
     def extend(children: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
         items = st.lists(children, max_size=6)
         pairs = _pairs(children)
-        options: list[st.SearchStrategy[Any]] = [
-            pairs.map(Map),
-            pairs.map(dict),
-            items.map(tuple),
-            items,
-        ]
-        if records:
+        options: list[st.SearchStrategy[Any]] = (
+            [pairs.map(Map), items]
+            if removable
+            else [pairs.map(Map), pairs.map(dict), items.map(tuple), items]
+        )
+        if records and not removable:
             options += [st.builds(t, a=children, b=children) for t in RECORD_TYPES]
         return st.one_of(options)
 
     return extend
 
 
-def values(max_leaves: int = LEAF_CAP, *, records: bool = True) -> st.SearchStrategy[Any]:
-    """A leaf or a container: the raw ``st.recursive`` output."""
-    return st.recursive(leaves(), _extend(records), max_leaves=max_leaves)
+def values(max_leaves: int = LEAF_CAP, *, records: bool = True, removable: bool = False) -> st.SearchStrategy[Any]:
+    """A leaf or a container: the raw ``st.recursive`` output. ``removable``: Map and
+    list containers only (no records), the ones a raw path may remove from without
+    a declared type (the removal rule, triefocals-4az.86.20)."""
+    return st.recursive(leaves(), _extend(records, removable), max_leaves=max_leaves)
 
 
-def containers(max_leaves: int = LEAF_CAP) -> st.SearchStrategy[Any]:
-    """A container (Map/dict/tuple/list/record) at the top, at most ``max_leaves`` leaves."""
-    return values(max_leaves).filter(is_container)
+def containers(max_leaves: int = LEAF_CAP, *, removable: bool = False) -> st.SearchStrategy[Any]:
+    """A container (Map/dict/tuple/list/record) at the top, at most ``max_leaves`` leaves;
+    ``removable``: Map/list only (see :func:`values`)."""
+    return values(max_leaves, removable=removable).filter(is_container)
+
+
+def removal_allowed(parent: object) -> bool:
+    """A raw path may remove an entry from ``parent``: a Map or a list (the removal
+    rule with no declared type, triefocals-4az.86.20)."""
+    return isinstance(parent, (Map, list))
 
 
 def record_free_containers(max_leaves: int = LEAF_CAP) -> st.SearchStrategy[Any]:
@@ -157,6 +165,19 @@ def thaw(x: Any) -> Any:
         return {f: thaw(getattr(x, f)) for f in FIELD_NAMES}
     if isinstance(x, (list, tuple)):
         return [thaw(v) for v in x]
+    return x
+
+
+def removable(x: Any) -> Any:
+    """dict -> Map, tuple -> list; recursive, record-free: the families a raw path
+    may remove from (the removal rule, triefocals-4az.86.20). ``thaw(removable(x)) ==
+    thaw(x)``."""
+    if is_record(x):
+        raise TypeError(f"removable is not defined on records: {x!r}")
+    if isinstance(x, (Map, dict)):
+        return Map({k: removable(v) for k, v in x.items()})
+    if isinstance(x, (list, tuple)):
+        return [removable(v) for v in x]
     return x
 
 

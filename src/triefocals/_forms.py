@@ -362,5 +362,56 @@ def create(declared: object, nxt: Step, key: Hashable | None) -> object:
     return created
 
 
+def check_removal(container: object, key: Hashable, step: Step, form: object) -> None:
+    """``TypeError`` unless ``container`` may lose the entry at ``key`` (the removal
+    rule of ``unset``/``omit``/``pop``, triefocals-4az.86.20; ``proposals/86-20-review.md``).
+
+    ``form`` is ``container``'s declared type (``None``: no form); ``step`` addresses
+    the entry. ``container`` is ``MISSING`` for an absent container, which only a
+    known form can refuse (formless: the removal is a no-op, D2). Decided by type
+    before data: whether ``key`` is present is never looked at. In order:
+
+    * class first: an ``immutables.Map`` or a ``list`` may lose an entry;
+    * then the form, parametrized only (``at(v)``'s bare ``type(v)`` is no form, D1;
+      a union resolved by :func:`pick`, :data:`AMBIGUOUS` is no form): a variadic
+      sequence (``tuple[T, ...]``, ``list[T]``, ``Sequence[T]``) or a mapping that is
+      not a TypedDict (``dict[K, V]``, ``Mapping[K, V]``, ``Map[K, V]``) may;
+    * everything else refuses: a tuple or dict without a form, a TypedDict, a fixed
+      tuple, a record field, a value with no entries.
+    """
+    if isinstance(container, (Map, list)):
+        return
+    m = pick(form, step)
+    if m is AMBIGUOUS:
+        m = None
+    cls = _origin_class(m) if m is not None else None
+    if cls is not None and typing.is_typeddict(cls):
+        raise TypeError(
+            f"cannot remove key {key!r} from TypedDict {cls.__qualname__}: a TypedDict never "
+            "loses a key; use Map[K, V] or a dataclass with an optional field"
+        )
+    if cls is not None and get_args(m):
+        if issubclass(cls, collections.abc.Mapping):
+            return
+        if _family(m) == "sequence":
+            if _fixed_tuple(m) is None:
+                return
+            raise TypeError(f"cannot remove index {key!r} from {_show(m)}: a fixed tuple never changes length")
+    record = cls if cls is not None and is_record(cls) else type(container)
+    if is_record(record):
+        raise TypeError(f"cannot remove field {key!r} from {record.__qualname__}: a record field never vanishes")
+    if container is MISSING:
+        return  # an absent container whose form says nothing: nothing to remove (D2)
+    kind = type(container).__name__
+    if isinstance(container, (dict, tuple)):
+        example = "dict[str, int]" if isinstance(container, dict) else "tuple[int, ...]"
+        raise TypeError(
+            f"cannot remove {key!r} from a {kind}: no declared type says it may lose an entry "
+            "(a dict may be a TypedDict, a tuple may be fixed); declare it, e.g. "
+            f"at[{example}](v) or unset(v, at[{example}] // {key!r})"
+        )
+    raise TypeError(f"cannot remove {key!r} from a {kind}: it has no entries that may vanish")
+
+
 def _show(form: object) -> str:
     return form.__name__ if isinstance(form, type) and not get_args(form) else repr(form)

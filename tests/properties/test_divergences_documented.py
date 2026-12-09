@@ -15,9 +15,9 @@ What each class asserts (doc section in brackets):
   ``None`` for each index token, the new leaf at the bottom. With a lens,
   ``.key(3)`` creates a ``Map`` instead of a ``tuple``.
 - ``immutable-write`` [3]: the write succeeds, and every ``tuple``, namedtuple
-  and frozen dataclass on the path keeps its type; ``unset`` removes the element
-  from a ``tuple`` (later ones shift down).
-- ``leaf-write`` [3, 12], ``unset-field`` [6]: ``TypeError``.
+  and frozen dataclass on the path keeps its type. (``unset`` from a raw
+  ``tuple`` is ``removal-refused`` instead.)
+- ``leaf-write`` [3, 12], ``unset-field`` [6], ``removal-refused`` [6]: ``TypeError``.
 - ``slot-difference`` [5, 12]: wherever a ``str`` token read an int key through the
   ``int(key)`` fallback, the result's dict/Map has the same keys as before (no
   second ``'0'`` key) and the write landed on the int key; if that int key
@@ -66,6 +66,7 @@ from strategies.divergence import (
     MISSING_KEYERROR,
     NONE_INTERMEDIATE,
     OPS,
+    REMOVAL_REFUSED,
     SLOT_DIFFERENCE,
     UNSET_FIELD,
     UNSET_RETURN,
@@ -407,7 +408,7 @@ def check_unset(data: Any, toks: list[Token], p: Any) -> None:
         assert labels == {EMPTY_PATH, UNSET_RETURN}, labels
         assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
         return
-    if UNSET_FIELD in labels or LEAF_WRITE in labels:  # doc 6 (record field), doc 3 (str)
+    if labels & {UNSET_FIELD, LEAF_WRITE, REMOVAL_REFUSED}:  # doc 6 (record field, the removal rule), doc 3 (str)
         assert outcome[0] == "raise" and isinstance(outcome[1], TypeError), outcome
         return
     assert outcome[0] == "ok", outcome
@@ -488,7 +489,8 @@ def test_update_default_divergences(case: tuple[Any, list[Token], Any]) -> None:
 @example((Map(a=FrozenRec(1, 2)), ["a", "a"], "a.a"))  # doc 6: TypeError
 @example((Map(a=Map({0: "x"})), ["a", "0"], "a.0"))  # doc 5
 @example((Map(a=1), [], []))  # doc 7: present but unremovable, TypeError
-@example((Map(a=(1, 2, 3)), ["a", 1], "a[1]"))  # doc 3: removed from a tuple
+@example((Map(a=(1, 2, 3)), ["a", 1], "a[1]"))  # doc 6: a raw tuple refuses removal
+@example((Map(a=[1, 2, 3]), ["a", 1], "a[1]"))  # a list loses the element
 @example((Map(a=MutRec(Map({0: "x"}), 2)), ["a", "a", "0"], "a.a.0"))  # doc 5: across a record
 def test_unset_divergences(case: tuple[Any, list[Token], Any]) -> None:
     check_unset(*case)

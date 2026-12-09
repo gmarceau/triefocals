@@ -167,13 +167,34 @@ the fallback off, call `set_int_key_fallback(False)`, or use
 missing path returns `obj` itself. A field that can't be removed, such as a
 dataclass field, raises `TypeError` (pydash returns `False`).
 
+A removal (`unset`, `omit`, `pop`, and the lens and focus methods) must also
+leave a value its static type admits, so it only deletes where an entry may
+vanish:
+
+- from an `immutables.Map` or a `list`, whatever the declared type;
+- from a container whose declared type is a variadic sequence
+  (`tuple[T, ...]`, `Sequence[T]`, `list[T]`) or a mapping that is not a
+  `TypedDict` (`dict[K, V]`, `Mapping[K, V]`, `Map[K, V]`). The declared type
+  comes from `at[T]` or `at[T](v)` (walked down the steps) or from a record's
+  field hints. `at(v)` only knows `type(v)`, which says nothing about the
+  entries, so it doesn't count.
+
+Everything else raises `TypeError`, where pydash deletes: a `dict` or `tuple`
+with no declared type (it may be a `TypedDict` or a fixed tuple), a `TypedDict`
+(any key), a fixed tuple, a record field, and a value with no entries (an
+`int`, a `str`). So a raw path never removes from a `dict` or a `tuple`; declare
+it, `unset(d, at[dict[str, int]] // "a")`. The decision is made by type before
+looking at the data: removing an absent key from a refused container raises
+too, and so does `pop` with a default. A missing intermediate gives `obj`
+itself, unless its declared type refuses.
+
 ```python
 from dataclasses import dataclass
 
 import pytest
 from immutables import Map
 
-from triefocals import unset
+from triefocals import at, unset
 
 m = Map(a=Map(b=1, c=2))
 assert unset(m, "a.b") == Map(a=Map(c=2))
@@ -187,6 +208,14 @@ class Box:
 
 with pytest.raises(TypeError):
     unset(Map(a=Box(1)), "a.w")
+
+d = {"a": 1, "b": 2}
+with pytest.raises(TypeError):
+    unset(d, "a")  # pydash: {"b": 2}
+assert unset(d, at[dict[str, int]] // "a") == {"b": 2}
+with pytest.raises(TypeError):
+    unset(Map(xs=(1, 2)), "xs[0]")  # pydash: {"xs": [2]}
+assert unset(Map(xs=[1, 2]), "xs[0]") == Map(xs=[2])
 ```
 
 ## 7. The empty path is the whole object
@@ -395,7 +424,7 @@ empty path raises (sections 6 and 7). `omit_by` takes only a callable
 
 A namedtuple is a record, not a sequence: where pydash gives a `dict` of its
 indices (`omit(NT(1, 2), "a") == {0: 1, 1: 2}`), `omit` follows `unset` (a
-field raises `TypeError`, a missing path gives `obj` itself) and `omit_by`
+field raises `TypeError`, present or not: section 6) and `omit_by`
 raises `TypeError`. `omit_by` also raises `TypeError` on any other value with no
 entries to drop (a dataclass, `None`, a `str`), where pydash returns `{}`
 (for a `str`, a `dict` of the remaining characters by index).
@@ -416,12 +445,13 @@ class NT(NamedTuple):
 
 assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})  # pydash: {1: 2, 2: 3}
 assert omit([[1, 2], 3], "0.0") == [[2], 3]  # a deeper path keeps the list
-assert omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}  # argument order
+assert omit(Map(a=[1, 2, 3, 4]), "a.3", "a.0") == Map(a=[2, 3])  # argument order
 assert omit_by((1, "x", 3), lambda v: isinstance(v, int)) == Map({1: "x"})
 m = Map(a=1)
 assert omit(m, "b") is m  # pydash: a new dict
 nt = NT(1, 2)
-assert omit(nt, "z") is nt  # pydash: {0: 1, 1: 2}
+with pytest.raises(TypeError):
+    omit(nt, "z")  # a record field never vanishes, absent or not; pydash: {0: 1, 1: 2}
 with pytest.raises(TypeError):
     omit_by(nt, lambda v: v == 1)  # type: ignore[call-overload]  # pydash: {1: 2}
 with pytest.raises(TypeError):
@@ -481,12 +511,13 @@ import dataclasses
 from collections import namedtuple
 
 import pytest
+from immutables import Map
 
 from triefocals import get, has, set_, unset, update
 
 NT = namedtuple("NT", "x y")
 assert get({"a": NT({"x": 1}, 2)}, ["a", "x", "x"]) == 1  # pydash: 1 as well
-assert unset({"a": NT({"x": 1}, 2)}, ["a", "x", "x"]) == {"a": NT({}, 2)}  # pydash: no-op
+assert unset(Map(a=NT(Map(x=1), 2)), ["a", "x", "x"]) == Map(a=NT(Map(), 2))  # pydash: no-op
 
 assert set_({"a": {0: {"b": 1}}}, "a.0.b", 2) == {"a": {0: {"b": 2}}}
 # pydash: {"a": {0: {"b": 1}, "0": {"b": 2}}}
@@ -503,7 +534,8 @@ assert not has({"a": Mut(1)}, "a.z")
 
 with pytest.raises(TypeError):
     unset({"a": "xy"}, "a.0")  # present but unremovable; pydash: False
-assert unset({"a": "xy"}, "a.5") == {"a": "xy"}  # missing: obj unchanged
+with pytest.raises(TypeError):
+    unset({"a": "xy"}, "a.5")  # absent too: decided by type (section 6)
 
 with pytest.raises(TypeError):
     set_({"a": 1}, "a.b", 2)  # pydash: AttributeError

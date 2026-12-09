@@ -18,8 +18,12 @@ The model's rules, per token (``str`` = key, ``int`` = index, as a token list me
   ``None`` intermediate is created: ``{}`` before a key token, ``[]`` before an
   index token (``Map()`` / ``()`` in the library; ``thaw`` makes them the same).
   Writing past the end of a list pads with ``None``.
-- *Unset*: a missing or ``None`` intermediate, or a missing leaf, is a no-op;
-  removing a list element shifts the later ones down.
+- *Unset*: a missing or ``None`` intermediate is a no-op. Otherwise the removal
+  rule (triefocals-4az.86.20) decides by type before data: the library's state is
+  ``Map``/``tuple`` (a model ``dict`` is a ``Map``, a model ``list`` a ``tuple``),
+  and with no declared type only a ``Map`` loses an entry, so a ``list`` or a
+  non-container holding the last token refuses (``TypeError``), present or not; a
+  missing key of a ``dict`` is a no-op.
 - *update* on a missing leaf raises ``KeyError`` unless ``default=`` is given, in
   which case the updater receives the default.
 
@@ -63,6 +67,10 @@ STEPS = 50
 
 class _Excluded(Exception):
     """The model has no documented result for this op."""
+
+
+class _Refused(Exception):
+    """The removal rule refuses this unset: the library must raise ``TypeError``."""
 
 
 class _Missing:
@@ -130,16 +138,12 @@ def model_unset(node: Any, toks: list[Token]) -> None:
         node, _ = _read(node, tok)
         if node is MISSING or node is None:
             return
+    if not isinstance(node, dict):  # a tuple (model list) or a non-container
+        raise _Refused(f"delete from {type(node).__name__}")
     child, slot = _read(node, toks[-1])
     if child is MISSING:
         return
-    if isinstance(node, dict):
-        del node[slot]
-    elif isinstance(node, list):
-        assert isinstance(slot, int)
-        del node[slot]
-    else:
-        raise _Excluded(f"delete from {type(node).__name__}")
+    del node[slot]
 
 
 # ---- simple transforms: (library updater, model updater on thawed values)
@@ -210,6 +214,11 @@ class OpSequenceVsModel(RuleBasedStateMachine):
         trial = copy.deepcopy(self.model)
         try:
             on_model(trial)
+        except _Refused:
+            event("outcome: refused")
+            with pytest.raises(TypeError):
+                op()
+            return
         except _Excluded:
             event("outcome: excluded")
             try:

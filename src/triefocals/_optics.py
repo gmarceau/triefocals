@@ -108,7 +108,9 @@ _POP: Final = Ctx(create=False, validate_old=True)
 value read (a ``.check`` on the path validates what ``pop`` returns)."""
 
 
-def _pop_steps(steps: tuple[Step, ...], s: object, default: object, where: object) -> tuple[Any, Any]:
+def _pop_steps(
+    steps: tuple[Step, ...], s: object, default: object, where: object, form: object = None
+) -> tuple[Any, Any]:
     """``pop`` over ``steps``: ``(get, unset)`` in one engine walk, shared by
     :meth:`Lens.pop`, :meth:`triefocals.Focus.pop` and :func:`triefocals.pop`.
 
@@ -129,7 +131,7 @@ def _pop_steps(steps: tuple[Step, ...], s: object, default: object, where: objec
         seen.append(old)
         return DELETE
 
-    new = over(steps, s, leaf, _POP)
+    new = over(steps, s, leaf, _POP, form)
     if not seen:
         if default is NO_DEFAULT:
             raise KeyError(where)
@@ -343,8 +345,12 @@ class Lens[S, A](_Optic):
         """A copy of ``s`` without the focus.
 
         Missing focus (or missing/``None`` intermediate) -> ``s`` itself; nothing is
-        created. Removing a sequence element shifts later ones down. A focus that
-        can't be removed -> ``TypeError``: a dataclass/namedtuple/record field
+        created. Removing a sequence element shifts later ones down. The removal rule
+        of :func:`triefocals.unset` applies, with this lens's ``root`` as the declared
+        type: a ``dict``/``tuple`` only loses an entry when ``at[T]`` declares it a
+        non-TypedDict mapping or a variadic sequence (``at(v)``'s bare ``type(v)``
+        doesn't count). A focus that can't be removed -> ``TypeError``, decided by type
+        before data: a TypedDict key, a fixed-tuple slot, a record field
         (``.attr``/``.field`` on a record), a present ``Lens.of`` focus, or this identity lens —
         zero steps focus the whole object, which nothing stores, so the root raises
         the same ``TypeError`` as every other spelling of the empty path
@@ -355,7 +361,7 @@ class Lens[S, A](_Optic):
         """
         if not self.steps:
             raise TypeError(_UNSET_EMPTY)
-        new = over(self.steps, s, lambda old, key, parent: DELETE, Ctx(create=False))
+        new = over(self.steps, s, lambda old, key, parent: DELETE, Ctx(create=False), self.root)
         return cast("S", new)
 
     # Typing convention for ops returning ``(value, root)``: on a method ``A`` is fixed
@@ -373,12 +379,12 @@ class Lens[S, A](_Optic):
         ``get`` and :meth:`unset` combined: ``l.pop(s) == (l.get(s), l.unset(s))``.
         Missing focus: ``KeyError`` unless ``default`` is given, then
         ``(default, s)`` with ``s`` itself (nothing is created). A ``None`` leaf is a
-        value. The identity lens and unremovable foci (record fields, ``Lens.of``)
-        -> ``TypeError``, as :meth:`unset`. A ``.check`` (V5, planned) on the path validates the
+        value. The identity lens and whatever :meth:`unset` refuses -> ``TypeError``
+        (even with ``default``: the removal rule is decided by type, before the read). A ``.check`` (V5, planned) on the path validates the
         returned value, as :meth:`get`. Same as ``triefocals.pop(s, lens)``; the
         persistent, path-generalized ``pydash.pop``.
         """
-        return _pop_steps(self.steps, s, default, self)
+        return _pop_steps(self.steps, s, default, self, self.root)
 
     # ---- composition
 

@@ -8,7 +8,11 @@ Encodes the ``unset`` contract in ``triefocals._api.unset`` and
   returns ``obj`` *itself* (``is``) - nothing is created;
 - removing a sequence element shifts later elements down;
 - a record field (dataclass / namedtuple, by name or namedtuple index) can't be
-  removed: ``TypeError``.
+  removed: ``TypeError``;
+- the removal rule (triefocals-4az.86.20): with no declared type only a Map or a
+  list loses an entry; a dict, a tuple, a record or a scalar holding the last step
+  raises ``TypeError``, present key or not. So the laws draw Map/list data
+  (``containers(removable=True)``) and the refusals are their own property.
 
 Where the textbook laws contradict those docs, the laws are scoped and the
 documented behaviour is asserted instead (see the bead notes of triefocals-j0g):
@@ -37,23 +41,61 @@ from hypothesis import assume, example, given
 from hypothesis import strategies as st
 from immutables import Map
 
-from strategies.data import KEY_ALPHABET, FrozenRec, MutRec, NTRec, containers, is_record, leaves
+from strategies.data import (
+    KEY_ALPHABET,
+    FrozenRec,
+    MutRec,
+    NTRec,
+    containers,
+    is_record,
+    leaves,
+    removal_allowed,
+)
 from strategies.paths import Token, any_path, existing_paths, has_existing_path, near_paths, walk
 from triefocals import get, has, set_, unset
 
 
 def _nonempty_containers() -> st.SearchStrategy[Any]:
-    return containers().filter(has_existing_path)
+    return containers(removable=True).filter(has_existing_path)
+
+
+_ABSENT = object()
+
+
+def _expect_unset_unchanged(s: Any, p: list[Token]) -> None:
+    """For a missing ``p``: ``s`` itself when the last step's container is absent
+    (missing or ``None``: no declared type judges it) or may lose an entry, else
+    ``TypeError`` (decided by type before data)."""
+    parent = get(s, p[:-1], default=_ABSENT) if p[:-1] else s
+    if parent is _ABSENT or parent is None or removal_allowed(parent):
+        assert unset(s, p) is s
+    else:
+        with pytest.raises(TypeError):
+            unset(s, p)
+
+
+@given(containers(), st.data())
+def test_refused_containers_raise(s: Any, data: st.DataObject) -> None:
+    """The removal rule: a present slot of anything but a Map or a list can't be
+    removed through a raw path."""
+    assume(has_existing_path(s))
+    p = data.draw(existing_paths(s))
+    parent = walk(s, p[:-1])
+    if removal_allowed(parent):
+        unset(s, p)
+    else:
+        with pytest.raises(TypeError):
+            unset(s, p)
 
 
 def _clean_removal(parent: object, last: Token) -> bool:
     """The last step removes a key with no fallback twin, or a sequence's last element."""
     if is_record(parent):
         return False
-    if isinstance(parent, (Map, dict)):
+    if isinstance(parent, Map):
         twin = isinstance(last, str) and last.isdigit() and int(last) in parent
         return not twin
-    assert isinstance(parent, (list, tuple)) and isinstance(last, int)
+    assert isinstance(parent, list) and isinstance(last, int)
     return last == len(parent) - 1
 
 
@@ -65,7 +107,7 @@ def _sequence_without(seq: Any, i: int) -> Any:
 # ---- record fields can't be removed
 
 
-@given(_nonempty_containers(), st.data())
+@given(containers().filter(has_existing_path), st.data())
 def test_unset_record_field_raises(s: Any, data: st.DataObject) -> None:
     p = data.draw(existing_paths(s))
     assume(is_record(walk(s, p[:-1])))
@@ -93,14 +135,14 @@ def test_removal_drops_exactly_the_slot(s: Any, data: st.DataObject) -> None:
     parent, last = walk(s, p[:-1]), p[-1]
     assume(not is_record(parent))
     new_parent = walk(unset(s, p), p[:-1])
-    if isinstance(parent, (Map, dict)):
+    if isinstance(parent, Map):
         assert dict(new_parent) == {k: v for k, v in parent.items() if k != last}
     else:
         assert isinstance(last, int)
         assert new_parent == _sequence_without(parent, last)
 
 
-@pytest.mark.parametrize("s", [{"0": "s", 0: "i"}, Map({"0": "s", 0: "i"})])
+@pytest.mark.parametrize("s", [Map({"0": "s", 0: "i"})])
 def test_removal_str_digit_with_int_twin(s: Any) -> None:
     """Documented contrast: after removing '0', the path '0' reads the int twin 0."""
     p = ["0"]
@@ -110,7 +152,7 @@ def test_removal_str_digit_with_int_twin(s: Any) -> None:
     assert dict(unset(once, p)) == {}
 
 
-@pytest.mark.parametrize(("s", "p"), [([1, 2, 3], [0]), ((1, 2, 3), [1])])
+@pytest.mark.parametrize(("s", "p"), [([1, 2, 3], [0]), ([1, 2, 3], [1])])
 def test_removal_shifts_sequence(s: Any, p: list[int]) -> None:
     """Documented contrast: removing a non-last element shifts the next one into p."""
     once = unset(s, p)
@@ -133,13 +175,15 @@ def test_idempotence(s: Any, data: st.DataObject) -> None:
 
 
 @given(containers(), any_path())
-@example(s={"a": None}, p=["a", "b"])
-@example(s={"a": 1}, p=["a", "b"])
+@example(s=Map(a=None), p=["a", "b"])
+@example(s=Map(a=1), p=["a", "b"])
+@example(s={"a": 1}, p=["zz"])
 @example(s=Map(a=Map()), p=["a", "b", "c"])
 def test_missing_path_returns_input(s: Any, p: list[Token]) -> None:
-    """A missing path (missing or None intermediate included) returns s itself."""
-    assume(not has(s, p))
-    assert unset(s, p) is s
+    """A missing path (missing or None intermediate included) returns s itself,
+    unless the last step's container refuses removal (then ``TypeError``)."""
+    assume(p and not has(s, p))
+    _expect_unset_unchanged(s, p)
 
 
 @given(containers(), st.data())
@@ -147,7 +191,7 @@ def test_near_missing_path_returns_input(s: Any, data: st.DataObject) -> None:
     assume(has_existing_path(s))
     p, n_absent = data.draw(near_paths(s))
     assume(n_absent > 0)
-    assert unset(s, p) is s
+    _expect_unset_unchanged(s, p)
 
 
 # ---- restoration
@@ -165,9 +209,9 @@ def _restorable_paths(draw: st.DrawFn, s: object) -> list[Token]:
         prefix = prefix[:-1]
     parent = walk(s, prefix)
     assume(not is_record(parent))
-    if isinstance(parent, (list, tuple)):
+    if isinstance(parent, list):
         return [*prefix, len(parent)]
-    assert isinstance(parent, (Map, dict))
+    assert isinstance(parent, Map)
     absent = [
         k
         for k in KEY_ALPHABET
@@ -213,8 +257,8 @@ def test_unset_keeps_container_types(s: Any, data: st.DataObject) -> None:
 @given(st.sampled_from([FrozenRec, MutRec, NTRec]), leaves())
 def test_unset_through_record_keeps_record_type(rec: type[Any], v: Any) -> None:
     """A record intermediate is rebuilt as the same record type."""
-    s: Any = rec(a={"x": v, "y": 1}, b=2)
+    s: Any = rec(a=Map(x=v, y=1), b=2)
     new: Any = unset(s, ["a", "x"])
     assert type(new) is rec
-    assert new.a == {"y": 1} and new.b == 2
-    assert s.a == {"x": v, "y": 1}  # untouched
+    assert new.a == Map(y=1) and new.b == 2
+    assert s.a == Map(x=v, y=1)  # untouched

@@ -5,7 +5,8 @@ container, path and spelling (raw token list, every raw string form, the lens me
 the free function on a lens, the bound ``Focus``),
 
 * present focus: ``pop(s, p) == (get(s, p), unset(s, p))``, or the exception
-  ``unset`` raises (an unremovable record field, a write into ``str``);
+  ``unset`` raises (an unremovable record field, a write into ``str``, the removal
+  rule's refusals; those come first, present focus or not, default or not);
 * missing focus (``get`` raises ``KeyError``): ``pop`` raises ``KeyError``, and with a
   default returns ``(default, s)`` with ``s`` itself;
 * the empty path: ``TypeError``, as ``unset``.
@@ -27,15 +28,15 @@ from triefocals import Lens, get, pop, unset
 def expected(s: Any, toks: list[Token], with_default: bool) -> Outcome:
     got = outcome(lambda: get(s, list(toks)))
     removed = outcome(lambda: unset(s, list(toks)))
+    if got[0] == "raise" and got[1] != "KeyError":
+        event(f"pop: get raises {got[1]}")
+        return got
+    if removed[0] == "raise":  # the removal rule is decided before the read, default or not
+        event(f"pop: unset raises {removed[1]}")
+        return removed
     if got == ("raise", "KeyError"):
         event("pop: missing")
         return ("ok", tag((DEFAULT, s))) if with_default else got
-    if got[0] == "raise":
-        event(f"pop: get raises {got[1]}")
-        return got
-    if removed[0] == "raise":
-        event(f"pop: unset raises {removed[1]}")
-        return removed
     event("pop: present")
     return ("ok", ("tuple", (got[1], removed[1])))
 
@@ -67,5 +68,7 @@ def test_pop_missing_with_default_returns_the_root_itself(data: st.DataObject) -
     s, toks = data.draw(cases())
     if outcome(lambda: get(s, list(toks)))[1] != "KeyError":
         return
+    if outcome(lambda: unset(s, list(toks)))[0] == "raise":
+        return  # refused by the removal rule: pop raises too (test above)
     value, root = pop(s, list(toks), default=DEFAULT)
     assert value is DEFAULT and root is s

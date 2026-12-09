@@ -90,6 +90,18 @@ def assert_equivalent(frozen: tuple[str, Any], plain: tuple[str, Any]) -> None:
     assert strict_eq(a, b), f"Map/tuple side {a!r} != dict/list side {b!r}"
 
 
+_ABSENT = object()
+
+
+def _refused(obj: Any, toks: list[Token]) -> bool:
+    """The removal rule with no declared type: the last step's container, when present
+    (not missing, not ``None``), refuses unless it is a Map or a list."""
+    if not toks:
+        return True  # the empty path: nothing stores the root
+    parent = tf.get(obj, toks[:-1], default=_ABSENT) if toks[:-1] else obj
+    return parent is not _ABSENT and parent is not None and not isinstance(parent, (Map, list))
+
+
 def _upd(x: Any) -> Any:
     return ("U", thaw(x))
 
@@ -203,9 +215,16 @@ def test_update_with_default(case: tuple[Any, list[Token], Spelling]) -> None:
 @example(({"a": {"b": 1}}, ["a", "c"], "a.c"))  # missing: no-op on both sides
 @example(({"a": None}, ["a", "b"], "a.b"))  # None intermediate: no-op on both sides
 def test_unset(case: tuple[Any, list[Token], Spelling]) -> None:
-    s, _, p = case
+    s, toks, p = case
     f = freeze(s)
     frozen, plain = _run(lambda: tf.unset(f, p)), _run(lambda: tf.unset(s, p))
+    # The removal rule (triefocals-4az.86.20) tells the families apart: with no declared
+    # type a Map and a list lose an entry, a dict and a tuple refuse (TypeError), even
+    # for an absent key. Each side follows it; where both succeed they agree.
+    for side, obj in ((frozen, f), (plain, s)):
+        assert (side == ("raise", "TypeError")) == _refused(obj, toks), (side, toks)
+    if frozen[0] == "raise" or plain[0] == "raise":
+        return
     assert_equivalent(frozen, plain)
     if plain[0] == "ok":
         noop = plain[1] is s

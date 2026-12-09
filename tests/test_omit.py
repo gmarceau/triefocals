@@ -27,29 +27,45 @@ class D:
 
 def test_map_dict_tuple_list_nested() -> None:
     assert tf.omit(Map(a=Map(b=1, c=2), d=3), "a.b", "d") == Map(a=Map(c=2))
-    assert tf.omit({"a": {"b": 1, "c": 2}, "d": 3}, "a.b", "d") == {"a": {"c": 2}}
-    assert tf.omit(Map(a=(1, 2, 3)), "a.0") == Map(a=(2, 3))
-    assert tf.omit({"a": [1, 2, 3]}, "a[0]") == {"a": [2, 3]}
-    mixed = Map(a=({"p": 1, "q": (1, 2)}, Map(r=1)))
-    assert tf.omit(mixed, "a[0].p", "a[0].q[1]", "a[1].r") == Map(a=({"q": (1,)}, Map()))
+    assert tf.omit(Map(a=[1, 2, 3]), "a[0]") == Map(a=[2, 3])
+    mixed = Map(a=[Map(p=1, q=[1, 2]), Map(r=1)])
+    assert tf.omit(mixed, "a[0].p", "a[0].q[1]", "a[1].r") == Map(a=[Map(q=[1]), Map()])
+    # a dict or tuple loses an entry only under a declared form (triefocals-4az.86.20)
+    dd = at[dict[str, dict[str, int]]]
+    assert tf.omit({"a": {"b": 1, "c": 2}, "d": {}}, dd // "a.b", dd // "d") == {"a": {"c": 2}}
+    assert tf.omit(Map(a=(1, 2, 3)), at[Map[str, tuple[int, ...]]] // "a.0") == Map(a=(2, 3))
+
+
+@pytest.mark.parametrize(
+    ("obj", "p"),
+    [
+        ({"a": {"b": 1}}, "a.b"),  # a raw dict may be a TypedDict
+        ({"a": 1}, "zz"),  # absent too: decided by type before data
+        (Map(a=(1, 2, 3)), "a.0"),  # a raw tuple may be fixed
+        (Map(s=5), "s.x"),  # an int has no entries
+    ],
+)
+def test_omit_follows_the_removal_rule(obj: object, p: str) -> None:
+    with pytest.raises(TypeError, match="cannot remove"):
+        tf.omit(obj, p)
 
 
 def test_types_preserved() -> None:
     class MyDict(dict[str, int]):
         pass
 
-    out = tf.omit(MyDict(a=1, b=2), "a")
+    out = tf.omit(MyDict(a=1, b=2), at[dict[str, int]] // "a")  # only a parametrized form counts
     assert type(out) is MyDict and out == {"b": 2}
     assert type(tf.omit(Map(a=[1, 2]), "a.0")["a"]) is list
 
 
 def test_missing_paths_are_noops() -> None:
-    m = Map(a=Map(b=1), n=None, s=5)
-    assert tf.omit(m, "x", "a.x", "a.b.c", "n.x", "s.x", [["a", 9]]) is m
+    m: Map[str, Any] = Map(a=Map(b=Map()), n=None, s=5)
+    assert tf.omit(m, "x", "a.x", "a.b.c", "n.x", "zz.x", [["a", 9]]) is m
     assert tf.omit(m) is m
     assert tf.omit(m, []) is m  # an empty list argument is zero paths, as pydash
     d = {"a": 1}
-    assert tf.omit(d, "zz") is d
+    assert tf.omit(d, at[dict[str, int]] // "zz") is d
 
 
 def test_identity_and_sharing() -> None:
@@ -60,10 +76,10 @@ def test_identity_and_sharing() -> None:
 
 
 def test_old_versions_unchanged() -> None:
-    d = {"a": {"b": [1, 2, 3]}, "c": 1}
+    d = Map(a=Map(b=[1, 2, 3]), c=1)
     out = tf.omit(d, "a.b[0]", "c")
-    assert d == {"a": {"b": [1, 2, 3]}, "c": 1}
-    assert out == {"a": {"b": [2, 3]}}
+    assert d == Map(a=Map(b=[1, 2, 3]), c=1)
+    assert out == Map(a=Map(b=[2, 3]))
     m = Map(a=Map(b=1, c=2))
     tf.omit(m, "a.b", "a.c")
     assert m == Map(a=Map(b=1, c=2))
@@ -80,7 +96,7 @@ def test_argument_flattening_as_pydash() -> None:
 def test_duplicate_paths() -> None:
     assert tf.omit(Map(a=1, b=2), "a", "a", ["a"]) == Map(b=2)
     # in a sequence each index is read after the previous shift, as pydash
-    assert tf.omit(Map(a=(1, 2, 3)), "a.0", "a.0") == Map(a=(3,))
+    assert tf.omit(Map(a=[1, 2, 3]), "a.0", "a.0") == Map(a=[3])
 
 
 def test_shared_prefixes_and_parent_wins() -> None:
@@ -89,23 +105,24 @@ def test_shared_prefixes_and_parent_wins() -> None:
     assert tf.omit(m, ["a", "b"]) == Map(e=1)  # a flat list argument: the keys a and b
     assert tf.omit(m, [["a", "b"], ["a", "c"], ["a"]]) == Map(e=1)
     assert tf.omit(m, "a", "a.b") == tf.omit(m, "a.b", "a") == Map(e=1)
-    assert tf.omit({"a": {"b": 1}}, "a", "a.b") == {}
+    assert tf.omit(Map(a=Map(b=1)), "a", "a.b") == Map()
 
 
 def test_several_indexes_in_argument_order() -> None:
-    assert tf.omit({"a": [1, 2, 3, 4]}, "a.0", "a.3") == {"a": [2, 3, 4]}
-    assert tf.omit({"a": [1, 2, 3, 4]}, "a.3", "a.0") == {"a": [2, 3]}
-    assert tf.omit(Map(a=(1, 2, 3, 4)), "a[-1]", "a[-1]") == Map(a=(1, 2))
+    assert tf.omit(Map(a=[1, 2, 3, 4]), "a.0", "a.3") == Map(a=[2, 3, 4])
+    assert tf.omit(Map(a=[1, 2, 3, 4]), "a.3", "a.0") == Map(a=[2, 3])
+    assert tf.omit(Map(a=[1, 2, 3, 4]), "a[-1]", "a[-1]") == Map(a=[1, 2])
     # a descent and a removal around it address elements after the shift
-    data = {"a": [{"p": 1, "q": 2}, {"p": 3}]}
-    assert tf.omit(data, "a.0.p", "a.0", "a.0.p") == {"a": [{}]}
+    data = Map(a=[Map(p=1, q=2), Map(p=3)])
+    assert tf.omit(data, "a.0.p", "a.0", "a.0.p") == Map(a=[Map()])
 
 
 def test_top_level_namedtuple_is_a_record_not_a_sequence() -> None:
     # triefocals-5l3.17: follows unset; pydash gives {1: 2}
     p = P(1, 2)
     assert tf.omit(p) is p
-    assert tf.omit(p, "z") is p  # missing path: nothing removed
+    with pytest.raises(TypeError, match="cannot remove field"):
+        tf.omit(p, "z")  # absent too: decided by type (triefocals-4az.86.20)
     with pytest.raises(TypeError, match="cannot remove field"):
         tf.omit(p, 0)
     with pytest.raises(TypeError, match="cannot remove field"):
@@ -119,8 +136,9 @@ def test_top_level_sequence_gives_map_of_remaining_indices() -> None:
     assert tf.omit([1, 2], at / 0) == Map({1: 2})  # a one-step lens counts as one token
     # a deeper path keeps the sequence, shifting like unset
     assert tf.omit([[1, 2], 3], "0.0") == [[2], 3]
-    assert tf.omit([1, 2, 3], 0, "1.x") == [2, 3]
-    assert tf.omit((1, (2, 9), 3), 0, "0.0") == ((9,), 3)
+    assert tf.omit([1, [2, 9], 3], 0, "0.0") == [[9], 3]
+    with pytest.raises(TypeError, match="no declared type"):
+        tf.omit((1, (2, 9), 3), 0, "0.0")  # a deeper path: a raw tuple refuses
 
 
 def test_lens_and_traversal_paths() -> None:

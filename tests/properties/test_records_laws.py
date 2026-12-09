@@ -27,8 +27,11 @@ The unset contract on a record field, as verified in ``_containers.delete`` and
 ``TypeError`` ("cannot remove field ..."). It is *not* ``FieldRecordError``:
 that ``TypeError`` subclass is raised only at build time by ``.field()`` when the
 accessor does something other than ``x.attr`` / ``x[key]`` (``_record.py``).
-A name that is not a field is simply missing: ``unset`` returns ``s`` itself,
-``has`` is False, and ``set`` raises ``TypeError`` (``copy.replace`` rejects it).
+A name that is not a field is simply missing: ``has`` is False, and ``set`` raises
+``TypeError`` (``copy.replace`` rejects it); ``unset`` raises ``TypeError`` too
+(the removal rule decides by type before data, triefocals-4az.86.20), and so does
+an unset whose last container is a dict or tuple (no declared type: the fields
+are ``Any``).
 """
 
 import copy
@@ -42,6 +45,7 @@ from immutables import Map
 
 from strategies.data import (
     RECORD_TYPES,
+    removal_allowed,
     FrozenRec,
     MutRec,
     NTRec,
@@ -294,6 +298,10 @@ def test_unset_below_a_record_field(s: Any, data: st.DataObject) -> None:
     parent, last = walk(s, p[:-1]), p[-1]
     assume(not is_record(parent))
     for lens in both_lenses(s, p):
+        if not removal_allowed(parent):  # a raw dict or tuple: the removal rule refuses
+            with pytest.raises(TypeError, match="cannot remove"):
+                lens.unset(s)
+            continue
         t = lens.unset(s)
         assert type(t) is type(s)
         new_parent = walk(t, p[:-1])
@@ -311,7 +319,8 @@ def test_non_field_name_is_missing(rec: Any) -> None:
     lens = at().attr("zz")
     assert not lens.has(rec)
     assert lens.get(rec, default="dflt") == "dflt"
-    assert lens.unset(rec) is rec
+    with pytest.raises(TypeError, match="record field"):
+        lens.unset(rec)  # decided by type before data (triefocals-4az.86.20)
     with pytest.raises(TypeError):
         lens.set(rec, 1)
 

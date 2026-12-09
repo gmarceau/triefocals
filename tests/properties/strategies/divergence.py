@@ -22,13 +22,13 @@ name                   doc   applies when
                              ``dict`` or a ``list``.
 ``immutable-write``    3     a write goes into a plain ``tuple``, a
                              namedtuple or a frozen dataclass on the path
-                             (pydash raises); for ``unset``, only when the
-                             removal is from a plain ``tuple``.
+                             (pydash raises); never for ``unset`` (a raw
+                             ``tuple`` is ``removal-refused``).
 ``leaf-write``         3     triefocals raises ``TypeError`` where pydash
                              doesn't: ``set``/``update`` of a non-field name
                              on a mutable record (pydash ``setattr``s a new
-                             attribute), ``unset`` of an existing character
-                             of a ``str`` (pydash returns False).
+                             attribute), ``unset`` from a ``str``
+                             (pydash returns False).
 ``none-intermediate``  4     ``set``/``update`` crosses an existing ``None``
                              intermediate: triefocals replaces it, pydash
                              no-ops (or raises ``TypeError`` when an index
@@ -43,9 +43,16 @@ name                   doc   applies when
                              ``unset`` (subscript only) can't step through.
 ``unset-return``       6     every ``unset``: triefocals returns the new
                              object, pydash a bool.
-``unset-field``        6     ``unset`` of an existing record field:
-                             triefocals raises ``TypeError``, pydash
-                             returns False.
+``unset-field``        6     ``unset`` of a record field, present or
+                             not: triefocals raises ``TypeError``, pydash
+                             returns False (or no-ops).
+``removal-refused``    6     ``unset`` whose last container is present and
+                             neither a ``Map`` nor a ``list`` nor a record
+                             nor a ``str`` (a ``dict``, a ``tuple``, a
+                             scalar), present key or not: triefocals
+                             raises ``TypeError`` (the removal rule,
+                             triefocals-4az.86.20), pydash deletes or
+                             no-ops.
 ``empty-path``         7     ``set``/``update``/``unset`` with
                              ``tokens == []``: the empty path is the
                              whole object, which ``set`` replaces
@@ -97,6 +104,7 @@ NONE_INTERMEDIATE = "none-intermediate"
 SLOT_DIFFERENCE = "slot-difference"
 UNSET_RETURN = "unset-return"
 UNSET_FIELD = "unset-field"
+REMOVAL_REFUSED = "removal-refused"
 EMPTY_PATH = "empty-path"
 MISSING_KEYERROR = "missing-keyerror"
 
@@ -109,6 +117,7 @@ DIVERGENCES: frozenset[str] = frozenset(
         SLOT_DIFFERENCE,
         UNSET_RETURN,
         UNSET_FIELD,
+        REMOVAL_REFUSED,
         EMPTY_PATH,
         MISSING_KEYERROR,
     }
@@ -276,13 +285,15 @@ def _tf_unset(data: object, toks: list[Token]) -> tuple[str | None, _Removal]:
         node, _ = read_step(node, tok)
         if node is MISSING or node is None:
             return None, None
+    if isinstance(node, _TEXT):
+        return LEAF_WRITE, None  # decided by type: an absent character too
+    if _is_record(node):
+        return UNSET_FIELD, None  # decided by type: an absent field too
+    if not isinstance(node, (Map, list)):
+        return REMOVAL_REFUSED, None  # dict, tuple, str, scalar: present key or not
     child, slot = read_step(node, toks[-1])
     if child is MISSING:
         return None, None
-    if isinstance(node, _TEXT):
-        return LEAF_WRITE, None
-    if _is_record(node):
-        return UNSET_FIELD, None
     return None, (id(node), slot)
 
 
@@ -410,12 +421,9 @@ def _classify_unset(data: object, toks: list[Token]) -> frozenset[str]:
     tf_raises, ours = _tf_unset(data, toks)
     if tf_raises:
         return frozenset({tf_raises})
-    theirs, reached = _pd_unset(data, toks)
+    theirs, _ = _pd_unset(data, toks)
     if ours == theirs:
         return frozenset()
-    parent = _read_path(data, toks[:-1])
-    if ours is not None and reached == ours[0] and isinstance(parent, tuple):
-        return frozenset({IMMUTABLE_WRITE})  # pydash can't pop from a tuple
     return frozenset({SLOT_DIFFERENCE})
 
 

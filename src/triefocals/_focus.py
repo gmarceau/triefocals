@@ -105,7 +105,9 @@ class Focus[S, A]:
 
     def unset(self) -> S:
         """The new root without the focus: :meth:`Lens.unset` (missing -> ``obj``
-        itself; the root itself can't be unset -> ``TypeError``)."""
+        itself; the root itself can't be unset -> ``TypeError``). The removal rule
+        uses the focus's form: ``at[T](v)`` declares ``T``, while ``at(v)``'s bare
+        ``type(v)`` doesn't, so a ``dict``/``tuple`` root refuses (``TypeError``)."""
         return self.lens.unset(self.obj)
 
     @overload
@@ -116,7 +118,8 @@ class Focus[S, A]:
         """``(value, new_root)``: :meth:`Lens.pop` on ``obj``, one walk.
 
         ``entry, self.m = (at(self.m) / id).pop()``. Missing -> ``KeyError`` unless
-        ``default`` is given, then ``(default, obj)`` with ``obj`` itself."""
+        ``default`` is given, then ``(default, obj)`` with ``obj`` itself. What
+        :meth:`unset` refuses raises ``TypeError``, ``default`` or not."""
         return self.lens.pop(self.obj, default=default)
 
     def merge(self, *sources: A) -> S:

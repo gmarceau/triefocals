@@ -21,6 +21,9 @@ dict/list, records) and every path spelling:
 
 A top-level namedtuple is a record, not a sequence (triefocals-5l3.17): ``omit``
 follows ``unset`` on it (a field can't be removed) and ``omit_by`` raises.
+
+The removal rule (triefocals-4az.86.20): with no declared type only a Map or a list
+loses an entry, so the laws that need a removal draw it from a list or a Map.
 """
 
 from functools import partial, reduce
@@ -198,14 +201,14 @@ def _inner_seqs(s: object, prefix: tuple[Token, ...] = ()) -> list[list[Token]]:
 
 @st.composite
 def seq_index_cases(draw: st.DrawFn) -> tuple[Any, list[Token], list[int]]:
-    """``(s, prefix, indices)``: ``walk(s, prefix)`` is a list/tuple below the top."""
+    """``(s, prefix, indices)``: ``walk(s, prefix)`` is a list below the top (a raw
+    tuple refuses removal)."""
     s, _ = draw(cases())
-    found = _inner_seqs(s)
+    found = [p for p in _inner_seqs(s) if isinstance(walk(s, p), list)]
     if found:
         prefix = draw(st.sampled_from(found))
     else:
-        seq = draw(st.lists(values(8), max_size=5).map(draw(st.sampled_from([list, tuple]))))
-        s = draw(st.sampled_from([Map, dict]))({"a": seq})
+        s = Map(a=draw(st.lists(values(8), max_size=5)))
         prefix = ["a"]
     n = len(walk(s, prefix))
     indices = draw(st.lists(st.integers(0, n + 1), min_size=1, max_size=5))
@@ -213,9 +216,9 @@ def seq_index_cases(draw: st.DrawFn) -> tuple[Any, list[Token], list[int]]:
 
 
 @given(seq_index_cases())
-@example((Map(a=(1, 2, 3, 4)), ["a"], [0, 3]))  # 3 is out of range after the shift
-@example(({"a": [1, 2, 3, 4]}, ["a"], [3, 0]))
-@example(({"a": [1, 2, 3]}, ["a"], [0, 0]))  # a duplicate index removes two elements
+@example((Map(a=[1, 2, 3, 4]), ["a"], [0, 3]))  # 3 is out of range after the shift
+@example((Map(a=[1, 2, 3, 4]), ["a"], [3, 0]))
+@example((Map(a=[1, 2, 3]), ["a"], [0, 0]))  # a duplicate index removes two elements
 def test_sequence_indices_apply_in_order_after_each_shift(
     case: tuple[Any, list[Token], list[int]],
 ) -> None:
@@ -253,10 +256,11 @@ def _all_paths(s: object, prefix: tuple[Token, ...] = ()) -> list[tuple[Token, .
 
 
 def _removes_a_key(s: object, parent: tuple[Token, ...]) -> bool:
-    """``parent``'s last step removes a Map/dict key with no int-fallback twin
-    (removing str '0' would leave the int key 0 readable under the same token)."""
+    """``parent``'s last step removes a Map key with no int-fallback twin
+    (removing str '0' would leave the int key 0 readable under the same token; a
+    raw dict refuses removal)."""
     holder, k = walk(s, list(parent[:-1])), parent[-1]
-    if not isinstance(holder, (Map, dict)):
+    if not isinstance(holder, Map):
         return False
     return not (isinstance(k, str) and k.isdigit() and int(k) in holder)
 
@@ -264,7 +268,7 @@ def _removes_a_key(s: object, parent: tuple[Token, ...]) -> bool:
 @st.composite
 def parent_child_cases(draw: st.DrawFn) -> tuple[Any, list[Token], list[Token]]:
     """``(s, parent, child)``: existing paths, ``child`` strictly below ``parent``,
-    whose last step removes a key of a Map/dict (an index would shift a sibling
+    whose last step removes a key of a Map (an index would shift a sibling
     under the child path; a record field can't be removed)."""
     s, _ = draw(cases())
     pairs = [
@@ -275,7 +279,7 @@ def parent_child_cases(draw: st.DrawFn) -> tuple[Any, list[Token], list[Token]]:
     ]
     if not pairs:
         inner = draw(containers().filter(has_existing_path))
-        s = draw(st.sampled_from([Map, dict]))({"k": inner})
+        s = Map({"k": inner})
         pairs = [(("k",), ("k", *c)) for c in _all_paths(inner)]
     parent, child = draw(st.sampled_from(pairs))
     return s, list(parent), list(child)
@@ -283,7 +287,7 @@ def parent_child_cases(draw: st.DrawFn) -> tuple[Any, list[Token], list[Token]]:
 
 @given(parent_child_cases())
 @example((Map(a=Map(b=1)), ["a"], ["a", "b"]))
-@example(({"a": [{"p": 1}]}, ["a"], ["a", 0, "p"]))
+@example((Map(a=[Map(p=1)]), ["a"], ["a", 0, "p"]))
 def test_parent_and_child_remove_the_parent_in_any_order(
     case: tuple[Any, list[Token], list[Token]],
 ) -> None:
@@ -297,9 +301,9 @@ def test_parent_and_child_remove_the_parent_in_any_order(
 
 def test_sequence_parent_then_child_hits_the_shifted_sibling() -> None:
     """The fold, not 'remove the parent': after ``a.0`` goes, ``a.0.0`` reads the next one."""
-    s = Map(a=((1, 2), (3, 4)))
-    assert omit(s, [["a", 0], ["a", 0, 0]]) == Map(a=((4,),))
-    assert omit(s, [["a", 0, 0], ["a", 0]]) == Map(a=((3, 4),))
+    s = Map(a=[[1, 2], [3, 4]])
+    assert omit(s, [["a", 0], ["a", 0, 0]]) == Map(a=[[4]])
+    assert omit(s, [["a", 0, 0], ["a", 0]]) == Map(a=[[3, 4]])
 
 
 # ---- the fold, and spelling agreement
@@ -346,7 +350,7 @@ def _keys_of(s: Any) -> list[Any]:
 
 
 @given(
-    containers().filter(lambda s: isinstance(s, Map) or is_seq(s)),  # omit_by's domain
+    containers().filter(lambda s: isinstance(s, Map) or is_seq(s)),  # omit_by's domain; a raw dict refuses omit
     st.sets(st.sampled_from(KEY_ALPHABET)),
 )
 @example(Map({"0": 1, 0: 2}), {"0"})  # '0' vs 0: only the str key goes

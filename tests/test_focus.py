@@ -391,7 +391,8 @@ def test_write_through_a_missing_record_parent_raises_key_error(write: Callable[
 
 def test_missing_record_parent_no_change_cases_keep_identity() -> None:
     assert _rec_missing().merge() is R  # no sources: nothing to write
-    assert unset(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x)) is R
+    with pytest.raises(TypeError, match="record field"):  # judged by the form (triefocals-4az.86.20)
+        unset(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x))
     assert _rec_missing().get(default=None) is None
 
 

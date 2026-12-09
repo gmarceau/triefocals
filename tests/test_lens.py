@@ -228,7 +228,9 @@ def test_unset() -> None:
     assert ABX.unset(nothing) is nothing
     empty: M = Map()
     assert AB.unset(empty) is empty
-    assert path("t[0]").unset(Map(t=(1, 2))) == Map(t=(2,))
+    assert path("t[0]").unset(Map(t=[1, 2])) == Map(t=[2])
+    with pytest.raises(TypeError, match="no declared type"):
+        path("t[0]").unset(Map(t=(1, 2)))  # a tuple with no declared type may be fixed
     with pytest.raises(TypeError):
         at().attr("x").unset(Point(1, 2))
     with pytest.raises(TypeError):

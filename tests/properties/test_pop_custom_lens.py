@@ -21,7 +21,9 @@ triefocals-4az.64/4az.66):
   both raise ``TypeError``;
 * absent focus (missing key, missing or ``None`` intermediate): ``get`` and ``pop``
   raise ``KeyError``, ``pop`` with a default returns ``(default, s)`` with ``s``
-  itself, and ``unset`` returns ``s`` itself (rule A).
+  itself, and ``unset`` returns ``s`` itself (rule A), when the last step is a
+  ``Lens.of``; with a builder last step the removal rule (triefocals-4az.86.20)
+  applies as on the tokens (a ``dict`` parent refuses, present key or not).
 
 Spellings: ``Lens.pop``, ``triefocals.pop(s, lens)`` and the bound ``Focus``
 (``root(s).then(lens)``). No Traversals: ``Traversal.pop`` is undecided (4az.63).
@@ -110,16 +112,26 @@ def want_pop(s: Any, toks: list[Token], customs: list[bool], with_default: bool)
     """``test_pop_agreement.expected`` with the ``Lens.of`` rule: a present focus under a
     final ``Lens.of`` step can't be removed -> ``TypeError``."""
     got = outcome(lambda: get(s, list(toks)))
-    if customs and customs[-1] and got[0] == "ok":
-        event("pop: present, Lens.of last -> TypeError")
-        return ("raise", "TypeError")
+    if customs and customs[-1]:
+        # a final Lens.of step keeps its own rule, not the removal rule
+        # (triefocals-4az.86.20 judges key/index steps only): absent -> missing
+        if got[0] == "ok":
+            event("pop: present, Lens.of last -> TypeError")
+            return ("raise", "TypeError")
+        if got == ("raise", "KeyError"):
+            return ("ok", tag((DEFAULT, s))) if with_default else got
+        return got
     return expected(s, toks, with_default)
 
 
 def want_unset(s: Any, toks: list[Token], customs: list[bool]) -> Outcome:
     got = outcome(lambda: get(s, list(toks)))
-    if customs and customs[-1] and got[0] == "ok":
-        return ("raise", "TypeError")
+    if customs and customs[-1]:
+        if got[0] == "ok":
+            return ("raise", "TypeError")
+        if got == ("raise", "KeyError"):
+            return ("ok", tag(s))
+        return got
     return outcome(lambda: unset(s, list(toks)))
 
 
@@ -164,13 +176,13 @@ def test_pop_and_unset_agree_on_lens_of_chains(
     got = outcome(lambda: lens.get(s))
     removed = outcome(lambda: lens.unset(s))
     popped = outcome(lambda: lens.pop(s, **extra))
-    if got == ("raise", "KeyError"):
+    if got[0] == "raise" and got != ("raise", "KeyError"):
+        assert popped == got
+    elif removed[0] == "raise":  # the removal rule comes first, present focus or not
+        assert popped == removed
+    elif got == ("raise", "KeyError"):
         assert popped == (("ok", tag((DEFAULT, s))) if with_default else got)
         assert removed == ("ok", tag(s))
-    elif got[0] == "raise":
-        assert popped == got
-    elif removed[0] == "raise":
-        assert popped == removed
     else:
         assert popped == ("ok", ("tuple", (got[1], removed[1])))
 
@@ -181,6 +193,8 @@ def test_absent_lens_of_focus_returns_the_root_itself(case: tuple[Any, list[Toke
     s, _, lens, customs = case
     if not customs or outcome(lambda: lens.get(s)) != ("raise", "KeyError"):
         return
+    if outcome(lambda: lens.unset(s))[0] == "raise":
+        return  # refused by the removal rule (a builder last step under a dict/tuple)
     event("absent focus")
     assert lens.unset(s) is s
     assert unset(s, lens) is s

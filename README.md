@@ -104,10 +104,18 @@ the original object unchanged. `pop` is `get` and `unset` in one walk: it
 returns `(value, new_obj)`, and raises `KeyError` on a missing path unless you
 pass a default.
 
+A removal only deletes where an entry may vanish: from a `Map` or a `list`, or
+from a container declared a variadic sequence or a non-`TypedDict` mapping
+(`at[dict[str, int]]`, `at[tuple[int, ...]]`). A `dict` or `tuple` with no
+declared type (it may be a `TypedDict` or a fixed tuple), a `TypedDict`, a fixed
+tuple, a record field and a scalar raise `TypeError`, even when the key is
+absent ([differences from pydash](docs/differences-from-pydash.md), section 6).
+
 ```python
+import pytest
 from immutables import Map
 
-from triefocals import pop, unset
+from triefocals import at, pop, unset
 
 m = Map(a=Map(b=1, c=2))
 assert unset(m, "a.b") == Map(a=Map(c=2))
@@ -116,6 +124,11 @@ assert unset(m, "a.zzz") is m
 value, rest = pop(m, "a.b")
 assert (value, rest) == (1, Map(a=Map(c=2)))
 assert pop(m, "a.zzz", default=None) == (None, m)
+
+d = {"a": 1, "b": 2}
+with pytest.raises(TypeError):
+    unset(d, "a")  # a plain dict may be a TypedDict
+assert unset(d, at[dict[str, int]] // "a") == {"b": 2}
 ```
 
 ### Write semantics
@@ -312,7 +325,9 @@ The operations behave like the functions on raw paths:
   arity: `f(value)`, `f(value, key)` or `f(value, key, parent)`.
 - `has(s)` tests whether the focus exists; `unset(s)` removes it, and returns
   `s` itself when it is missing. The identity lens has nothing to remove:
-  `unset` is a `TypeError` there, like for the raw empty path.
+  `unset` is a `TypeError` there, like for the raw empty path. `unset` and
+  `pop` follow the removal rule above: the lens's declared type (`at[T]`)
+  decides whether a `dict` or `tuple` may lose the entry.
 
 ```python
 import pytest
@@ -799,7 +814,8 @@ removes the top-level entries where `pred(value)` or `pred(value, key)` is
 truthy, as pydash's `omit`/`omit_by`. A list argument is several paths, as in
 pydash (`omit(m, ["a", "c"])`). Like pydash, `omit` is one `unset` per path in
 argument order, so indexes into one sequence apply each after the previous
-shift, and nothing removed returns `obj` itself. A top-level `list`/`tuple`
+shift, and nothing removed returns `obj` itself; each path follows the removal
+rule. A top-level `list`/`tuple`
 with one-token paths becomes an `immutables.Map` of the remaining indices,
 where pydash gives a `dict`.
 
@@ -808,9 +824,9 @@ from immutables import Map
 
 from triefocals import omit, omit_by
 
-m = Map(a=Map(b=1, c=2), d=3, xs=(1, 2, 3, 4))
-assert omit(m, "a.b", "d") == Map(a=Map(c=2), xs=(1, 2, 3, 4))
-assert omit(m, "xs[0]", "xs[2]") == Map(a=Map(b=1, c=2), d=3, xs=(2, 3))  # [2] after the shift
+m = Map(a=Map(b=1, c=2), d=3, xs=[1, 2, 3, 4])
+assert omit(m, "a.b", "d") == Map(a=Map(c=2), xs=[1, 2, 3, 4])
+assert omit(m, "xs[0]", "xs[2]") == Map(a=Map(b=1, c=2), d=3, xs=[2, 3])  # [2] after the shift
 assert omit(m, "zzz") is m
 assert omit([1, 2, 3, 4], 0, 3) == Map({1: 2, 2: 3})
 assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")

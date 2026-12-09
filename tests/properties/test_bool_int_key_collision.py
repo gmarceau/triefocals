@@ -46,6 +46,11 @@ from triefocals import at, get, has, set_, unset, update
 COLLIDING_KEYS: list[Any] = [True, 1, 1.0, False, 0, 0.0, "a"]
 
 
+def rm(m: Any, toks: list[Any]) -> Any:
+    """``unset``; a dict loses a key only under a declared form (triefocals-4az.86.20)."""
+    return unset(m, at[dict[Any, Any]] // toks) if type(m) is dict else unset(m, toks)
+
+
 def typed(m: Any) -> list[tuple[type, Any, Any]]:
     """Items with their key's exact type, so ``1`` vs ``True`` is visible.
 
@@ -115,9 +120,9 @@ def test_reads_cross_the_collision(family: Any, key: Any, tok: Any) -> None:
 
 @pytest.mark.parametrize("family", [Map, dict])
 def test_unset_removes_the_equal_key(family: Any) -> None:
-    assert len(unset(family({1: "a", "a": 0}), [True])) == 1
-    assert len(unset(family({True: "a"}), [1.0])) == 0
-    assert typed(unset(family({1: "a"}), [False])) == [(int, 1, "a")]
+    assert len(rm(family({1: "a", "a": 0}), [True])) == 1
+    assert len(rm(family({True: "a"}), [1.0])) == 0
+    assert typed(rm(family({1: "a"}), [False])) == [(int, 1, "a")]
 
 
 @pytest.mark.parametrize("family", [Map, dict])
@@ -173,7 +178,7 @@ def test_unset_matches_dict_pop(ps: list[tuple[Any, int]], tok: Any) -> None:
     model = dict(ps)
     model.pop(tok, None)
     for family in (Map, dict):
-        assert_same_mapping(unset(family(dict(ps)), [tok]), model)
+        assert_same_mapping(rm(family(dict(ps)), [tok]), model)
 
 
 @given(pairs, keys)

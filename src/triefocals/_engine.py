@@ -31,8 +31,12 @@ Write semantics, all ops:
   A step that can't create (``empty()`` returns ``MISSING``) gets ``MISSING`` and
   decides: ``Prop``/``Custom`` storing into it -> ``KeyError``; ``Select`` (V6) has
   zero foci there and the write leaves the input unchanged.
-* When ``not ctx.create`` (unset), missing/``None`` intermediates are left alone and
-  the input comes back unchanged.
+* When ``not ctx.create`` (unset, pop: a removal), missing/``None`` intermediates are
+  left alone and the input comes back unchanged.
+* A removal first asks :func:`_forms.check_removal` whether the container that would
+  lose the entry may lose one (by its class or its declared form, before looking at
+  the data: ``TypeError`` otherwise, even for an absent key). An absent container is
+  judged only when its form is known (triefocals-4az.86.20).
 """
 
 from collections.abc import Callable, Hashable, Iterator
@@ -159,8 +163,21 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: objec
         return leaf(obj, None, None)
     forms = declared_forms(form, steps)
     if all(type(s) is Prop or type(s) is Custom for s in steps):
-        return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx, forms)
-    return _over(steps, 0, obj, None, None, leaf, ctx, forms)
+        return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx, (form, *forms))
+    return _over(steps, 0, obj, None, None, leaf, ctx, forms, form)
+
+
+def _check_removal(steps: tuple[Step, ...], parent: object, key: Hashable | None, cforms: tuple[object, ...]) -> None:
+    """The removal rule (:func:`_forms.check_removal`) for the leaf of ``steps``:
+    ``parent`` holds it at ``key`` (``MISSING``: an absent container). ``cforms[i]``
+    is the declared type of the container ``steps[i]`` enters (the root's form first).
+    The leaf's step is the last structural one; a ``Custom`` step keeps its own rule
+    (``Custom.over``), and a leaf at the root (only transparent steps) has no container."""
+    j = next((i for i in range(len(steps) - 1, -1, -1) if not steps[i].transparent), None)
+    if j is None or type(steps[j]) is not Prop:
+        return
+    step = cast("Prop", steps[j])
+    _forms.check_removal(parent, step.key if key is None else key, step, cforms[j])
 
 
 def _over(
@@ -172,14 +189,17 @@ def _over(
     leaf: Leaf,
     ctx: Ctx,
     forms: tuple[object, ...],
+    root: object,
 ) -> object:
     """The recursive write engine: :func:`over` for step types with custom logic.
 
     ``i`` indexes the next step to run (no per-token slice of ``steps``); ``key``/
     ``parent`` are what the leaf will receive; ``forms`` is
-    :func:`declared_forms` of the whole path.
+    :func:`declared_forms` of the whole path, ``root`` the root's form.
     """
     if i == len(steps):
+        if not ctx.create:
+            _check_removal(steps, parent, key, (root, *forms))
         return leaf(obj, key, parent)
     step = steps[i]
 
@@ -191,17 +211,18 @@ def _over(
             nxt = first_structural(steps[i + 1 :])
             if nxt is not None:  # an intermediate, not a leaf position
                 if not ctx.create:
+                    _check_removal(steps, MISSING, None, (root, *forms))
                     return child  # unset: nothing below to remove
                 created = _create(nxt, nkey, nparent, ctx, forms[i])
-                new = _over(steps, i + 1, created, nkey, nparent, leaf, ctx, forms)
+                new = _over(steps, i + 1, created, nkey, nparent, leaf, ctx, forms, root)
                 return child if new is created else new
-        return _over(steps, i + 1, child, nkey, nparent, leaf, ctx, forms)
+        return _over(steps, i + 1, child, nkey, nparent, leaf, ctx, forms, root)
 
     return step.over(obj, k, ctx)
 
 
 def _over_spine(
-    steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: Ctx, forms: tuple[object, ...]
+    steps: tuple[Prop | Custom, ...], obj: object, leaf: Leaf, ctx: Ctx, cforms: tuple[object, ...]
 ) -> object:
     """The single-focus write over an all-:class:`Prop`/:class:`Custom` path, without recursion.
 
@@ -227,6 +248,11 @@ def _over_spine(
     ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
     unremovable field). The same error from the same level comes out first, as in
     the recursion.
+
+    ``cforms`` is the root's form followed by :func:`declared_forms`: ``cforms[i]`` is
+    the declared type of the container ``steps[i]`` enters, ``cforms[i + 1]`` of the
+    child it focuses. A removal (``not ctx.create``) checks the leaf's container
+    with :func:`_check_removal` before the leaf runs.
     """
     spine: list[tuple[Prop | Custom, object, Hashable | None, object, object]] = []
     parent = obj
@@ -249,12 +275,15 @@ def _over_spine(
             # ctx.create nothing below can be removed, so the whole write is a
             # no-op — the recursive engine reaches the same conclusion.)
             if not ctx.create:
+                _check_removal(steps, MISSING, None, cforms)
                 return obj
-            child = _create(steps[i + 1], key, parent, ctx, forms[i])
+            child = _create(steps[i + 1], key, parent, ctx, cforms[i + 1])
         spine.append((step, parent, key, v, child))
         parent = child
 
     _step, leaf_parent, leaf_key, leaf_old, _entered = spine[-1]  # at the leaf, child is v
+    if not ctx.create:
+        _check_removal(steps, leaf_parent, leaf_key, cforms)
     result = leaf(leaf_old, leaf_key, leaf_parent)
     for step, container, key, v, child in reversed(spine):
         if result is child and child is not v:

@@ -34,6 +34,7 @@ from strategies.divergence import (
     NONE_INTERMEDIATE,
     OPS,
     SLOT_DIFFERENCE,
+    REMOVAL_REFUSED,
     UNSET_FIELD,
     UNSET_RETURN,
     Op,
@@ -70,6 +71,7 @@ DOCUMENTED: list[tuple[str, Any, list[Token], Op, set[str]]] = [
     # raises too (AttributeError), and both raising is agreement
     ("doc3", Map(a="xy"), ["a", "0"], "set", set()),
     ("doc3", Map(a="xy"), ["a", 0], "unset", {UR, LW}),  # pydash returns False
+    ("doc3", Map(a="xy"), ["a", 5], "unset", {UR, LW}),  # absent too (doc 6, the removal rule)
     ("doc3", Map(a=MutRec(1, 2)), ["a", "x"], "set", {LW}),  # pydash adds an attribute
     # 4. an existing None intermediate is written through
     ("doc4", Map(a=None), ["a", "b"], "set", {NI}),
@@ -91,7 +93,14 @@ DOCUMENTED: list[tuple[str, Any, list[Token], Op, set[str]]] = [
     ("doc6", Map(a=Map(b=1, c=2)), ["a", "b"], "unset", {UR}),
     ("doc6", Map(a=Map(b=1, c=2)), ["a", "zzz"], "unset", {UR}),
     ("doc6", Map(a=FrozenRec(1, 2)), ["a", "a"], "unset", {UR, UNSET_FIELD}),
-    # 7. the empty path is the whole object
+    ("doc6", Map(a=FrozenRec(1, 2)), ["a", "zzz"], "unset", {UR, UNSET_FIELD}),  # absent too
+    # 6. the removal rule: no declared type, so only a Map or a list loses an entry
+    ("doc6", {"a": 1, "b": 2}, ["a"], "unset", {UR, REMOVAL_REFUSED}),
+    ("doc6", {"a": 1}, ["zzz"], "unset", {UR, REMOVAL_REFUSED}),  # absent too
+    ("doc6", Map(xs=(1, 2)), ["xs", 0], "unset", {UR, REMOVAL_REFUSED}),
+    ("doc6", Map(a=1), ["a", "b"], "unset", {UR, REMOVAL_REFUSED}),  # a scalar
+    ("doc6", Map(xs=[1, 2]), ["xs", 0], "unset", {UR}),
+    ("doc6", Map(a=None), ["a", "b"], "unset", {UR}),  # absent container: no-op    # 7. the empty path is the whole object
     ("doc7", Map(a=1), [], "set", {EP}),
     ("doc7", Map(a=1), [], "update", {EP}),
     ("doc7", Map(a=1), [], "get", set()),
@@ -118,7 +127,7 @@ DOCUMENTED: list[tuple[str, Any, list[Token], Op, set[str]]] = [
     ("epic", {"a": {}}, ["a", 3], "set", set()),
     ("epic", {"a": {0: "x"}}, ["a", "0"], "set", {SD}),
     ("epic", {"a": {0: "x"}}, ["a", "0"], "update", {SD}),
-    ("epic", {"a": {0: "x"}}, ["a", "0"], "unset", {SD, UR}),
+    ("epic", {"a": {0: "x"}}, ["a", "0"], "unset", {REMOVAL_REFUSED, UR}),  # a raw dict
     ("epic", {"a": {0: {"b": 1}}}, ["a", "0", "b"], "set", {SD}),  # intermediate too
     # negatives
     ("neg", {"a": {"b": 1}}, ["a", "b"], "get", set()),

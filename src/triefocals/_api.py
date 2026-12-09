@@ -396,11 +396,19 @@ def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
     """A copy of ``obj`` without the value at ``path``.
 
     Returns the new object, not pydash's ``bool``. A missing path (including a
-    missing/``None`` intermediate) returns ``obj`` itself unchanged; nothing is
-    created. Removing a sequence element shifts later elements down. A field of a
-    dataclass, namedtuple or other fixed-shape object can't be removed ->
-    ``TypeError`` (so is a present ``Lens.of`` focus). Keeps ``obj``'s static type. With a
-    traversal, every focus is removed (``traversal.unset(obj)``).
+    missing/``None`` intermediate whose declared type doesn't refuse) returns ``obj``
+    itself unchanged; nothing is created. Removing a sequence element shifts later
+    elements down. A present ``Lens.of`` focus can't be removed -> ``TypeError``.
+    Keeps ``obj``'s static type. With a traversal, every focus is removed
+    (``traversal.unset(obj)``).
+
+    Removal rule (docs/differences-from-pydash.md section 6): only a container
+    that may lose an entry loses one: an ``immutables.Map`` or a ``list``, or one
+    declared (``at[T]``, a record's field hints) a variadic sequence or a
+    non-TypedDict mapping. Anything else -> ``TypeError``, decided by type before
+    data (an absent key too): a ``dict``/``tuple`` with no declared type (so a raw
+    path never removes from one; spell ``unset(d, at[dict[str, int]] // "a")``), a
+    TypedDict, a fixed tuple, a record field, a scalar.
 
     The empty path is not a missing path: it is ``obj`` itself (section 7), which
     nothing stores, so there is no slot to remove -> ``TypeError``, the same under
@@ -431,8 +439,8 @@ def pop(obj: object, path: PathLike | Lens[Any, Any], *, default: object = NO_DE
     ``get`` then ``unset`` at the same location: ``pop(obj, p) == (get(obj, p),
     unset(obj, p))``. A missing focus raises ``KeyError`` unless ``default`` is given,
     then returns ``(default, obj)`` with ``obj`` itself. A ``None`` leaf is a value.
-    The empty path and unremovable present foci (record fields, ``Lens.of``) ->
-    ``TypeError``, as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the
+    The empty path and whatever ``unset`` refuses (its removal rule, decided before
+    the read: ``default`` doesn't help) -> ``TypeError``, as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the
     same as ``lens.pop(obj)``.
 
     pydash's ``pop(array, index)`` made persistent and generalized to paths, as

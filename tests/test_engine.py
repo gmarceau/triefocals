@@ -198,12 +198,27 @@ def test_update_existing_and_missing() -> None:
 
 def test_unset_removes_and_shifts() -> None:
     assert unset(Map(a=Map(b=1, c=2)), "a.b") == Map(a=Map(c=2))
-    assert unset({"a": [1, 2, 3]}, "a[0]") == {"a": [2, 3]}
-    assert unset(Map(a=(1, 2, 3)), "a.1") == Map(a=(1, 3))
+    assert unset(Map(a=[1, 2, 3]), "a[0]") == Map(a=[2, 3])
+    assert unset(Map(a=[1, 2, 3]), "a.1") == Map(a=[1, 3])
     assert unset(Map(a=Map({0: "x"})), "a.0") == Map(a=Map())
 
 
-@pytest.mark.parametrize("path", ["zz", "a.zz", "a.b.c.d", "n.x", "a[5]", "a.b[9]"])
+@pytest.mark.parametrize(
+    ("obj", "path"),
+    [
+        ({"a": 1}, "a"),  # a dict with no declared type may be a TypedDict
+        ({"a": 1}, "zz"),  # absent too: decided by type before data
+        (Map(a=(1, 2, 3)), "a.1"),  # a tuple with no declared type may be fixed
+        (Map(a=Map(b=(1,))), "a.b[9]"),
+        (Map(a=1), "a.b"),  # an int has no entries
+    ],
+)
+def test_unset_refuses_what_may_not_lose_an_entry(obj: object, path: str) -> None:
+    with pytest.raises(TypeError, match="cannot remove"):
+        unset(obj, path)
+
+
+@pytest.mark.parametrize("path", ["zz", "a.zz", "a.b.c.d", "n.x", "a[5]"])
 def test_unset_missing_path_returns_input_unchanged(path: str) -> None:
     m = Map(a=Map(b=(1,)), n=None)
     assert unset(m, path) is m
@@ -219,9 +234,9 @@ def test_unset_unremovable_is_type_error(obj: object, path: str) -> None:
         unset(obj, path)
 
 
-def test_unset_missing_field_on_record_is_unchanged() -> None:
-    p = Point(x=1)
-    assert unset(p, "nope") is p
+def test_unset_missing_field_on_record_raises() -> None:
+    with pytest.raises(TypeError, match="record field"):
+        unset(Point(x=1), "nope")  # decided by type before data (triefocals-4az.86.20)
 
 
 # --- intermediates that can't be created --------------------------------------
@@ -386,7 +401,7 @@ def test_set_deep_replaces_none_intermediate_and_unset_short_circuits() -> None:
 def test_unset_deep_missing_path_is_unchanged() -> None:
     keys = _keys(300)
     m = set_(Map(), keys, 1)
-    assert unset(m, keys + ["x"]) is m
+    assert unset(m, keys[:-1] + ["zz"]) is m
     assert unset(Map(a=None), keys) == Map(a=None)
 
 

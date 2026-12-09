@@ -224,8 +224,12 @@ def test_no_form_keeps_todays_creation_but_never_pads_typed() -> None:
 
 def test_writes_that_create_nothing_are_unaffected() -> None:
     lens = (at[Map[str, Strict]] / "b").field(lambda r: r.x)
-    assert lens.unset(Map()) == Map()
-    assert lens.pop(Map(), default=None) == (None, Map())
+    # removal creates nothing, but a missing record parent is judged by its form:
+    # a record field never vanishes (triefocals-4az.86.20, D2)
+    with pytest.raises(TypeError, match="record field"):
+        lens.unset(Map())
+    with pytest.raises(TypeError, match="record field"):
+        lens.pop(Map(), default=None)
     assert tf.set_(Map(b=Strict(Map())), lens, Map(k=1)) == Map(b=Strict(Map(k=1)))
 
 

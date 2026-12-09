@@ -69,10 +69,21 @@ def test_pop_is_one_engine_walk(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---- R2 missing focus, defaults, None
 
 
-@pytest.mark.parametrize("p", ["A.Z", "Z.B", "A.B.total.x", ["A", "B", 0]])
+@pytest.mark.parametrize("p", ["A.Z", "Z.B"])
 def test_pop_missing_raises_key_error(p: Any) -> None:
     with pytest.raises(KeyError):
         pop(TRIPS, p)
+
+
+@pytest.mark.parametrize("p", ["A.B.total.x", ["A", "B", 0]])
+def test_pop_from_a_refused_container_raises_type_error_even_when_absent(p: Any) -> None:
+    """The removal rule (triefocals-4az.86.20) is decided by type before data: an int
+    has no entries and a record field never vanishes, so even an absent key raises,
+    with or without a default."""
+    with pytest.raises(TypeError):
+        pop(TRIPS, p)
+    with pytest.raises(TypeError):
+        pop(TRIPS, p, default=0)
 
 
 def test_pop_missing_with_default_returns_the_root_itself() -> None:
@@ -147,13 +158,14 @@ def test_pop_matches_pydash_pop_at_depth_one(xs: list[int], i: int) -> None:
     """``pydash.pop(list, i)`` is ``tf.pop(tuple, i)`` on the value and the remaining
     elements; out of range is ``IndexError`` there and ``KeyError`` here (as ``get``)."""
     ref = list(xs)
+    variadic = at[tuple[int, ...]] // i  # a tuple loses an element only under a variadic form
     try:
         want = pydash.pop(ref, i)
     except IndexError:
         with pytest.raises(KeyError):
-            pop(tuple(xs), i)
+            pop(tuple(xs), variadic)
         return
-    got, rest = pop(tuple(xs), i)
+    got, rest = pop(tuple(xs), variadic)
     assert got == want and list(rest) == ref
     got_l, rest_l = pop(list(xs), i)  # a plain list too, copied, type kept
     assert got_l == want and rest_l == ref and type(rest_l) is list

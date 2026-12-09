@@ -108,31 +108,33 @@ def test_off_keeps_the_other_pydash_rules() -> None:
 @pytest.mark.parametrize("mk", [Map, dict])
 def test_mapping_writes_by_mode(mk: Any) -> None:
     m = mk({7: "x"})
+    declared = at[dict[Any, Any]] if mk is dict else at()  # a raw dict refuses removal (86.20)
     assert tf.set_(m, ["7"], 1) == mk({7: 1})
     assert tf.update(m, ["7"], lambda v: v * 2) == mk({7: "xx"})
-    assert tf.unset(m, ["7"]) == mk()
+    assert tf.unset(m, declared // ["7"]) == mk()
     with off():
         assert tf.set_(m, ["7"], 1) == mk({7: "x", "7": 1})
         assert tf.update(m, ["7"], lambda v: v + 1, default=0) == mk({7: "x", "7": 1})
         with pytest.raises(KeyError):
             tf.update(m, ["7"], lambda v: v)
-        assert tf.unset(m, ["7"]) is m
+        assert tf.unset(m, declared // ["7"]) is m
 
 
 @pytest.mark.parametrize("seq", [["x", "y"], ("x", "y")])
 def test_sequence_writes_by_mode(seq: Any) -> None:
     t = type(seq)
+    declared = at[tuple[Any, ...]] if t is tuple else at()  # a raw tuple refuses removal (86.20)
     assert tf.set_(seq, "1", "Y") == t(["x", "Y"])
     assert tf.update(seq, "0", str.upper) == t(["X", "y"])
-    assert tf.unset(seq, "0") == t(["y"])
+    assert tf.unset(seq, declared // "0") == t(["y"])
     with off():
         with pytest.raises(TypeError, match="not an int index"):
             tf.set_(seq, "1", "Y")
         with pytest.raises(TypeError):
             tf.update(seq, "0", str.upper, default="")
-        assert tf.unset(seq, "0") is seq
+        assert tf.unset(seq, declared // "0") is seq
         assert tf.set_(seq, [1], "Y") == t(["x", "Y"])
-        assert tf.unset(seq, [0]) == t(["y"])
+        assert tf.unset(seq, declared // [0]) == t(["y"])
 
 
 def test_nested_dotted_path_off() -> None:

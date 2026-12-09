@@ -51,8 +51,9 @@ def omit(obj: object, *paths: OmitArg) -> object:
     A left fold of :func:`~triefocals.unset` over the paths, in argument order,
     as pydash does on its copy. Each path is anything ``unset`` takes (raw path,
     lens, or a traversal once V6 lands) and follows its rules: a missing path is a no-op, writes go
-    to the slot the read hit, a record field can't be removed and the empty path
-    raises (``TypeError``). Untouched subtrees are shared, and the result is
+    to the slot the read hit, the removal rule refuses what may not lose an entry
+    (a ``dict``/``tuple`` with no declared type, a TypedDict, a fixed tuple, a
+    record field) and the empty path raises (``TypeError``). Untouched subtrees are shared, and the result is
     ``obj`` itself when nothing was removed. As in pydash, a ``list``/``tuple``
     *argument* is several paths, flattened one level: ``omit(m, ["a", "c"])``
     removes ``a`` and ``c``; spell a token path inside it, ``omit(m, [["a", "b"]])``.

@@ -218,7 +218,8 @@ def test_unset_missing_path_is_identity() -> None:
 
 def test_unset_sequence_shifts() -> None:
     assert unset({"a": [1, 2, 3]}, "a[0]") == {"a": [2, 3]}
-    assert unset(Map(a=(1, 2, 3)), "a[1]") == Map(a=(1, 3))
+    assert unset(Map(a=[1, 2, 3]), "a[1]") == Map(a=[1, 3])
+    assert unset(Map(a=(1, 2, 3)), at[Map[str, tuple[int, ...]]] // "a[1]") == Map(a=(1, 3))
 
 
 def test_unset_int_key_hit_by_fallback() -> None:
