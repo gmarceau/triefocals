@@ -35,7 +35,7 @@ from triefocals._containers import lookup, resolve_key
 from triefocals._engine import declared_forms
 from triefocals._forms import create
 from triefocals._merge import Combine, _mergeable, merge, merge_with
-from triefocals._optics import Lens, Traversal
+from triefocals._optics import Lens, Traversal, UseFieldForAFixedTuple, _OnlyAny
 from triefocals._paths import PathLike
 from triefocals._repr import render_focus
 from triefocals._sentinel import MISSING, NO_DEFAULT
@@ -224,8 +224,36 @@ class Focus[S, A]:
     @overload
     def __truediv__[K, V](self: Focus[S, Map[K, V]], other: K) -> Focus[S, V]: ...
     @overload
+    def __truediv__[T1, T2](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], other: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def __truediv__[E](self: Focus[S, tuple[E, ...]], other: int) -> Focus[S, E]: ...
-    def __truediv__(self, other: object) -> Focus[S, Any]:
+    def __truediv__(self, other: object) -> Focus[S, Any] | UseFieldForAFixedTuple:
         """``f / lens`` composes (``lens.then``); ``f / k`` steps into one exact item
         (``lens.getitem(k)``, never parsed), typed on a ``Map[K, V]`` or
         ``tuple[E, ...]`` focus. Un-hinted: see :meth:`Lens.__truediv__`.
@@ -252,8 +280,36 @@ class Focus[S, A]:
     @overload
     def getitem[K, V](self: Focus[S, Map[K, V]], k: K) -> Focus[S, V]: ...
     @overload
+    def getitem[T1, T2](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def getitem[E](self: Focus[S, tuple[E, ...]], k: int) -> Focus[S, E]: ...
-    def getitem(self, k: Hashable) -> Focus[S, Any]:
+    def getitem(self, k: Hashable) -> Focus[S, Any] | UseFieldForAFixedTuple:
         """:meth:`Lens.getitem`: one item of a Map or tuple focus, same as ``/ k``."""
         lens: Any = self.lens
         return Focus(self.obj, lens.getitem(k))
@@ -262,9 +318,44 @@ class Focus[S, A]:
         """:meth:`Lens.key`: one exact key (also for a key that is itself an optic)."""
         return Focus(self.obj, self.lens.key(k))
 
-    def index[T](self: Focus[S, tuple[T, ...]], i: int) -> Focus[S, T]:
+    @overload
+    def index(self: Focus[S, _OnlyAny], i: int) -> Focus[S, Any]: ...
+    @overload
+    def index[T1](self: Focus[S, tuple[T1]], i: int) -> Focus[S, T1]: ...
+    @overload
+    def index[T1, T2](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Focus[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T](self: Focus[S, tuple[T, ...]], i: int) -> Focus[S, T]: ...
+    def index(self, i: int) -> Focus[S, Any] | UseFieldForAFixedTuple:
         """:meth:`Lens.index`: element ``i`` of a tuple focus."""
-        return Focus(self.obj, self.lens.index(i))
+        lens: Any = self.lens
+        return Focus(self.obj, lens.index(i))
 
     def field[B](self, f: Callable[[A], B]) -> Focus[S, B]:
         """:meth:`Lens.field`: what ``f`` reads, recorded at build time."""

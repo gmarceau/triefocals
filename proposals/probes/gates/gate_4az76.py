@@ -28,7 +28,7 @@ expect("E1b None level, union form picks Rec", lambda: tf.set_(Map(b=None), (at[
 expect("E2 record without defaults refuses", lambda: tf.set_(Map(), (at[Map[str, Strict]] / "b").field(lambda r: r.x), Map(k=2)), KeyError)
 expect("E3 tuple append", lambda: tf.set_(Map(), (at[Map[str, tuple[int, ...]]] / "a").index(0), 9), Map(a=(9,)))
 expect("E3b no padding", lambda: tf.set_(Map(a=(1,)), (at[Map[str, tuple[int, ...]]] / "a").index(3), 9), IndexError)
-expect("E4 fixed tuple refuses", lambda: tf.set_(Map(), (at[Map[str, tuple[int, str]]] / "a").index(0), 1), KeyError)
+expect("E4 fixed tuple refuses", lambda: tf.set_(Map(), (at[Map[str, tuple[int, str]]] / "a").field(lambda t: t[0]), 1), KeyError)  # .index(0): TypeError since 4az.86.18
 expect("E4b tuple[X] at 0 creates", lambda: tf.set_(Map(), (at[Map[str, tuple[int]]] / "a").index(0), 1), Map(a=(1,)))
 expect("E5 Map[int, V] under a form", lambda: tf.set_(Map(), at[Map[str, Map[int, str]]] / "a" / 0, "x"), Map(a=Map({0: "x"})))
 type Recs = Map[str, Rec]

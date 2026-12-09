@@ -74,7 +74,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Hashable
-from typing import TYPE_CHECKING, Any, Final, Never, cast, overload
+from typing import TYPE_CHECKING, Any, Final, Never, cast, final, overload
 
 from immutables import Map
 from pydantic import TypeAdapter
@@ -93,6 +93,29 @@ if TYPE_CHECKING:
     from triefocals._focus import Focus
 
 __all__ = ["Lens", "Traversal"]
+
+
+@final
+class _OnlyAny:
+    """No value has this type, so only an ``Any`` focus matches an overload whose
+    self-type focuses it: the first ``.index`` overload, which keeps
+    ``at().index(-1)`` a ``Lens[Any, Any]`` ahead of the fixed-tuple markers."""
+
+
+@final
+class UseFieldForAFixedTuple:
+    """What ``.index(i)``, ``/ i`` and ``.getitem(i)`` return on a fixed tuple focus
+    (``tuple[int, str]``, lengths 2..8): use ``.field(lambda t: t[i])``.
+
+    It has no operations, so ``.get``/``.set`` on it is a static error. mypy types
+    those steps on a fixed tuple as the join (``object``) while the root keeps its
+    exact type, so a write would be unchecked (soundness-audit S1); ``.field`` types
+    the slot exactly. ``tuple[T, ...]`` and ``tuple[T]`` keep their typed steps.
+
+    Residuals: a fixed tuple longer than 8 keeps the static hole; a write through
+    such a step raises ``TypeError`` whenever the tuple's declared type is known
+    (``at[T]``, a record field), but not under ``at(v)`` on the tuple itself (its
+    form is the bare ``tuple``)."""
 
 _UNSET_EMPTY: Final = (
     "cannot unset the empty path: it is the whole object, not a value stored under "
@@ -443,8 +466,36 @@ class Lens[S, A](_Optic):
     @overload
     def __truediv__[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
     @overload
+    def __truediv__[T1, T2](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def __truediv__[E](self: Lens[S, tuple[E, ...]], i: int) -> Lens[S, E]: ...
-    def __truediv__(self, other: object) -> Lens[S, Any] | Traversal[S, Any]:
+    def __truediv__(self, other: object) -> Lens[S, Any] | Traversal[S, Any] | UseFieldForAFixedTuple:
         """``/`` is the typed operator: it composes an optic or steps into one key.
 
         * ``lens / other`` for a ``Lens`` or ``Traversal`` is ``lens.then(other)``,
@@ -496,8 +547,36 @@ class Lens[S, A](_Optic):
     @overload
     def getitem[K, V](self: Lens[S, Map[K, V]], k: K) -> Lens[S, V]: ...
     @overload
+    def getitem[T1, T2](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def getitem[E](self: Lens[S, tuple[E, ...]], k: int) -> Lens[S, E]: ...
-    def getitem(self, k: Hashable) -> Lens[S, Any]:
+    def getitem(self, k: Hashable) -> Lens[S, Any] | UseFieldForAFixedTuple:
         """Focus item ``k`` of a ``Map[K, V]`` (``k`` a ``K``) or ``tuple[E, ...]``
         (``k`` an ``int``) focus: Python's one ``obj[k]``. The same step as ``/ k``.
 
@@ -526,7 +605,41 @@ class Lens[S, A](_Optic):
         """
         return cast("Lens[S, V]", self._extend(Prop(k)))
 
-    def index[T](self: Lens[S, tuple[T, ...]], i: int) -> Lens[S, T]:
+    @overload
+    def index(self: Lens[S, _OnlyAny], i: int) -> Lens[S, Any]: ...
+    @overload
+    def index[T1](self: Lens[S, tuple[T1]], i: int) -> Lens[S, T1]: ...
+    @overload
+    def index[T1, T2](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Lens[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T](self: Lens[S, tuple[T, ...]], i: int) -> Lens[S, T]: ...
+    def index(self, i: int) -> Lens[S, Any] | UseFieldForAFixedTuple:
         """Focus element ``i`` of a ``tuple[T, ...]`` focus.
 
         One ``Prop(i, seq=True)`` step, typed on a tuple focus only (a hint, like
@@ -537,7 +650,7 @@ class Lens[S, A](_Optic):
         negative index past the start is missing on reads and ``IndexError`` on
         writes.
         """
-        return cast("Lens[S, T]", self._extend(Prop(i, seq=True)))
+        return cast("Lens[S, Any]", self._extend(Prop(i, seq=True)))
 
     def field[B](self, f: Callable[[A], B]) -> Lens[S, B]:
         """Focus what ``f`` reads, recorded from attribute and item access.
@@ -847,8 +960,36 @@ class Traversal[S, A](_Optic):
     @overload
     def __truediv__[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]: ...
     @overload
+    def __truediv__[T1, T2](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def __truediv__[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def __truediv__[E](self: Traversal[S, tuple[E, ...]], i: int) -> Traversal[S, E]: ...
-    def __truediv__(self, other: object) -> Traversal[S, Any]:
+    def __truediv__(self, other: object) -> Traversal[S, Any] | UseFieldForAFixedTuple:
         """``t / other`` composes an optic (``t.then(other)``) or steps into one
         item below every focus (``t.getitem(k)``), like :meth:`Lens.__truediv__`
         (V6 stub). A key that is itself an optic is not supported: it composes.
@@ -865,8 +1006,36 @@ class Traversal[S, A](_Optic):
     @overload
     def getitem[K, V](self: Traversal[S, Map[K, V]], k: K) -> Traversal[S, V]: ...
     @overload
+    def getitem[T1, T2](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def getitem[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], k: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
     def getitem[E](self: Traversal[S, tuple[E, ...]], k: int) -> Traversal[S, E]: ...
-    def getitem(self, k: Hashable) -> Traversal[S, Any]:
+    def getitem(self, k: Hashable) -> Traversal[S, Any] | UseFieldForAFixedTuple:
         """:meth:`Lens.getitem` below every focus."""
         raise NotImplementedError
 
@@ -874,7 +1043,41 @@ class Traversal[S, A](_Optic):
         """:meth:`Lens.key` below every focus. A focus lacking ``k`` is a missing leaf."""
         raise NotImplementedError
 
-    def index[T](self: Traversal[S, tuple[T, ...]], i: int) -> Traversal[S, T]:
+    @overload
+    def index(self: Traversal[S, _OnlyAny], i: int) -> Traversal[S, Any]: ...
+    @overload
+    def index[T1](self: Traversal[S, tuple[T1]], i: int) -> Traversal[S, T1]: ...
+    @overload
+    def index[T1, T2](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T1, T2, T3, T4, T5, T6, T7, T8](  # type: ignore[overload-overlap]
+        self: Traversal[S, tuple[T1, T2, T3, T4, T5, T6, T7, T8]], i: int
+    ) -> UseFieldForAFixedTuple: ...
+    @overload
+    def index[T](self: Traversal[S, tuple[T, ...]], i: int) -> Traversal[S, T]: ...
+    def index(self, i: int) -> Traversal[S, Any] | UseFieldForAFixedTuple:
         """:meth:`Lens.index` below every focus."""
         raise NotImplementedError
 

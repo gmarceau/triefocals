@@ -56,19 +56,19 @@ TO = tuple[int, str | None]
 
 
 def test_fixed_tuple_slot() -> None:
-    assert at[TO].index(1).unset((1, "a")) == (1, None)
-    assert at[TO].index(-1).unset((1, "a")) == (1, None)
-    assert at[TO].index(1).pop((1, "a")) == ("a", (1, None))
+    assert at[TO].field(lambda t: t[1]).unset((1, "a")) == (1, None)
+    assert at[TO].field(lambda t: t[-1]).unset((1, "a")) == (1, None)
+    assert at[TO].field(lambda t: t[1]).pop((1, "a")) == ("a", (1, None))
     with pytest.raises(TypeError, match="int does not admit None"):
-        at[TO].index(0).unset((1, "a"))
+        at[TO].field(lambda t: t[0]).unset((1, "a"))
 
 
 def test_fixed_tuple_index_past_the_form_has_nothing_to_remove() -> None:
     t = (1, "a")
-    assert at[TO].index(5).unset(t) is t
+    assert (at[TO] // "[5]").unset(t) is t
     with pytest.raises(KeyError):
-        at[TO].index(5).pop(t)
-    assert at[TO].index(5).pop(t, default=0) == (0, t)
+        (at[TO] // "[5]").pop(t)
+    assert (at[TO] // "[5]").pop(t, default=0) == (0, t)
 
 
 def test_fixed_tuple_under_a_map_form() -> None:
@@ -95,7 +95,7 @@ def test_slot_already_none_returns_the_input_itself() -> None:
     assert unset(m, "r.x") is m
     assert pop(m, "r.x") == (None, m)
     t = (1, None)
-    assert at[TO].index(1).unset(t) is t
+    assert at[TO].field(lambda t: t[1]).unset(t) is t
 
 
 def test_still_refused() -> None:

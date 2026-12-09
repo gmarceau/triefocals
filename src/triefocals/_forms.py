@@ -487,5 +487,34 @@ def check_removal(container: object, key: Hashable, step: Step, form: object) ->
     raise TypeError(f"cannot remove {key!r} from a {kind}: it has no entries that may vanish")
 
 
+def check_index_write(step: Step, form: object) -> None:
+    """Refuse a write that stores through a typed int item step (``.index(i)``,
+    ``/ i``, ``.getitem(i)``, ``.key(i)``) into a container whose declared type
+    ``form`` is a fixed tuple of length other than 1 (soundness-audit S1,
+    triefocals-4az.86.18): ``TypeError``, decided by type before data.
+
+    mypy types such a step on ``tuple[int, str]`` as the join ``object`` while the
+    root keeps its exact type, so the written value is unchecked. The marker
+    overloads refuse it statically for lengths 2..8; this covers what they can't
+    see (an ``Any``-typed lens, longer tuples) whenever the form is known. Raw-path
+    steps (``//``, ``.path``) return ``Any``, which is honest, and ``.field``
+    subscripts type the slot exactly, so both stay allowed. ``tuple[X]`` has one
+    slot type and stays allowed too."""
+    if type(step) is not Prop or step.raw or step.subscript or step.record:
+        return
+    i = _index(step)
+    if i is None:
+        return
+    m = pick(form, step)
+    fixed = _fixed_tuple(m) if m is not None and m is not AMBIGUOUS else None
+    if fixed is None or len(fixed) == 1:
+        return
+    spelling = f".index({i})" if step.seq else f"/ {i}" if step.unhinted else f".key({i})"
+    raise TypeError(
+        f"cannot write through {spelling} into {_show(m)}: its slots have different types; "
+        f"use .field(lambda t: t[{i}])"
+    )
+
+
 def _show(form: object) -> str:
     return form.__name__ if isinstance(form, type) and not get_args(form) else repr(form)

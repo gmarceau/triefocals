@@ -83,7 +83,7 @@ def test_e3_tuple_append_and_no_padding() -> None:
 
 def test_e4_fixed_tuple_refuses_except_one_element_at_0() -> None:
     with pytest.raises(KeyError):
-        tf.set_(Map(), (at[Map[str, tuple[int, str]]] / "a").index(0), 1)
+        tf.set_(Map(), (at[Map[str, tuple[int, str]]] / "a").field(lambda t: t[0]), 1)
     assert tf.set_(Map(), (at[Map[str, tuple[int]]] / "a").index(0), 1) == Map(a=(1,))
     with pytest.raises(KeyError):
         tf.set_(Map(), (at[Map[str, tuple[int]]] / "a").index(1), 1)

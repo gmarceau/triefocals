@@ -180,6 +180,15 @@ new lens; lenses are immutable, hashable, and equal when their steps are.
 - `.key(k)` focuses a key of a `Map[K, V]` focus (any hashable `k`, including
   an `int`), and `.index(i)` an element of a `tuple[T, ...]` focus. Each is
   typed on its own family only. `.getitem(k)` (and `/ k`, below) takes either.
+  `.index(i)`, `/ i` and `.getitem(i)` need a variadic tuple (or a one-element
+  `tuple[T]`): its elements share one type. A fixed tuple such as
+  `tuple[int, str]` types each slot on its own, so spell its slots
+  `.field(lambda t: t[i])`. On a fixed tuple of length 2 to 8 those steps
+  return `UseFieldForAFixedTuple`, which has no methods, so mypy flags the
+  `.get`/`.set` after them. On a longer one mypy can't tell, and a write through
+  them raises `TypeError` whenever the tuple's declared type is known (`at[T]`,
+  a record field). The one case neither catches is `at(t)` on a fixed tuple
+  longer than 8, since `at(v)` only knows the bare class `tuple`.
 - `.attr(name)` and `.path(p)` take an attribute name or a raw pydash path.
   They are untyped: the focus becomes `Any`, and the source too
   (`Lens[Any, Any]`), since nothing checks what a write through them stores.
@@ -745,7 +754,7 @@ from immutables import Map
 
 from triefocals import at, set_, update
 
-scores = (10, 20)
+scores: tuple[int, ...] = (10, 20)
 assert at(scores).index(1).update(lambda n: n + 1) == (10, 21)
 
 xs = [Map(count=1), Map(count=2)]

@@ -39,6 +39,11 @@ Write semantics, all ops:
   judged only when its form is known (triefocals-4az.86.20). A fixed tuple slot or a
   record field whose declared type admits ``None`` gets ``None`` instead of losing
   the entry (triefocals-4az.86.30).
+* A storing write (``ctx.create``) through a typed int item step (``.index(i)``,
+  ``/ i``, ``.getitem(i)``) into a container declared as a fixed tuple raises
+  ``TypeError`` before looking at the data (:func:`_forms.check_index_write`,
+  triefocals-4az.86.18): its result would claim a type the written value was never
+  checked against. Raw steps and ``.field`` subscripts stay allowed.
 """
 
 from collections.abc import Callable, Hashable, Iterator
@@ -164,6 +169,9 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: objec
     if not steps:
         return leaf(obj, None, None)
     forms = declared_forms(form, steps)
+    if ctx.create:  # a storing write: refuse typed index steps into a fixed tuple (S1)
+        for step, cform in zip(steps, (form, *forms)):
+            _forms.check_index_write(step, cform)
     if all(type(s) is Prop or type(s) is Custom for s in steps):
         return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx, (form, *forms))
     return _over(steps, 0, obj, None, None, leaf, ctx, forms, form)
