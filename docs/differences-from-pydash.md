@@ -389,13 +389,15 @@ shifts in argument order, and a parent removed with its child. Each path
 follows `unset`'s rules, so the differences above apply per path: writes go to
 the slot the read hit (section 5), a record field can't be removed and the
 empty path raises (sections 6 and 7). `omit_by` takes only a callable
-(`TypeError` otherwise): pass paths to `omit`.
+(`TypeError` otherwise): pass paths to `omit`. And `omit_by` takes only an
+`immutables.Map`, a `list` or a `tuple`: a `dict` or `TypedDict` raises
+`TypeError` (statically too), where pydash returns a new `dict`.
 
 A namedtuple is a record, not a sequence: where pydash gives a `dict` of its
 indices (`omit(NT(1, 2), "a") == {0: 1, 1: 2}`), `omit` follows `unset` (a
 field raises `TypeError`, a missing path gives `obj` itself) and `omit_by`
 raises `TypeError`. `omit_by` also raises `TypeError` on any other value with no
-removable entries (a dataclass, `None`, a `str`), where pydash returns `{}`
+entries to drop (a dataclass, `None`, a `str`), where pydash returns `{}`
 (for a `str`, a `dict` of the remaining characters by index).
 
 ```python
@@ -421,9 +423,11 @@ assert omit(m, "b") is m  # pydash: a new dict
 nt = NT(1, 2)
 assert omit(nt, "z") is nt  # pydash: {0: 1, 1: 2}
 with pytest.raises(TypeError):
-    omit_by(nt, lambda v: v == 1)  # pydash: {1: 2}
+    omit_by(nt, lambda v: v == 1)  # type: ignore[call-overload]  # pydash: {1: 2}
 with pytest.raises(TypeError):
-    omit_by(None, lambda v: v == 1)  # pydash: {}
+    omit_by(None, lambda v: v == 1)  # type: ignore[call-overload]  # pydash: {}
+with pytest.raises(TypeError):
+    omit_by({"a": 1}, lambda v: v == 1)  # type: ignore[call-overload]  # pydash: {}
 ```
 
 ## 13. Smaller differences at the edges

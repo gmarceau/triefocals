@@ -346,12 +346,12 @@ def _keys_of(s: Any) -> list[Any]:
 
 
 @given(
-    containers().filter(lambda s: isinstance(s, (Map, dict)) or is_seq(s)),
+    containers().filter(lambda s: isinstance(s, Map) or is_seq(s)),  # omit_by's domain
     st.sets(st.sampled_from(KEY_ALPHABET)),
 )
 @example(Map({"0": 1, 0: 2}), {"0"})  # '0' vs 0: only the str key goes
 @example(Map({"0": 1, 0: 2}), {0})
-@example({"0": 1, 0: 2, "a": 3}, {"0", 0})
+@example(Map({"0": 1, 0: 2, "a": 3}), {"0", 0})
 @example((1, "x", 3), {0, "1"})
 def test_omit_by_is_omit_of_flagged_keys(s: Any, drop: set[Token]) -> None:
     def by_key(v: object, k: object) -> bool:

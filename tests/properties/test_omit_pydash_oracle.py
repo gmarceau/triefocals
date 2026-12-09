@@ -4,7 +4,8 @@ Data is plain dict/list (``plain_containers``), so the result types must match
 pydash's exactly, except for the one documented substitution: where pydash
 returns a ``dict`` of the remaining indices (a top-level sequence with only
 one-token paths, and every ``omit_by`` on a sequence), triefocals returns an
-``immutables.Map``, compared through ``dict(...)``. The same case run on the
+``immutables.Map``, compared through ``dict(...)``. ``omit_by`` refuses a plain
+``dict`` (``TypeError``), so its ``dict`` cases run on the frozen data only. The same case run on the
 frozen data (``Map``/``tuple``) must give the frozen pydash result.
 
 pydash's ``omit`` is one ``unset`` after another on a copy, in argument order.
@@ -17,6 +18,7 @@ import copy
 from typing import Any
 
 import pydash as _pydash
+import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
 from immutables import Map
@@ -119,12 +121,15 @@ def test_omit_by_matches_pydash(data: Any, drop: set[Token]) -> None:
 
     for pred in (by_key, by_value):
         theirs = pydash.omit_by(copy.deepcopy(data), pred)
-        ours, frozen = tf.omit_by(data, pred), tf.omit_by(freeze(data), pred)
+        frozen_in = freeze(data)
+        frozen = tf.omit_by(frozen_in, pred)
+        assert strict_eq(frozen, freeze(theirs))
         if isinstance(data, list):
+            ours = tf.omit_by(data, pred)
             assert isinstance(ours, Map) and strict_eq(dict(ours), theirs)
-            assert strict_eq(frozen, freeze(theirs))
         else:
-            assert strict_eq(ours, theirs)
-            assert strict_eq(frozen, freeze(theirs))
+            # a dict is refused (Map, list and tuple only: triefocals-4az.86.29)
+            with pytest.raises(TypeError, match="omit_by needs a Map"):
+                tf.omit_by(data, pred)
             if len(theirs) == len(data):
-                assert ours is data
+                assert frozen is frozen_in

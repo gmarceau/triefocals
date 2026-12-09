@@ -92,34 +92,29 @@ def omit_by[K, V](obj: immutables.Map[K, V], predicate: Callable[[V], object]) -
 def omit_by[K, V](
     obj: immutables.Map[K, V], predicate: Callable[[V, K], object]
 ) -> immutables.Map[K, V]: ...
-@overload
-def omit_by[K, V](obj: dict[K, V], predicate: Callable[[V], object]) -> dict[K, V]: ...
-@overload
-def omit_by[K, V](obj: dict[K, V], predicate: Callable[[V, K], object]) -> dict[K, V]: ...
-@overload
-def omit_by[S](obj: S, predicate: Callable[..., object]) -> S: ...
 def omit_by(obj: object, predicate: Callable[..., object]) -> object:
     """A copy of ``obj`` without the top-level entries where ``predicate`` is truthy.
 
     pydash ``omit_by``. ``predicate`` is called by arity, ``predicate(value)`` or
-    ``predicate(value, key)`` (pydash order: value first). A ``Map`` gives a
-    ``Map`` and a ``dict`` a ``dict`` (its type kept), rebuilt once, and ``obj``
-    itself when nothing is dropped. A ``list``/``tuple`` gives, like pydash's dict
-    of the remaining indices, an ``immutables.Map`` of them (``omit_by([1, "x",
-    3], is_int) == Map({1: "x"})``). A record (namedtuple, dataclass) has no
-    removable fields: ``TypeError``, as for any value with no entries (``None``,
-    a ``str``), where pydash returns a dict (``{}``, or a namedtuple's or a
-    ``str``'s remaining indices). Unlike pydash, ``predicate`` must be callable
-    (``TypeError`` otherwise): pass paths to :func:`omit`.
+    ``predicate(value, key)`` (pydash order: value first). ``obj`` must be an
+    ``immutables.Map``, a ``list`` or a ``tuple``. A ``Map`` gives a ``Map``,
+    rebuilt once, and ``obj`` itself when nothing is dropped. A ``list``/``tuple``
+    gives, like pydash's dict of the remaining indices, an ``immutables.Map`` of
+    them (``omit_by([1, "x", 3], is_int) == Map({1: "x"})``). Anything else
+    raises ``TypeError``: a ``dict`` or ``TypedDict`` (triefocals values are
+    persistent), a record (namedtuple, dataclass: it has no entries to drop),
+    ``None`` or a ``str``, where pydash returns a dict. Unlike pydash,
+    ``predicate`` must be callable (``TypeError`` otherwise): pass paths to
+    :func:`omit`.
 
     >>> omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int))
     immutables.Map({'b': '2'})
     """
     if not callable(predicate):
         raise TypeError(f"omit_by needs a callable predicate, got {predicate!r}; use omit for paths")
+    if not isinstance(obj, immutables.Map) and not _plain_sequence(obj):
+        raise TypeError(f"omit_by needs a Map, a list or a tuple, got {type(obj).__name__}")
     argcount = _getargcount(predicate, maxargs=2)
-    if _is_namedtuple(obj):
-        raise TypeError(f"omit_by can't remove fields from a {type(obj).__name__} record")
     if _plain_sequence(obj):
         return immutables.Map(
             (i, v) for i, v in enumerate(obj) if not _callit(predicate, v, i, argcount=argcount)

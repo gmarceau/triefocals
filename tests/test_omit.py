@@ -168,9 +168,6 @@ def test_omit_by() -> None:
     assert tf.omit_by(m, lambda v: isinstance(v, int)) == Map(b="2")
     assert tf.omit_by(m, lambda v, k: k == "a") == Map(b="2", c=3)
     assert tf.omit_by(m, lambda v: False) is m
-    d = {"a": 1, "b": 2}
-    assert tf.omit_by(d, lambda v: v > 1) == {"a": 1}
-    assert d == {"a": 1, "b": 2}
     assert tf.omit_by([1, "x", 3], lambda v: isinstance(v, int)) == Map({1: "x"})
     assert tf.omit_by((1, 2, 3), lambda v, i: i == 0) == Map({1: 2, 2: 3})
 
@@ -189,40 +186,47 @@ def test_omit_by_static_types() -> None:
 
 
 def test_omit_by_nothing_flagged_identity() -> None:
-    d = {"a": 1, "b": 2}
-    assert tf.omit_by(d, lambda v: False) is d  # a Map or dict may come back as obj itself
+    m = Map(a=1, b=2)
+    assert tf.omit_by(m, lambda v: False) is m  # a Map may come back as obj itself
     for seq in ([1, 2], (1, 2)):
         out = tf.omit_by(seq, lambda v: False)
-        assert out == Map({0: 1, 1: 2}) and out is not seq  # a list/tuple never does
+        assert isinstance(out, Map) and out == Map({0: 1, 1: 2})  # a list/tuple never does
 
 
 def test_omit_by_predicate_raising_propagates() -> None:
     def boom(v: object) -> bool:
         raise ValueError("boom")
 
-    for obj in (Map(a=1), {"a": 1}, [1], (1,)):
-        with pytest.raises(ValueError, match="boom"):
-            tf.omit_by(obj, boom)
+    with pytest.raises(ValueError, match="boom"):
+        tf.omit_by(Map(a=1), boom)
+    with pytest.raises(ValueError, match="boom"):
+        tf.omit_by([1], boom)
+    with pytest.raises(ValueError, match="boom"):
+        tf.omit_by((1,), boom)
 
 
 def test_omit_by_namedtuple_raises() -> None:
     # a record, not a sequence (triefocals-5l3.17); pydash gives {1: 2}
     with pytest.raises(TypeError):
-        tf.omit_by(P(1, 2), lambda v: v == 1)
+        tf.omit_by(P(1, 2), lambda v: v == 1)  # statically a tuple: only the runtime refuses
 
 
-def test_omit_by_dict_subclass_kept() -> None:
-    out = tf.omit_by(OrderedDict(a=1, b=2, c=3), lambda v: v == 2)
-    assert type(out) is OrderedDict and list(out.items()) == [("a", 1), ("c", 3)]
+@pytest.mark.parametrize("obj", [{"a": 1, "b": 2}, OrderedDict(a=1), {}])
+def test_omit_by_dict_raises(obj: dict[str, int]) -> None:
+    # Map, list and tuple only (triefocals-4az.86.29); pydash gives a dict
+    with pytest.raises(TypeError, match="omit_by needs a Map, a list or a tuple, got"):
+        tf.omit_by(obj, lambda v: v == 1)  # type: ignore[call-overload]
+    with pytest.raises(TypeError):  # type before data: nothing flagged still refuses
+        tf.omit_by(obj, lambda v: False)  # type: ignore[call-overload]
 
 
 def test_omit_by_three_arg_predicate_raises_as_pydash() -> None:
     with pytest.raises(TypeError):
-        tf.omit_by({"a": 1}, lambda v, k, o: True)
+        tf.omit_by(Map(a=1), lambda v, k, o: True)  # type: ignore[arg-type, misc]
 
 
 @pytest.mark.parametrize("obj", [D(1), "abc", None])
 def test_omit_by_non_container_raises(obj: object) -> None:
     # pydash returns {} here (divergence filed as a docs bead off triefocals-5l3.13)
-    with pytest.raises(TypeError, match="cannot iterate the entries of"):
-        tf.omit_by(obj, lambda v: True)
+    with pytest.raises(TypeError, match="omit_by needs a Map, a list or a tuple, got"):
+        tf.omit_by(obj, lambda v: True)  # type: ignore[call-overload]
