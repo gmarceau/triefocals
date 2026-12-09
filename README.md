@@ -241,7 +241,8 @@ with `KeyError`, and so does a union the next step can't pick one member of
 a key, a `tuple` for an index, padded with `None`), checked against the
 declared type first: a disagreement is a `TypeError`. Without a declared type
 (`at()`, below `Any`, after `Lens.of`), a key step creates a `Map()`, an index
-step a `tuple`, and an attribute step refuses with `KeyError`.
+step a `tuple`, and an attribute step or a `.field` subscript refuses with
+`KeyError`.
 
 ```python
 from dataclasses import dataclass, field
@@ -297,8 +298,11 @@ something that isn't an `Inventory`.
 dataclasses, namedtuples, pydantic models and anything else with
 `__replace__`. An `int` subscript records an index, any other subscript a key.
 Under `at[T]` a missing parent is created as declared, so `r.slots[0]` on a
-`Map[int, str]` field creates a `Map`; without a declared type it creates a
-`tuple` (use `.key(0)` for a `Map[int, V]`). The
+`Map[int, str]` field creates a `Map`. Without a declared type (`at(v)`, which
+keeps only `type(v)`, or below `Any`) a subscript, like an attribute, refuses to
+create a missing parent with `KeyError`: `m["a"]` could be a `dict`, a `list` or
+a fixed tuple as well as a `Map`. Spell the step `/ k`, `.key(k)` or `.index(i)`
+to create a `Map` or a `tuple` there. The
 function may only read: a call, an operator, a comparison, `len`, `bool`,
 `str` and so on raise `FieldRecordError` as soon as the lens is built.
 

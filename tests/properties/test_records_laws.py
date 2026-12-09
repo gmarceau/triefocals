@@ -16,6 +16,11 @@ Each path is spelled two ways and both must behave alike:
   ``.attr`` builds), ``x[k]`` into ``Prop(k)`` (``.key``) and ``x[i]`` with an int
   into ``Prop(i, seq=True)`` (``.index``), so the two lenses are equal.
 
+They differ in one way: a ``.field`` subscript, like an attribute, creates a
+missing parent only from a type form, and these lenses have none (``at()``), so
+where the chain lens creates a level (two absent tokens) the ``.field`` lens
+raises ``KeyError`` (soundness-audit S3, triefocals-4az.86.21).
+
 Laws: PT-L1 (get-set identity, set-get, set-set), PT-L2 (update = set after
 get, ``default=`` on a missing leaf, has), PT-L3 (unset through a record into
 a removable slot), and PT-L4 restricted to records (the input is never
@@ -39,7 +44,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from hypothesis import assume, given
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 from immutables import Map
 
@@ -130,6 +135,17 @@ def both_lenses(s: object, toks: list[Token]) -> list[Lens[Any, Any]]:
     return [chain_lens(s, toks), field_lens(s, toks)]
 
 
+def writing_lenses(s: object, toks: list[Token], n_absent: int) -> list[Lens[Any, Any]]:
+    """The lenses that can write ``toks``: both, unless a level must be created
+    (``n_absent == 2``), where the ``.field`` lens refuses (checked here) and only
+    the chain lens is returned."""
+    if n_absent < 2:
+        return both_lenses(s, toks)
+    with pytest.raises(KeyError):
+        field_lens(s, toks).set(s, None)
+    return [chain_lens(s, toks)]
+
+
 def _contains_record(x: object) -> bool:
     return is_record(x) or any(_contains_record(c) for _, c in step_choices(x))
 
@@ -207,10 +223,17 @@ def test_attr_chain_equals_field_lens(s: Any, data: st.DataObject) -> None:
 
 @given(record_data(), st.data(), leaves())
 def test_attr_and_field_agree_on_every_op(s: Any, data: st.DataObject, v: Any) -> None:
-    p, _ = data.draw(near_field_paths(s))
+    p, n_absent = data.draw(near_field_paths(s))
     chain, fld = both_lenses(s, p)
     assert chain.has(s) == fld.has(s)
     assert chain.get(s, default="MISSING") == fld.get(s, default="MISSING")
+    if n_absent == 2:  # a level must be created: only the chain lens does it
+        chain.set(s, v)
+        with pytest.raises(KeyError):
+            fld.set(s, v)
+        with pytest.raises(KeyError):
+            fld.update(s, lambda o: o, default=None)
+        return
     assert chain.set(s, v) == fld.set(s, v)
     assert chain.update(s, lambda o: (o, "u"), default=None) == fld.update(
         s, lambda o: (o, "u"), default=None
@@ -231,7 +254,7 @@ def test_get_set_identity(s: Any, data: st.DataObject) -> None:
 @given(record_data(), st.data(), leaves())
 def test_set_get(s: Any, data: st.DataObject, v: Any) -> None:
     p, n_absent = data.draw(near_field_paths(s))
-    for lens in both_lenses(s, p):
+    for lens in writing_lenses(s, p, n_absent):
         assert lens.has(s) == (n_absent == 0)
         t = lens.set(s, v)
         assert lens.has(t)
@@ -241,8 +264,8 @@ def test_set_get(s: Any, data: st.DataObject, v: Any) -> None:
 @given(record_data(), st.data(), leaves(), leaves())
 def test_set_set(s: Any, data: st.DataObject, v1: Any, v2: Any) -> None:
     assume(v1 != v2)
-    p, _ = data.draw(near_field_paths(s))
-    for lens in both_lenses(s, p):
+    p, n_absent = data.draw(near_field_paths(s))
+    for lens in writing_lenses(s, p, n_absent):
         assert lens.set(lens.set(s, v1), v2) == lens.set(s, v2)
 
 
@@ -267,11 +290,14 @@ def test_update_identity_returns_s(s: Any, data: st.DataObject) -> None:
         assert lens.update(s, lambda o: o) is s
 
 
+# assume(n_absent > 0) keeps ~1 draw in 5; under derandomize the seed alone decides
+# whether the first examples trip the filter health check
+@settings(suppress_health_check=[HealthCheck.filter_too_much])
 @given(record_data(), st.data(), leaves())
 def test_update_missing_leaf_uses_default(s: Any, data: st.DataObject, d: Any) -> None:
     p, n_absent = data.draw(near_field_paths(s))
     assume(n_absent > 0)
-    for lens in both_lenses(s, p):
+    for lens in writing_lenses(s, p, n_absent):
         with pytest.raises(KeyError):
             lens.update(s, lambda o: o)
         assert lens.update(s, lambda o: ("got", o), default=d) == lens.set(s, ("got", d))
@@ -345,11 +371,13 @@ def test_field_build_time_error(fn: Callable[[Any], Any]) -> None:
 
 @pytest.mark.parametrize("rec", [FrozenRec(None, 1), MutRec(None, 1), NTRec(None, 1)])
 def test_none_field_is_created_through(rec: Any) -> None:
-    """A None field is a missing intermediate: set creates a Map below it."""
-    for lens in (at().attr("a").key("x"), at().field(lambda r: r.a["x"])):
-        t = lens.set(rec, 5)
-        assert t == type(rec)(Map(x=5), 1)
-        assert rec.a is None
+    """A None field is a missing intermediate: set creates a Map below it through
+    ``.key``; a ``.field`` subscript, with no type form, refuses (S3)."""
+    t = at().attr("a").key("x").set(rec, 5)
+    assert t == type(rec)(Map(x=5), 1)
+    assert rec.a is None
+    with pytest.raises(KeyError):
+        at().field(lambda r: r.a["x"]).set(rec, 5)
 
 
 # ---- PT-L4 restricted to records: rebuilt, not mutated
@@ -357,12 +385,12 @@ def test_none_field_is_created_through(rec: Any) -> None:
 
 @given(record_data(), st.data(), leaves())
 def test_records_rebuilt_not_mutated(s: Any, data: st.DataObject, v: Any) -> None:
-    p, _ = data.draw(near_field_paths(s))
+    p, n_absent = data.draw(near_field_paths(s))
     on_path = _records_on(s, p)
     before = copy.deepcopy(s)
     fields_before = [(rec, rec.a, rec.b) for _, rec in on_path]
     assume(chain_lens(s, p).get(s, default=object()) is not v)
-    for lens in both_lenses(s, p):
+    for lens in writing_lenses(s, p, n_absent):
         t = lens.set(s, v)
         assert s == before
         for rec, a, b in fields_before:

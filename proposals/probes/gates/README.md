@@ -14,6 +14,7 @@ design and must pass when the bead is done.
 | `triefocals-4az.86.11` untyped writes | — (DList: LC tests + `task check`) | `gate_4az86_11_typing.py` |
 | `triefocals-4az.86.25` pydantic unknown-field writes refuse (except `extra="allow"`) | `uv run python proposals/probes/gates/gate_4az86_25.py` | — |
 | `triefocals-4az.86.20` removal rule (sections A refusals / B write None / C `omit_by`; pass a section letter to run one) | `uv run python proposals/probes/gates/gate_4az86_20.py [A\|B\|C]` | `gate_4az86_20_typing.py` (section C) |
+| `triefocals-4az.86.21` `.field` subscript steps refuse creation without a form (soundness-audit S3) | `uv run python proposals/probes/gates/gate_4az86_21.py` | — |
 | `triefocals-4az.86.22` updater `key`/`parent` typed `Hashable \| None` / `object` (soundness-audit S4) | — (`task check`) | `gate_4az86_22_typing.py` |
 
 Run from the repo root (the runtime gates import `_gate` from this directory, so run

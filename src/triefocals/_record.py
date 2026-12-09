@@ -8,11 +8,15 @@ one more step:
 * ``x.name`` -> ``Prop("name", record=True)`` (written via ``copy.replace`` on
   records, see ``_containers.store``; a missing parent can't be created, so a
   write through it raises ``KeyError``);
-* ``x[k]`` with an ``int`` ``k`` (not ``bool``) -> ``Prop(k, seq=True)``: an index,
-  so a missing parent is created as a tuple and repr prints ``[k]``. On a
-  ``Map[int, V]`` whose holder may be missing, use ``.key(k)`` instead;
-* ``x[k]`` with any other hashable ``k`` -> ``Prop(k)``; an unhashable ``k`` or a
-  slice -> :class:`FieldRecordError`.
+* ``x[k]`` with an ``int`` ``k`` (not ``bool``) -> ``Prop(k, seq=True,
+  subscript=True)``: an index, so repr prints ``[k]``;
+* ``x[k]`` with any other hashable ``k`` -> ``Prop(k, subscript=True)``; an
+  unhashable ``k`` or a slice -> :class:`FieldRecordError`.
+
+A subscript doesn't say whether its parent is a ``Map``, a ``dict``, a ``list`` or
+a fixed tuple, so, like an attribute, a missing (or ``None``) parent is created only
+from a type form (``at[T]``) and is a ``KeyError`` without one (soundness-audit S3);
+``/ k``, ``.key`` and ``.index`` create it as before.
 
 Every other protocol raises :class:`FieldRecordError` at build time: calls,
 arithmetic and bitwise operators (normal, reflected and in-place), comparisons,
@@ -88,7 +92,7 @@ class _Recorder:
                 f".field() keys must be hashable; got {key!r} on {_describe(self._tf_steps)}"
             ) from None
         seq = isinstance(key, int) and not isinstance(key, bool)
-        return _Recorder(self._tf_steps + (Prop(key, seq=seq),))
+        return _Recorder(self._tf_steps + (Prop(key, seq=seq, subscript=True),))
 
     def __repr__(self) -> str:
         return f"<.field recorder {_describe(self._tf_steps)}>"

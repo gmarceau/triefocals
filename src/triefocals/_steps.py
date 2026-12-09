@@ -175,6 +175,15 @@ class Prop:
     Excluded from equality and hashing, like ``raw``, so ``at() / "a" ==
     at().key("a")``."""
 
+    subscript: bool = field(default=False, compare=False)
+    """True iff the step is a subscript recorded by ``.field`` (``x[k]``): ``.field``
+    types the whole chain, so its name proves nothing about the parent's class (a
+    ``dict``, a ``list`` or a fixed tuple are as likely as a ``Map``). Like a
+    ``record`` step, :meth:`empty` is ``MISSING``: without a form a write through a
+    missing (or ``None``) parent raises ``KeyError``; with one (``at[T]``) the parent
+    is created from it (soundness-audit S3). Excluded from equality and hashing, like
+    ``raw``, so repr is unchanged."""
+
     transparent: ClassVar[bool] = False
 
     def focus(self, obj: object) -> Iterator[object]:
@@ -207,9 +216,10 @@ class Prop:
         return _containers.delete(parent, _containers.resolve_key(parent, self.key))
 
     def empty(self) -> object:
-        """``MISSING`` for a ``record`` step (it can't create its parent), else
-        ``_containers.empty(seq)``: ``()`` if ``seq`` else ``immutables.Map()``."""
-        if self.record:
+        """``MISSING`` for a ``record`` or ``subscript`` step (it can't create its
+        parent), else ``_containers.empty(seq)``: ``()`` if ``seq`` else
+        ``immutables.Map()``."""
+        if self.record or self.subscript:
             return MISSING
         return _containers.empty(self.seq)
 
