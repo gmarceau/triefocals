@@ -134,7 +134,7 @@ def test_writes_return_the_new_root() -> None:
 
 
 def test_update_by_arity() -> None:
-    assert (LEG.update(lambda t, k: dataclasses.replace(t, total=ord(k))) == Map({"A": Map({"B": Totals(ord("B"), 1)})}))
+    assert (LEG.update(lambda t, k: dataclasses.replace(t, total=ord(str(k)))) == Map({"A": Map({"B": Totals(ord("B"), 1)})}))
     seen: list[Any] = []
 
     def spy(t: Totals, k: Any, p: Any) -> Totals:
