@@ -448,7 +448,7 @@ def check_removal(container: object, key: Hashable, step: Step, form: object) ->
     if m is AMBIGUOUS:
         m = None
     cls = _origin_class(m) if m is not None else None
-    if cls is not None and typing.is_typeddict(cls):
+    if cls is not None and is_typeddict(cls):
         raise TypeError(
             f"cannot remove key {key!r} from TypedDict {cls.__qualname__}: a TypedDict never "
             "loses a key; use Map[K, V] or a dataclass with an optional field"

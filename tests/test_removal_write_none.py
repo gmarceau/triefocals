@@ -6,11 +6,13 @@ loses an entry: when the slot's declared type admits None (``_forms.admits_none_
 """
 
 import dataclasses
+import typing
 from collections import namedtuple
 from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeVar
 
 import pydantic
 import pytest
+import typing_extensions
 from immutables import Map
 
 from triefocals import at, omit, pop, unset
@@ -115,3 +117,19 @@ def test_missing_intermediate_record_form_is_a_noop() -> None:
 
     h = Holder()
     assert unset(h, "r.x") is h
+
+
+class _TypingTD(typing.TypedDict):
+    a: int | None
+
+
+class _ExtTD(typing_extensions.TypedDict):
+    a: int | None
+
+
+@pytest.mark.parametrize("td", [_TypingTD, _ExtTD])
+def test_typeddict_never_loses_a_key(td: Any) -> None:
+    """Even a key admitting None: a TypedDict, from typing or typing_extensions,
+    refuses with its own message."""
+    with pytest.raises(TypeError, match="never loses a key"):
+        (at[td] / "a").unset({"a": 1})
