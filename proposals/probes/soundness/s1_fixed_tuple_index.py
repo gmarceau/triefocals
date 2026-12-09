@@ -1,5 +1,7 @@
 """S1: ``.index(i)`` / ``/ i`` / ``.getitem(i)`` on a *fixed* tuple focus.
 
+CLOSED by triefocals-4az.86.18 (43944ce): see tests/test_fixed_tuple_index.py.
+
 mypy binds the self-type ``Lens[S, tuple[T, ...]]`` to a ``tuple[int, str]`` focus
 with ``T = object`` (the join), ignoring ``Lens``'s invariance in ``A`` (see
 ``s1_mypy_selftype.py``), while ``S`` stays exact. So any value can be written into

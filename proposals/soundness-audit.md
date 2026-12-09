@@ -54,7 +54,7 @@ The severity column uses three levels:
 
 | # | Finding | Severity | Recommendation |
 |---|---|---|---|
-| S1 | `.index` / `/ i` / `.getitem(i)` on a fixed tuple widen the focus to the join (`object`) and keep `S` | **typed** (`at(v)`, `at[T]`, `at[T](v)`) | sentinel-first marker overloads (probed, viable), a runtime refusal under a known form, and a mypy upstream report |
+| S1 | `.index` / `/ i` / `.getitem(i)` on a fixed tuple widen the focus to the join (`object`) and keep `S` | **typed** (`at(v)`, `at[T]`, `at[T](v)`) | sentinel-first marker overloads (probed, viable), a runtime refusal under a known form, and a mypy upstream report. **Closed** by triefocals-4az.86.18 (43944ce); residual: `at(v)` on a fixed tuple longer than 8 |
 | S2 | Removal ops keep `S` where removal changes the type: fixed tuples and `TypedDict` required keys | **typed** | raw `unset`/`omit` and the `omit_by` fallback return `Any`; `Lens`/`Focus` `unset`/`pop` refuse under a known form |
 | S3 | `at(v)` erases type arguments; `.field` subscripts then create `Map()`/`()` where `dict`/`list`/a fixed tuple is declared | **typed** | `.field`-recorded subscript steps are un-hinted for creation: no form means `KeyError` (absorbs 86.13 (2)) |
 | S4 | Updater `key`/`parent` are typed `Any`, so `lambda v, k: k` writes the key and claims `S` | **typed** | type them `Hashable \| None` / `object` (1 test line breaks) |
@@ -84,6 +84,8 @@ These were checked and are sound, with no finding (`sound_checks.py`):
 ---
 
 ## S1. Fixed tuples through `.index`, `/ i` and `.getitem(i)`
+
+**Closed** by triefocals-4az.86.18 (commit 43944ce); tested in `tests/test_fixed_tuple_index.py`. Residual: `at(v)` on a fixed tuple longer than 8.
 
 **What.** The tuple builders are self-typed `self: Lens[S, tuple[T, ...]]`. On a
 `tuple[int, str]` focus, mypy binds `T = object` (the join) and accepts the call,
