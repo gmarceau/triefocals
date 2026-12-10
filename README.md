@@ -582,31 +582,11 @@ neighbors, which are libraries that solve a similar problem in their own way.
 
 ## About
 
-<!-- AUTHOR (review triefocals-9uv.17): this section speaks in your first
-person and was drafted from the epic's "author's story" before the opening
-(bead triefocals-9uv.22) existed. Check it against the opening, so the two
-agree without repeating each other. What to say about your advisers and the
-Shopping Cart paper is yours to add, here or in the opening. -->
-
-I come from Emacs Lisp, OCaml, and Racket, where a write that returns a new
-value is the ordinary kind. I wrote triefocals to have that in Python without
-leaving behind what Python does well. pydash already had the right interface
-for reaching into nested data, `immutables` already had the right map, and
-mypy turned out to be able to check a path. What was missing was the piece
-that joins them.
-
-So triefocals owes nearly everything to others. The paths and the function
-names are pydash's. The persistent map is `immutables.Map`. The lenses and
-their laws come from the Racket and Haskell libraries, and from the papers
-listed above. The way it fits the language, with `/`, subscripts, and
-`copy.replace`, I learned from *Fluent Python* and the Zen of Python. Even the
-name is two debts: `Map` is a trie, and a lens is something to look through.
-
-**Status.** triefocals is at version 0.1.0, and it is young. The interface may
-still change from one version to the next. It installs from GitHub, and it
-needs CPython 3.13 or later. The code is checked by mypy under `--strict`, and
-every example in this README and in the guide runs as a test. Traversals,
-which focus on many spots at once, are planned.
+<!-- AUTHOR: the About section (bead triefocals-9uv.22), in the first person,
+written with the opening so the two agree without repeating each other. The
+previous draft, including its Status paragraph (version 0.1.0, CPython 3.13+,
+mypy --strict, tested examples, traversals planned), is in git history at
+commit 397626f. -->
 
 ## Contributing
 
