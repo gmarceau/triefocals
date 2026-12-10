@@ -185,7 +185,7 @@ A `Map[K, V]` field in lax mode accepts:
 - a `dict`, which is converted to a `Map`.
 
 Either way, each key is then validated as a `K` and each value as a `V`, in
-lax mode too: the values are converted exactly as they would be for a
+lax mode too. The values are converted exactly as they would be for a
 `dict[K, V]` field: `"3"` becomes `3`, and `"many"` is an error.
 
 ```python

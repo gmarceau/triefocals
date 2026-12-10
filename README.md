@@ -20,7 +20,7 @@ Requires Python 3.13 or later, on CPython.
 ## Contents
 
 - [Cheat sheet](#cheat-sheet): ten short tested examples.
-- [User guide](#user-guide), meant to be read this order, after reading this readme:
+- [User guide](#user-guide), meant to be read in this order, after reading this readme:
   1. [Persistent data](docs/guide/01-persistent-data.md)
   2. [Paths](docs/guide/02-paths.md)
   3. [Lenses](docs/guide/03-lenses.md)
@@ -392,10 +392,8 @@ and `update` raise `KeyError` unless you pass a default, a missing level is
 created as a `Map` or a `tuple`, and `unset` returns the new value and
 [refuses a plain `dict`](docs/sharp-edges.md#removing-an-entry-that-cannot-vanish).
 
-That is not the whole list.
-
-See [Differences from pydash](docs/differences-from-pydash.md), which has
-thirteen numbered sections, each with a tested example.
+There are more. See [Differences from pydash](docs/differences-from-pydash.md),
+which has thirteen numbered sections, each with a tested example.
 
 ## User guide
 
@@ -588,9 +586,9 @@ neighbors, which are libraries that solve a similar problem in their own way.
   new in Python 3.13: one protocol for a changed copy of a record, which is
   how triefocals writes dataclasses, pydantic models, and anything else with
   `__replace__`.
-- [Plumbum](https://plumbum.readthedocs.io/en/latest/) is the library to
-  reach for in place of a bash script: its motto is "Never write shell
-  scripts again", and commands, pipes, and redirections are Python
+- [Plumbum](https://plumbum.readthedocs.io/en/latest/) lets you write in
+  Python what you would otherwise write as a bash script: its motto is
+  "Never write shell scripts again", and commands, pipes, and redirections are Python
   expressions. It also has a toolkit for command-line applications, which
   takes the place of `argparse`. triefocals owes it both path operators:
   `/`, which `pathlib` has as well but which came here by way of Plumbum,

@@ -48,7 +48,7 @@ assert get(m, at / ("A", "B")) == 1  # the one key ("A", "B")
 ```
 
 mypy does the refusing here. At runtime a bare tuple still reads as one key,
-as it does in pydash, so run mypy to get the benefit. See
+as it does in pydash, so the refusal happens only when you run mypy. See
 [Raw paths and data keys](guide/02-paths.md#raw-paths-and-data-keys).
 
 ### A missing path, without a default
@@ -154,9 +154,9 @@ mypy catches it on tuples of two to eight slots, and a write raises
 
 The function given to `.field` may only read attributes and subscripts. A
 call, a computation, or a comparison raises `FieldRecordError` as soon as the
-lens is built. The function runs once, at that moment, on a stand-in object
-that notes where the focus is, so what it returns has to be a spot a write can
-go to. `i.name.upper()` is a new string, not a spot inside the `Item`. Do the
+lens is built. The function runs once, at that moment, on a stand-in object,
+a *proxy*, that notes where the focus is, so what it returns has to be a spot
+a write can go to. `i.name.upper()` is a new string, not a spot inside the `Item`. Do the
 computing in the function you give `update`, as the end of the example does.
 
 ```python

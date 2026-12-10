@@ -5,7 +5,7 @@ call: `merge` folds nested values into another, and `omit` removes several
 paths. Here both are *persistent* (functional-style): each returns a new
 value, and the one you passed in stays as it was. Beyond the two plain calls,
 you can decide what happens where both sides hold a value, merge at one spot
-inside a value, and remove entries by a test instead of by path. It assumes
+inside a value, and remove entries by a test instead of by path. The page assumes
 [Paths](02-paths.md), and
 [Updating a value where it lives](04-focus.md) for the section on `Focus.merge`.
 
@@ -77,7 +77,7 @@ for what that means for a rule you meant for every incoming value.
 ## Merging at a focus
 
 `at(v)` starts a `Focus`, which is a lens that already holds the value `v`.
-Its *focus* is the spot it points at in `v`. A `Focus` merges at its location,
+Its *focus* is the spot it points at in `v`. A `Focus` merges at its focus,
 without wrapping the source in a `Map` for every level above it:
 `(at(v) / "a" / "b").merge(src)` is `merge(v, Map(a=Map(b=src)))`. The sources
 are typed as the focus.

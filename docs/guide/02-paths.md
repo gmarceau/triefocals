@@ -5,7 +5,7 @@ This page covers the functions that take a path: `get`, `has`, `set_`,
 inside nested data in one call, and by the end of the page you can say what
 each call returns and when it raises. Its last section,
 [A path written as code](#a-path-written-as-code-field), shows `.field`,
-which takes a path as a function so that mypy can check it. It assumes [Persistent data](01-persistent-data.md), and that
+which takes a path as a function so that mypy can check it. The page assumes [Persistent data](01-persistent-data.md), and that
 you have met pydash's `get` and `set_`.
 
 A *raw path* is a pydash path: a string such as
@@ -343,7 +343,7 @@ The details:
 whether `d` is a `dict[str, float]` that may lose a key or a `TypedDict` that
 may not. There are two fixes. Say what the `dict` is, with `at[T] // path` in
 place of the raw path. Or keep the data in a `Map`, which always allows
-removal, and is where persistent data is at its best.
+removal.
 
 ```python
 import pytest

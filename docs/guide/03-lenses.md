@@ -72,8 +72,8 @@ namedtuple, a pydantic model.
 - `.field(lambda x: ...)` focuses what the function reads: a chain of
   attribute accesses and subscripts, such as `c.items[0].price`. It is the
   step for a record, and the focus type is the function's return type. The
-  function is called once, when the lens is built, on a stand-in object and
-  never on your data. That is *proxy recording*, and
+  function is called once, when the lens is built, on a stand-in object, a
+  *proxy*, and never on your data. That is *proxy recording*, and
   [Paths, "A path written as code"](02-paths.md#a-path-written-as-code-field)
   says exactly what the function may do.
 - `.key(k)` focuses a key of a `Map[K, V]` focus, for any hashable `k`, an
@@ -249,11 +249,9 @@ with a raw path keeps it. For a typed result, spell the path with typed steps:
 
 ## Inline paths: `/` and `//`
 
-`/` and `//` are operators that spell a path inline.
-
 `/` is the typed one. With a lens on the right it composes: `a / b` is
-`a.then(b)`. With anything else it steps into one exact item: `a / k` is
-`a.getitem(k)`. That key is never parsed: `a / "x.y"`, `a / "[0]"`, and
+`a.then(b)`. With anything else it steps into one exact item, so `a / k` is
+`a.getitem(k)`. That key is never parsed, and `a / "x.y"`, `a / "[0]"`, and
 `a / 3` are each a single literal key. mypy checks the key against the focus:
 a `K` for a `Map[K, V]` focus, an `int` for a `tuple[E, ...]` focus.
 
