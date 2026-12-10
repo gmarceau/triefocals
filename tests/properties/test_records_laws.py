@@ -357,7 +357,6 @@ def test_non_field_name_is_missing(rec: Any) -> None:
         lambda x: x.a(),
         lambda x: x.a == 1,
         lambda x: x[1:2],
-        lambda x: x,
         lambda x: 3,
     ],
 )

@@ -46,35 +46,51 @@ def omit[T](obj: list[T] | tuple[T, ...], *paths: OmitArg) -> Any: ...
 @overload
 def omit[S](obj: S, *paths: PathLike | tuple[Any, ...] | Lens[S, Any] | Traversal[S, Any]) -> S: ...
 def omit(obj: object, *paths: OmitArg) -> object:
-    """A copy of ``obj`` without the given paths (pydash ``omit``).
+    """Remove several paths at once and return the new object.
 
-    A left fold of :func:`~triefocals.unset` over the paths, in argument order,
-    as pydash does on its copy. Each path is anything ``unset`` takes (raw path,
-    lens, or a traversal once V6 lands) and follows its rules: a missing path is a no-op, writes go
-    to the slot the read hit, the removal rule refuses what may not lose an entry
-    (a ``dict``/``tuple`` with no declared type, a TypedDict, a fixed tuple slot or
-    record field that doesn't admit ``None``; one that does gets ``None``) and the empty path raises (``TypeError``). Untouched subtrees are shared, and the result is
-    ``obj`` itself when nothing was removed. As in pydash, a ``list``/``tuple``
-    *argument* is several paths, flattened one level: ``omit(m, ["a", "c"])``
-    removes ``a`` and ``c``; spell a token path inside it, ``omit(m, [["a", "b"]])``.
+    `omit` is one [`unset`][triefocals.unset] per path, in the order given, so each path
+    follows the rules of `unset`: a path that is missing is skipped, and a container
+    that cannot lose an entry raises `TypeError`. Because the paths are removed one
+    after another, an element removed from a sequence shifts the later ones down before
+    the next path is read.
 
-    Following from the fold: a removed sequence element shifts the later ones
-    down before the next path is read, so ``omit(Map(a=(1, 2, 3, 4)), "a.0",
-    "a.3") == Map(a=(2, 3, 4))`` and a duplicate index removes two elements; a
-    parent and its child together remove the parent.
+    When `obj` itself is a `list` or a `tuple` and every path has one step, the result
+    is a `Map` from each remaining index to its value, where pydash returns a `dict`.
 
-    When ``obj`` itself is a ``list``/``tuple`` and every path is one token,
-    pydash returns a dict of the remaining indices; triefocals returns the
-    persistent analogue, an ``immutables.Map`` (``omit([1, 2, 3, 4], 0, 3) ==
-    Map({1: 2, 2: 3})``), even when nothing is removed. With a deeper path the
-    sequence stays a sequence, hence the ``Any`` return type for a sequence
-    ``obj``; ``obj``'s own type otherwise. A namedtuple is a record, not a
-    sequence: it follows ``unset`` (a field can't be removed), where pydash
-    gives a dict of its indices.
+    Guide: [`omit` and `omit_by`](guide/05-merge-omit.md#omit-and-omit_by).
 
-    >>> omit(Map(a=Map(b=1, c=2), d=3), "a.b", "d")
-    immutables.Map({'a': immutables.Map({'c': 2})})
+    Args:
+        obj: The value to remove from.
+        *paths: Raw paths or lenses. A `list` or a `tuple` here is several paths, as in
+            pydash: `omit(m, ["a", "c"])` removes `a` and `c`. For one path written as a
+            list of keys, nest it: `omit(m, [["a", "b"]])`.
+
+    Returns:
+        The new object, with the type of `obj`; `obj` itself when nothing was removed.
+        For a `list` or a `tuple`, see above: the result is typed `Any`.
+
+    Raises:
+        TypeError: [`unset`][triefocals.unset] refuses one of the removals.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import omit
+
+        user = Map(name="leila", password="hunter2", address=Map(city="Paris", zip="75001"))
+        assert omit(user, "password", "address.zip") == Map(name="leila", address=Map(city="Paris"))
+
+        assert omit(("a", "b", "c", "d"), 0, 3) == Map({1: "b", 2: "c"})
+        ```
     """
+    # A left fold of unset over the flattened paths, as pydash does on its copy. So
+    # omit(Map(a=(1, 2, 3, 4)), "a.0", "a.3") == Map(a=(2, 3, 4)), a duplicate index
+    # removes two elements, and a parent and its child together remove the parent.
+    # The top-level sequence case returns a Map even when nothing is removed; with a
+    # deeper path the sequence stays a sequence, hence the Any return type. A
+    # namedtuple is a record, not a sequence: it follows unset (a field can't be
+    # removed), where pydash gives a dict of its indices.
     flat = [q for p in paths for q in (p if isinstance(p, (list, tuple)) else (p,))]
     if _plain_sequence(obj) and all(_one_token(p) for p in flat):
         obj = immutables.Map(enumerate(obj))
@@ -94,23 +110,39 @@ def omit_by[K, V](
     obj: immutables.Map[K, V], predicate: Callable[[V, K], object]
 ) -> immutables.Map[K, V]: ...
 def omit_by(obj: object, predicate: Callable[..., object]) -> object:
-    """A copy of ``obj`` without the top-level entries where ``predicate`` is truthy.
+    """Remove the top-level entries that a function flags, and return the new object.
 
-    pydash ``omit_by``. ``predicate`` is called by arity, ``predicate(value)`` or
-    ``predicate(value, key)`` (pydash order: value first). ``obj`` must be an
-    ``immutables.Map``, a ``list`` or a ``tuple``. A ``Map`` gives a ``Map``,
-    rebuilt once, and ``obj`` itself when nothing is dropped. A ``list``/``tuple``
-    gives, like pydash's dict of the remaining indices, an ``immutables.Map`` of
-    them (``omit_by([1, "x", 3], is_int) == Map({1: "x"})``). Anything else
-    raises ``TypeError``: a ``dict`` or ``TypedDict`` (triefocals values are
-    persistent), a record (namedtuple, dataclass: it has no entries to drop),
-    ``None`` or a ``str``, where pydash returns a dict. Unlike pydash,
-    ``predicate`` must be callable (``TypeError`` otherwise): pass paths to
-    :func:`omit`.
+    Guide: [`omit` and `omit_by`](guide/05-merge-omit.md#omit-and-omit_by).
 
-    >>> omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int))
-    immutables.Map({'b': '2'})
+    Args:
+        obj: A `Map`, a `list`, or a `tuple`.
+        predicate: Called as `predicate(value)`, or as `predicate(value, key)` when it
+            takes two parameters. An entry is removed when the result is truthy.
+
+    Returns:
+        For a `Map`, a `Map` without the flagged entries; `obj` itself when none is
+        flagged. For a `list` or a `tuple`, a `Map` from each remaining index to its
+        value.
+
+    Raises:
+        TypeError: `obj` is something else: a `dict`, a record, a `str`, or `None`. Also
+            raised when `predicate` is not callable: to remove paths, use
+            [`omit`][triefocals.omit].
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import omit_by
+
+        stock = Map(apples=3, pears=0, plums=7)
+        assert omit_by(stock, lambda n: n == 0) == Map(apples=3, plums=7)
+        assert omit_by(stock, lambda n, name: name.startswith("p")) == Map(apples=3)
+        ```
     """
+    # pydash omit_by, value first. A dict or TypedDict is refused because triefocals
+    # values are persistent; a record has no entries to drop. pydash returns a dict in
+    # each of those cases, and accepts a non-callable predicate.
     if not callable(predicate):
         raise TypeError(f"omit_by needs a callable predicate, got {predicate!r}; use omit for paths")
     if not isinstance(obj, immutables.Map) and not _plain_sequence(obj):

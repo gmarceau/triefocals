@@ -58,6 +58,9 @@ def _field_typing() -> None:  # pragma: no cover - mypy only
     # .field keeps typing through chains and from an untyped start
     assert_type(at[User].field(lambda u: u.addr).field(lambda a: a.city), Lens[User, str])
     assert_type(at().field(lambda x: x.anything), Lens[Any, Any])
+    # a function that returns its argument: the same lens, the same types (triefocals-4az.88)
+    assert_type(at[User].field(lambda u: u), Lens[User, User])
+    assert_type(at[User].field(lambda u: u.addr).field(lambda a: a), Lens[User, Addr])
 
     assert_type(apples.set(inv, 3), Inventory)
     assert_type(apples.update(inv, lambda n: n + 1), Inventory)
@@ -279,6 +282,7 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
 
     # -- records: field() is typed; tuples: index() and / are typed
     assert_type(leg.field(lambda t: t.count), Focus[Trips, int])
+    assert_type(leg.field(lambda t: t), Focus[Trips, Totals])
     assert_type(leg.field(lambda t: t.count).update(lambda n: n + 1), Trips)
     pairs: Map[str, tuple[int, ...]] = Map(a=(1, 2, 3))
     assert_type((at(pairs) / "a").index(-1), Focus[Map[str, tuple[int, ...]], int])

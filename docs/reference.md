@@ -5,6 +5,8 @@ Each entry gives the spelling, one line on what it does, and a link to the
 guide section that teaches it. The [guide](index.md) is where to learn these;
 this page is for finding one again.
 
+For full signatures and docstrings, see the [API reference](api.md), generated from the source.
+
 A few words used below:
 
 - A *persistent* (functional-style) value is never changed in place: a write
@@ -24,8 +26,9 @@ lens, `lens` is a lens, and `focus` is a `Focus`.
 
 ## One operation, three spellings
 
-Each operation is a function, a method of a lens, and a method of a `Focus`.
-The three agree.
+Most operations are a function, a method of a lens, and a method of a `Focus`.
+The spellings in a row agree. An empty cell means there is no such method: a
+`Focus` has no `has_all`, and a lens has no `merge` or `merge_with`.
 
 | Function | On a lens | On a `Focus` |
 | --- | --- | --- |
@@ -44,13 +47,13 @@ from immutables import Map
 
 from triefocals import at, get, set_
 
-carts = Map(ann=Map(shoes=1))
-shoes = at[Map[str, Map[str, int]]] / "ann" / "shoes"  # a lens
-ann_shoes = at(carts) / "ann" / "shoes"  # a Focus on carts
+carts = Map(sven=Map(sauna=2))
+sauna = at[Map[str, Map[str, int]]] / "sven" / "sauna"  # a lens
+sven_sauna = at(carts) / "sven" / "sauna"  # a Focus on carts
 
-assert get(carts, "ann.shoes") == get(carts, shoes) == shoes.get(carts) == ann_shoes.get() == 1
-assert set_(carts, "ann.shoes", 2) == shoes.set(carts, 2) == ann_shoes.set(2)
-assert carts == Map(ann=Map(shoes=1))  # unchanged
+assert get(carts, "sven.sauna") == get(carts, sauna) == sauna.get(carts) == sven_sauna.get() == 2
+assert set_(carts, "sven.sauna", 3) == sauna.set(carts, 3) == sven_sauna.set(3)
+assert carts == Map(sven=Map(sauna=2))  # unchanged
 ```
 
 The functions are taught in [Paths](guide/02-paths.md), the lens methods in
@@ -67,7 +70,7 @@ keyword arguments.
 | `get(obj, path)` | The value at `path`. A missing path raises `KeyError`. | [Reading](guide/02-paths.md#reading-get-has-and-has_all) |
 | `get(obj, path, default=d)` | The same, but a missing path returns `d`. An explicit `None` is a real default. | [Reading](guide/02-paths.md#reading-get-has-and-has_all) |
 | `has(obj, path)` | Whether `path` exists in `obj`. A `None` value counts as present. | [Reading](guide/02-paths.md#reading-get-has-and-has_all) |
-| `has_all(obj, path)` | The same as `has`, on a raw path and on a lens. | [Reading](guide/02-paths.md#reading-get-has-and-has_all) |
+| `has_all(obj, path)` | The same as `has`, on a raw path and on a lens. It is there for the [planned](#planned) traversals, which focus on many spots: there `has` will mean that at least one spot exists, and `has_all` that every one does. | [Reading](guide/02-paths.md#reading-get-has-and-has_all) |
 
 ## Write
 
@@ -106,7 +109,7 @@ nothing returns `obj` itself. See
 | --- | --- | --- |
 | `"a.b[0].c"` | A path string, parsed as pydash parses it: `.` separates keys, `[0]` is an index. | [Paths](guide/02-paths.md) |
 | `["a", "b", 0, "c"]` | A list of keys. A key with a dot in it stays one key; a `"[0]"` element is still read as an index. | [Raw paths and data keys](guide/02-paths.md#raw-paths-and-data-keys) |
-| `PathLike` | The type of a raw path: a `str`, an `int`, or a `list`. A tuple is left out on purpose. | [A tuple is not a path](guide/02-paths.md#a-tuple-is-not-a-path) |
+| `PathLike` | The type of a raw path: a `str`, an `int`, or a `list`. A tuple is left out, because it could be a path or a single key. | [A tuple is not a path](guide/02-paths.md#a-tuple-is-not-a-path) |
 | `at / k` | The spelling for a key that comes from your data: `k` is taken literally, never parsed. | [Raw paths and data keys](guide/02-paths.md#raw-paths-and-data-keys) |
 | `with int_key_fallback(False):` | Inside the block, a string segment such as the `0` of `"a.0"` no longer falls back to the int key `0`. | [A string segment that falls back to an int key](guide/02-paths.md#a-string-segment-that-falls-back-to-an-int-key) |
 | `set_int_key_fallback(False)` | The same switch, for the whole process. | [A string segment that falls back to an int key](guide/02-paths.md#a-string-segment-that-falls-back-to-an-int-key) |

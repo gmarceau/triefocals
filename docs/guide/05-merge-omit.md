@@ -2,11 +2,11 @@
 
 `merge` and `omit` are the pydash functions that change many places in one
 call: `merge` folds nested values into another, and `omit` removes several
-paths. Here both are *persistent* (functional-style): nothing is changed in
-place, a call gives you a new value, and the old one is still there. After
-this page you will be able to merge, to say what happens when both sides hold
-a value, to merge at one spot inside a value, and to remove entries by path or
-by test. It assumes [Paths](02-paths.md), and
+paths. Here both are *persistent* (functional-style): each returns a new
+value, and the one you passed in stays as it was. Beyond the two plain calls,
+you can decide what happens where both sides hold a value, merge at one spot
+inside a value, and remove entries by a test instead of by path. It assumes
+[Paths](02-paths.md), and
 [Updating a value where it lives](04-focus.md) for the section on `Focus.merge`.
 
 ## `merge`
@@ -41,7 +41,12 @@ assert merge(m, Map(a=Map(b=1))) is m  # nothing changed
 - Where both sides have the key, the destination's container type wins. A key
   only the source has is placed as it is.
 - A merge that changes nothing returns `obj` itself.
-- A source that can't be merged into `obj` as a whole raises `TypeError`.
+- A source that cannot be merged into `obj` as a whole raises `TypeError`.
+
+A placed value is not converted, so a `dict` source can leave plain `dict`s
+inside a `Map`. When `obj` is a tree of `Map`s, write the sources with `Map`
+too; see
+[A `dict` source leaves plain `dict`s inside a `Map`](../sharp-edges.md#a-dict-source-leaves-plain-dicts-inside-a-map).
 
 ## `merge_with`: say what a collision does
 
@@ -71,8 +76,8 @@ for what that means for a rule you meant for every incoming value.
 
 ## Merging at a focus
 
-A `Focus` is a lens with its value already attached: `at(v)` starts one, and
-its *focus* is the spot it points at. A `Focus` merges at its location,
+`at(v)` starts a `Focus`, which is a lens that already holds the value `v`.
+Its *focus* is the spot it points at in `v`. A `Focus` merges at its location,
 without wrapping the source in a `Map` for every level above it:
 `(at(v) / "a" / "b").merge(src)` is `merge(v, Map(a=Map(b=src)))`. The sources
 are typed as the focus.
@@ -82,9 +87,9 @@ from immutables import Map
 
 from triefocals import at
 
-state = Map(users=Map(bob=Map(follows=Map(al=True))))
-state2 = (at(state) / "users" / "bob" / "follows").merge(Map(cy=True))
-assert state2 == Map(users=Map(bob=Map(follows=Map(al=True, cy=True))))
+state = Map(users=Map(ravi=Map(follows=Map(chen=True))))
+state2 = (at(state) / "users" / "ravi" / "follows").merge(Map(omar=True))
+assert state2 == Map(users=Map(ravi=Map(follows=Map(chen=True, omar=True))))
 ```
 
 ## `omit` and `omit_by`
@@ -107,7 +112,7 @@ assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
 ```
 
 - A list argument is several paths, as in pydash: `omit(m, ["a", "c"])`.
-- Like pydash, `omit` is one `unset` per path in argument order, so indexes
+- Like pydash, `omit` is one `unset` per path in argument order: indexes
   into one sequence apply each after the previous shift.
 - Nothing removed returns `obj` itself.
 - Each path follows the removal rule of `unset`, given in

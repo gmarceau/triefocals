@@ -60,7 +60,7 @@ A method chain: the root, then one builder call per segment::
   ``.then(Lens.of(get, set, 'name'))`` (``Custom``, V4).
 * **Callables** by name (:func:`render_callable`): ``__qualname__``, ``<lambda>``
   for a lambda, else ``repr``. **Predicates** as the shorthand the user passed
-  (:func:`render_pred`: ``{'active': True}``, ``['name', 'bob']``, ``'active'``).
+  (:func:`render_pred`: ``{'active': True}``, ``['name', 'fatima']``, ``'active'``).
 
 Not round-trippable parts print inline, in the same chain: a callable predicate
 (``at().filter(<lambda>).key('email')``), a ``TypeAdapter`` form, an elided Focus
@@ -395,7 +395,7 @@ def render_pred(pred: FrozenPred) -> str:
 
     A callable -> :func:`render_callable`; a shorthand -> ``repr(_steps.thaw(pred))``,
     so a frozen ``Map`` prints as a ``dict`` and a ``FrozenList`` as a ``list``
-    (``{'active': True}``, ``['name', 'bob']``, ``('a', 'b')``, ``'active'``);
+    (``{'active': True}``, ``['name', 'fatima']``, ``('a', 'b')``, ``'active'``);
     ``freeze`` of that text gives back ``pred``.
     """
     if callable(pred):

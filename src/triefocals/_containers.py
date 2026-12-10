@@ -52,34 +52,62 @@ def int_key_fallback_enabled() -> bool:
 
 
 def set_int_key_fallback(enabled: bool) -> None:
-    """Set the process-wide default of pydash's ``int(key)`` fallback (initially on).
+    """Turn the int-key fallback on or off, for the whole process.
 
-    * **on** (pydash/lodash parity): a string key that is absent is retried as
-      ``int(key)``, so ``"a.0"`` and ``["7"]`` read an existing int key ``0``/``7``
-      or element ``0`` of a list/tuple, and writes go to that same slot.
-    * **off** (discipline): a string key looks up only that string key. ``"7"``
-      never reaches int key ``7`` and ``"a.0"`` never reaches element ``0`` of a
-      sequence (spell it ``"a[0]"`` / ``["a", 0]``). Writes go to the parsed key;
-      writing a string key into a list/tuple raises ``TypeError``.
+    The fallback is pydash's, and it is on at first. With it, a string segment that is
+    not found as a string key is tried again as an `int`: `"a.0"` and `["a", "0"]` reach
+    an existing int key `0`, or element `0` of a sequence, and a write goes to that same
+    slot.
 
-    A :func:`int_key_fallback` block overrides this default inside it.
+    Turned off, a string segment looks up that string key and nothing else. `"a.0"` no
+    longer reaches element `0`: write `"a[0]"`. A write goes to the key as written, and
+    writing a string key into a `list` or a `tuple` raises `TypeError`.
+
+    Guide: [A string segment that falls back to an int
+    key](guide/02-paths.md#a-string-segment-that-falls-back-to-an-int-key).
+
+    Args:
+        enabled: `True` for pydash's behavior, `False` for exact keys only.
     """
+    # An int_key_fallback block overrides this default inside it.
     global _fallback_default
     _fallback_default = bool(enabled)
 
 
 @contextlib.contextmanager
 def int_key_fallback(enabled: bool) -> Iterator[None]:
-    """Turn pydash's ``int(key)`` fallback on or off inside a ``with`` block.
+    """Turn the int-key fallback on or off inside a `with` block.
 
-    ``with tf.int_key_fallback(False): ...`` (see :func:`set_int_key_fallback` for
-    the two modes). Blocks nest, the innermost wins, and the previous setting is
-    restored on exit, exception or not. The override lives in a ContextVar, so it
-    is local to the current thread / asyncio task. Every op that resolves keys
-    obeys it: ``get``/``has``/``set_``/``update``/``unset``, lenses, ``Focus`` and
-    the patched ``Map.*_path`` methods. ``merge``/``merge_with`` always look keys up
-    exactly.
+    The same switch as [`set_int_key_fallback`][triefocals.set_int_key_fallback], which
+    describes the two settings, for the length of a block. Blocks nest, and leaving a
+    block restores the setting that was there before. The setting belongs to the current
+    thread or asyncio task.
+
+    Every operation that follows a path obeys it: the functions, a lens, a `Focus`, and
+    the `Map` methods of `triefocals.patch`. [`merge`][triefocals.merge] and
+    [`merge_with`][triefocals.merge_with] always match keys exactly.
+
+    Guide: [A string segment that falls back to an int
+    key](guide/02-paths.md#a-string-segment-that-falls-back-to-an-int-key).
+
+    Args:
+        enabled: `True` for pydash's behavior, `False` for exact keys only.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import get, int_key_fallback
+
+        m = Map({7: "x"})
+        assert get(m, "7") == "x"  # "7" falls back to the int key 7
+
+        with int_key_fallback(False):
+            assert get(m, "7", default=None) is None
+        ```
     """
+    # The override lives in a ContextVar; the previous setting is restored on exit,
+    # exception or not.
     token = _fallback_override.set(bool(enabled))
     try:
         yield

@@ -36,19 +36,46 @@ def pformat(
     compact: bool = False,
     sort_dicts: bool = True,
 ) -> str:
-    """``obj`` formatted like ``pprint.pformat``, with ``Map`` printed as ``Map({...})``.
+    """Format nested data like `pprint.pformat`, with `Map` shown as `Map({...})`.
 
-    The options mean what they mean in ``pprint.pformat`` (keyword-only here).
-    ``sort_dicts`` sorts ``Map`` keys too, which is what makes the output stable:
-    a ``Map``'s iteration order follows key hashes, and ``str`` hashes change per
-    process. Keys that don't compare are ordered as stdlib ``pprint`` orders them.
+    The default repr of a deep `Map` is one long line of `immutables.Map(...)`.
+    `pformat` lays it out the way the standard library lays out a `dict`: on one line
+    when it fits, wrapped and indented when it does not. A `tuple`, a `dict`, a `list`,
+    and any other value inside are printed as `pprint` prints them.
 
-    Round trip: ``eval(pformat(x), {'Map': Map}) == x`` (with ``from immutables
-    import Map``) whenever every leaf's own ``repr`` evaluates back to an equal
-    value (numbers, strings, bytes, ``None``, bools...) and ``depth`` is ``None``
-    (a cut-off level prints as ``...``). Containers keep their kind: ``Map`` ->
-    ``Map``, ``tuple`` -> ``tuple``, ``dict`` -> ``dict``, ``list`` -> ``list``. Other
-    objects (dataclasses, namedtuples, sets) print as stdlib ``pprint`` prints them.
+    With `from immutables import Map` in scope, the output evaluates back to an equal
+    value, as long as every value inside has a repr that does.
+
+    Guide: [Printing nested data: `pformat` and
+    `pprint`](guide/06-debugging.md#printing-nested-data-pformat-and-pprint).
+
+    Args:
+        obj: The value to format.
+        indent: As in `pprint.pformat`.
+        width: As in `pprint.pformat`: the line length to wrap at.
+        depth: As in `pprint.pformat`: a level deeper than this prints as `...`.
+        compact: As in `pprint.pformat`.
+        sort_dicts: Sort the keys of each `dict`, and of each `Map` too. Leave it on for
+            output that is the same from run to run: a `Map` iterates in the order of
+            its key hashes, and the hash of a `str` changes with each process.
+
+    Returns:
+        The formatted text.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import pformat
+
+        m = Map(a=Map(b=(1, 2)), c=None)
+        assert pformat(m) == "Map({'a': Map({'b': (1, 2)}), 'c': None})"
+        assert pformat(m, width=20).splitlines() == [
+            "Map({'a': Map({'b': (1,",
+            "                     2)}),",
+            "     'c': None})",
+        ]
+        ```
     """
     return _PrettyPrinter(
         indent=indent, width=width, depth=depth, compact=compact, sort_dicts=sort_dicts
@@ -65,8 +92,22 @@ def pprint(
     compact: bool = False,
     sort_dicts: bool = True,
 ) -> None:
-    """Write :func:`pformat` of ``obj`` and a newline to ``stream`` (default
-    ``sys.stdout``), like ``pprint.pprint``."""
+    """Print nested data like `pprint.pprint`, with `Map` shown as `Map({...})`.
+
+    Writes [`pformat(obj)`][triefocals.pformat] and a newline.
+
+    Guide: [Printing nested data: `pformat` and
+    `pprint`](guide/06-debugging.md#printing-nested-data-pformat-and-pprint).
+
+    Args:
+        obj: The value to print.
+        stream: Where to write. The default is `sys.stdout`.
+        indent: As in [`pformat`][triefocals.pformat].
+        width: As in [`pformat`][triefocals.pformat].
+        depth: As in [`pformat`][triefocals.pformat].
+        compact: As in [`pformat`][triefocals.pformat].
+        sort_dicts: As in [`pformat`][triefocals.pformat].
+    """
     _PrettyPrinter(
         stream=stream, indent=indent, width=width, depth=depth, compact=compact, sort_dicts=sort_dicts
     ).pprint(obj)

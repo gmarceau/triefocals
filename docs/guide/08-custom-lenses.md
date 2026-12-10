@@ -1,21 +1,19 @@
 # Custom lenses and the lens laws
 
 The builders of the earlier pages reach into mappings, sequences, and
-records. For the day they can't reach something, `Lens.of` builds a lens from
-two functions of your own. After this page you will be able to write such a
-lens, and to test that its two functions agree with `check_laws`. This is the
-escape hatch, so nothing else in the guide depends on it. It assumes
-[Lenses](03-lenses.md).
+records. For a spot they cannot reach, `Lens.of` builds a lens from
+two functions of your own, and `check_laws` tests that the two agree. Here you
+write such a lens, then test it. Nothing else in the guide depends on this
+page. The page itself depends on [Lenses](03-lenses.md).
 
 ## `Lens.of`: a lens from a getter and a setter
 
-A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
-value, and build a new value with that spot changed. The spot it points at is
-its *focus*.
+A *lens* is a typeful value that can do two things: read one spot inside a
+bigger value, its *focus*, and build a new value with that spot changed.
 
-`Lens.of(get, set)` builds a lens from a getter and a setter, for a focus the
-builders can't reach. Here that is an attribute of a plain class, which has no
-`__replace__`, so `.field` can't write it:
+`Lens.of(get, set)` builds a lens from exactly those two, a getter and a
+setter, for a focus the builders cannot reach. Here that is an attribute of a plain class, which has no
+`__replace__`, so `.field` cannot write it:
 
 ```python
 from immutables import Map
@@ -23,7 +21,7 @@ from immutables import Map
 from triefocals import Lens, at
 
 
-class Account:  # a plain class: no __replace__, so .field can't write it
+class Account:  # a plain class: no __replace__, so .field cannot write it
     def __init__(self, balances: Map[str, int]) -> None:
         self.balances = balances
 
@@ -38,11 +36,11 @@ assert usd.update(acct, lambda n: n * 2) == Account(Map(usd=20))
 ```
 
 - The getter signals a missing focus by raising `KeyError`.
-- Spell out the type, as in `Lens[Account, Map[str, int]]`, since mypy can't
+- Spell out the type, as in `Lens[Account, Map[str, int]]`, since mypy cannot
   infer it from lambdas.
 - A custom lens composes like any other.
 - The *source* of a lens is the value it reads from, the `Account` here. A
-  custom lens can't create a missing source, and it can't unset a present
+  custom lens cannot create a missing source, and it cannot unset a present
   focus, which raises `TypeError`. An absent focus gives back `s`, like any
   missing path. [Sharp edges](../sharp-edges.md#creating-or-removing-through-a-custom-lens)
   has the reason and what to do instead.

@@ -47,26 +47,44 @@ __all__ = ["Focus"]
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Focus[S, A]:
-    """A value ``obj`` (the root, of type ``S``) and a location ``lens`` in it.
+    """A lens with its value already attached.
 
-    Made by ``at(v)`` (a ``Focus[S, S]`` on ``v``) and narrowed with the same
-    operators and builders as a :class:`~triefocals.Lens`::
+    `at(v)` starts a `Focus` on the value `v`, and the steps of a
+    [`Lens`][triefocals.Lens] narrow it: `/`, `//`, `.key`, `.index`, `.field`. Then a
+    read returns the focus, and a write returns the new `v`, the whole value and not a
+    new `Focus`. Use it to update one value right where it lives; build a lens with
+    `at[T]` when you want a path to keep and reuse.
 
-        leg = at(trips) / "Leyton" / "Waterloo"     # Focus[Trips, Totals]
-        leg.get()                                   # KeyError if missing
-        trips = leg.update(lambda t: t + trip, default=Totals(0, 0))   # new root
+    A `Focus` keeps the value it was built from. After a write it still reads the old
+    value: start a new one from the value the write returned.
 
-    Each op is the lens op on ``obj``: ``f.get()`` is ``f.lens.get(f.obj)``,
-    ``f.set(v)`` is ``f.lens.set(f.obj, v)``, and so on. ``S`` comes from the
-    value's declared type, so a PEP 695 alias root is typed (``at(state) / uid`` on
-    ``state: State``), as is ``at[State](state)``.
+    Each method is the method of the same name on the lens, applied to `obj`:
+    `focus.set(x)` is `focus.lens.set(focus.obj, x)`.
+
+    Guide: [Updating a value where it lives: `at(v)`](guide/04-focus.md).
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import at
+
+        trips: Map[str, Map[str, int]] = Map(Leyton=Map(Waterloo=2))
+
+        leg = at(trips) / "Leyton" / "Waterloo"  # a Focus
+        assert leg.get() == 2
+
+        trips = leg.update(lambda n: n + 1)  # the new trips, not a Focus
+        assert trips == Map(Leyton=Map(Waterloo=3))
+        assert leg.get() == 2  # leg still holds the old value
+        ```
     """
 
     obj: S
-    """The root value the focus was built from (never changed by writes)."""
+    """The whole value the `Focus` was built from. A write does not change it."""
 
     lens: Lens[S, A]
-    """The location, as a reusable unbound lens."""
+    """The same spot as a lens, with no value attached, to keep and reuse."""
 
     # ---- reads
 
@@ -75,22 +93,54 @@ class Focus[S, A]:
     @overload
     def get[D](self, *, default: D) -> A | D: ...
     def get(self, *, default: object = NO_DEFAULT) -> object:
-        """The focus: :meth:`Lens.get` on ``obj`` (``KeyError`` when missing and no
-        ``default`` is given; ``None`` is a real default). The default covers any
-        missing segment, not only the leaf; for a default on the leaf only,
-        ``.get()`` the prefix focus first, so that a missing prefix raises."""
+        """Read the focus.
+
+        See [`Lens.get`][triefocals.Lens.get].
+
+        Args:
+            default: What to return when the focus is missing. It covers the whole path,
+                not only its last step. `None` is a real default.
+
+        Returns:
+            The focus, an `A`; or `A | D` when you pass a default of type `D`.
+
+        Raises:
+            KeyError: The focus is missing and no `default` was given. The message is
+                the lens, so it names the path.
+        """
         return self.lens.get(self.obj, default=default)
 
     def has(self) -> bool:
-        """True when the focus exists in ``obj``: :meth:`Lens.has`."""
+        """Tell whether the focus exists.
+
+        See [`Lens.has`][triefocals.Lens.has].
+
+        Returns:
+            `True` when [`get`][triefocals.Focus.get] would find the focus. A `None`
+            there counts as present.
+        """
         return self.lens.has(self.obj)
 
     # ---- writes: each returns the new root
 
     def set(self, v: A) -> S:
-        """The new root with the focus replaced by ``v``: :meth:`Lens.set`.
+        """Build the new whole value, with the focus replaced.
 
-        Returns ``obj`` itself when ``v`` is the current value."""
+        Missing levels on the way are created, as [`Lens.set`][triefocals.Lens.set]
+        creates them. `at(v)` knows only `type(v)`; when a write has to create a level
+        that `type(v)` does not describe, start from `at[T](v)`.
+
+        Args:
+            v: The new focus. mypy checks that it is an `A`.
+
+        Returns:
+            The new whole value, an `S`; `obj` itself when `v` is already there.
+
+        Raises:
+            KeyError: A missing level cannot be created.
+            TypeError: The write is refused, as in [`Lens.set`][triefocals.Lens.set].
+            IndexError: An `.index(i)` step points past the end of its tuple.
+        """
         return self.lens.set(self.obj, v)
 
     @overload
@@ -100,15 +150,51 @@ class Focus[S, A]:
     @overload
     def update(self, f: Callable[[A, Hashable | None, object], A], *, default: A = ...) -> S: ...
     def update(self, f: Callable[..., Any], *, default: Any = NO_DEFAULT) -> S:
-        """The new root with the focus replaced by ``f(old)``: :meth:`Lens.update`
-        (``f`` called by arity; a missing leaf needs ``default=``, else ``KeyError``)."""
+        """Build the new whole value, with the focus replaced by the result of a function.
+
+        See [`Lens.update`][triefocals.Lens.update].
+
+        Args:
+            f: Called as `f(value)`, `f(value, key)`, or `f(value, key, parent)`, by the
+                number of parameters it takes. mypy checks that it takes an `A` and
+                returns one.
+            default: Passed to `f` in place of the focus when the focus is missing. It
+                must be an `A`.
+
+        Returns:
+            The new whole value, an `S`.
+
+        Raises:
+            KeyError: The focus is missing and no `default` was given.
+            TypeError: `f` is not callable.
+
+        Example:
+            ```python
+            from immutables import Map
+
+            from triefocals import at
+
+            counts: Map[str, int] = Map()
+            counts = (at(counts) / "apples").update(lambda n: n + 1, default=0)
+            assert counts == Map(apples=1)
+            ```
+        """
         return self.lens.update(self.obj, f, default=default)
 
     def unset(self) -> S:
-        """The new root without the focus: :meth:`Lens.unset` (missing -> ``obj``
-        itself; the root itself can't be unset -> ``TypeError``). The removal rule
-        uses the focus's form: ``at[T](v)`` declares ``T``, while ``at(v)``'s bare
-        ``type(v)`` doesn't, so a ``dict``/``tuple`` root refuses (``TypeError``)."""
+        """Build the new whole value, without the focus.
+
+        The removal rule of [`unset`][triefocals.unset] applies. `at(v)` declares no
+        type, so a plain `dict` or `tuple` refuses, as it does for a raw path;
+        `at[T](v)` declares `T`.
+
+        Returns:
+            The new whole value, an `S`; `obj` itself when the focus is missing.
+
+        Raises:
+            TypeError: The focus sits where an entry cannot vanish, or the `Focus` has
+                no steps: `obj` itself cannot be removed.
+        """
         return self.lens.unset(self.obj)
 
     @overload
@@ -116,33 +202,75 @@ class Focus[S, A]:
     @overload
     def pop[D](self, *, default: D) -> tuple[A | D, S]: ...
     def pop(self, *, default: object = NO_DEFAULT) -> tuple[Any, S]:
-        """``(value, new_root)``: :meth:`Lens.pop` on ``obj``, one walk.
+        """Remove the focus, and return it with the new whole value.
 
-        ``entry, self.m = (at(self.m) / id).pop()``. Missing -> ``KeyError`` unless
-        ``default`` is given, then ``(default, obj)`` with ``obj`` itself. What
-        :meth:`unset` refuses raises ``TypeError``, ``default`` or not."""
+        See [`Lens.pop`][triefocals.Lens.pop].
+
+        Args:
+            default: What to return as the focus when it is missing. `None` is a real
+                default.
+
+        Returns:
+            The pair `(focus, new_value)`. When the focus is missing and `default` is
+            given, the pair is `(default, obj)`, with `obj` itself.
+
+        Raises:
+            KeyError: The focus is missing and no `default` was given.
+            TypeError: [`unset`][triefocals.Focus.unset] refuses this removal, with or
+                without `default`.
+
+        Example:
+            ```python
+            from immutables import Map
+
+            from triefocals import at
+
+            jobs: Map[int, str] = Map({1: "print", 2: "scan"})
+            job, jobs = (at(jobs) / 1).pop()
+            assert job == "print"
+            assert jobs == Map({2: "scan"})
+            ```
+        """
         return self.lens.pop(self.obj, default=default)
 
     def merge(self, *sources: A) -> S:
-        """The new root with ``sources`` deep-merged into the focus, left to right.
+        """Deep-merge sources into the focus, and return the new whole value.
 
-        Through key steps (see :meth:`merge_with`) this is exactly
-        ``tf.merge(obj, *wrapped)``, each source wrapped in a ``Map`` for every key
-        above the focus, so every :func:`~triefocals.merge` rule applies at the focus
-        as at any key: a present focus is merged with the sources (or replaced by a
-        source it can't merge with), a missing or ``None`` focus takes the first
-        source as is and folds the rest into it, and a missing or ``None`` level
-        above the focus takes the wrapped rest of the path. No sources: ``obj``
-        itself, as is a merge that changes nothing.
+        This is [`merge`][triefocals.merge], aimed at a spot inside the value, so that
+        you do not wrap the source in every level above it. The rules of `merge` apply
+        at the focus as they do at any key: a focus that is present is merged with the
+        sources, and a focus that is missing or `None` takes the first source as it is.
 
-        Sources are typed ``A``, so a ``dict`` literal into a ``Map`` focus is a
-        type error: spell partial sources as the focus type (fewer keys)::
+        Guide: [Merging at a focus](guide/05-merge-omit.md#merging-at-a-focus).
 
-            follows = (at(state) / uid / "follows").merge(Map({other: True}))
+        Args:
+            *sources: Merged in order, left to right. mypy checks that each is an `A`,
+                so a source for a `Map` focus is written as a `Map`, with as few keys as
+                you like.
 
-        Through ``.attr`` (or a ``.field`` function that calls something) it raises
-        ``TypeError``, as every write there does.
+        Returns:
+            The new whole value, an `S`; `obj` itself when there are no sources or
+            nothing changed.
+
+        Raises:
+            TypeError: A source cannot be merged into the focus, as in
+                [`merge`][triefocals.merge]; or the write is refused, as in
+                [`Lens.set`][triefocals.Lens.set].
+
+        Example:
+            ```python
+            from immutables import Map
+
+            from triefocals import at
+
+            state: Map[str, Map[str, Map[str, bool]]] = Map(rosa=Map(follows=Map(aisha=True)))
+            state = (at(state) / "rosa" / "follows").merge(Map(omar=True))
+            assert state == Map(rosa=Map(follows=Map(aisha=True, omar=True)))
+            ```
         """
+        # Through key steps (see merge_with) this is exactly tf.merge(obj, *wrapped), each
+        # source wrapped in a Map for every key above the focus (triefocals-4az.69). A
+        # missing or None level above the focus takes the wrapped rest of the path.
         _engine.check_writable(self.lens.steps)
         keys = self._wrapped_keys()
         if keys is None:
@@ -152,29 +280,38 @@ class Focus[S, A]:
         return cast("S", merge(self.obj, *(_wrap(s, keys) for s in sources)))
 
     def merge_with(self, *sources: A, combine: Combine) -> S:
-        """:meth:`merge` under :func:`~triefocals.merge_with`'s collision rule
-        ``combine(dest_value, src_value)``.
+        """Deep-merge sources into the focus, with your own rule for collisions.
 
-        Through key steps this is exactly ``tf.merge_with(obj, *wrapped,
-        combine=combine)``, so ``combine`` sees what it would see at a key: a
-        ``None`` focus gives ``combine(None, first_source)``, and a ``None`` level
-        above the focus gives ``combine(None, <Map of the remaining levels>)``.
-        ``combine`` is trusted to agree with its static type: it is only called
-        with two values of the static type at its position, and its result is
-        written there.
+        This is [`merge_with`][triefocals.merge_with], aimed at a spot inside the value,
+        as [`merge`][triefocals.Focus.merge] is `merge`. `combine` sees what it would
+        see at a key: a focus that holds `None` gives `combine(None, first_source)`.
 
-        Key steps are ``/ k``, ``.key``, ``.field`` and raw-path tokens
-        other than an index, through mappings and records (which a wrapping
-        ``Map`` merges into key by key) or missing / ``None`` levels, except that
-        a wrapping ``Map`` stands for a missing / ``None`` level only where
-        :meth:`set` would create a ``Map()`` there: never under an attribute step
-        (attribute access in ``.field``) or where the declared type is
-        not a ``Map``. Any other lens (``.index``, ``Lens.of``, ``.check``, a key
-        step into a tuple, or such a level) is merged at the focus instead, by the
-        same at-a-key rules (the focus value in a one-key ``Map``), and missing or
-        ``None`` levels above it are created as for :meth:`set` (so a missing
-        record parent is created from its declared type, or raises ``KeyError``,
-        as :meth:`set` does)."""
+        Guide: [Merging at a focus](guide/05-merge-omit.md#merging-at-a-focus).
+
+        Args:
+            *sources: Merged in order, left to right. mypy checks that each is an `A`.
+            combine: Called as `combine(dest_value, src_value)` where both sides hold a
+                value and the two would not deep-merge. Its result is stored.
+
+        Returns:
+            The new whole value, an `S`.
+
+        Raises:
+            TypeError: As in [`merge`][triefocals.Focus.merge].
+        """
+        # combine is trusted to agree with its static type: it is only called with two
+        # values of the static type at its position, and its result is written there. A
+        # None level above the focus gives combine(None, <Map of the remaining levels>).
+        #
+        # Key steps are / k, .key, .field and raw-path tokens other than an index, through
+        # mappings and records (which a wrapping Map merges into key by key) or missing /
+        # None levels, except that a wrapping Map stands for a missing / None level only
+        # where set would create a Map() there: never under an attribute step (attribute
+        # access in .field) or where the declared type is not a Map. Any other lens
+        # (.index, Lens.of, .check, a key step into a tuple, or such a level) is merged at
+        # the focus instead, by the same at-a-key rules (the focus value in a one-key Map),
+        # and missing or None levels above it are created as for set (so a missing record
+        # parent is created from its declared type, or raises KeyError, as set does).
         _engine.check_writable(self.lens.steps)
         keys = self._wrapped_keys()
         if keys is None:
@@ -260,25 +397,43 @@ class Focus[S, A]:
     @overload
     def __truediv__[E](self: Focus[S, tuple[E, ...]], other: int) -> Focus[S, E]: ...
     def __truediv__(self, other: object) -> Focus[S, Any] | UseFieldForAFixedTuple:
-        """``f / lens`` composes (``lens.then``); ``f / k`` steps into one exact item
-        (``lens.getitem(k)``, never parsed), typed on a ``Map[K, V]`` or
-        ``tuple[E, ...]`` focus. Un-hinted: see :meth:`Lens.__truediv__`.
+        """`focus / k` steps into one exact item; `focus / lens` continues along a lens.
 
-        A ``Traversal`` on the right is a bound traversal (``FocusEach``), which
-        arrives with V6: ``NotImplementedError`` until then.
+        The same operator as [`Lens.__truediv__`][triefocals.Lens.__truediv__], with the
+        value kept attached.
+
+        Args:
+            other: A key, taken as it is and never parsed; or a lens.
+
+        Returns:
+            A `Focus` one step further in, on the same value.
         """
+        # A Traversal on the right is a bound traversal (FocusEach), which arrives with
+        # V6: NotImplementedError until then.
         if isinstance(other, Traversal):
             raise NotImplementedError("a Focus / Traversal (FocusEach) arrives with V6")
         lens: Any = self.lens  # the runtime split is Lens.__truediv__'s: optic composes, else key
         return Focus(self.obj, lens / other)
 
     def __floordiv__(self, p: PathLike) -> Focus[Any, Any]:
-        """``f // "a.b[0]"`` appends a raw pydash path (untyped: ``Focus[Any, Any]``);
-        anything but ``str``/``int``/``list`` -> ``TypeError``."""
+        """`focus // p` appends the raw path `p`; what follows is untyped.
+
+        The same operator as [`Lens.__floordiv__`][triefocals.Lens.__floordiv__], with
+        the value kept attached.
+
+        Args:
+            p: A raw path, such as `"a.b[0]"` or `["a", "b", 0]`.
+
+        Returns:
+            A `Focus[Any, Any]` on the same value.
+
+        Raises:
+            TypeError: `p` is not a `str`, an `int`, or a `list`.
+        """
         if isinstance(p, str | int | list):
             return Focus(self.obj, self.lens.path(p))
         raise TypeError(
-            f"focus // needs a raw path (str/int/list); got {p!r}; an optic or key goes through /"
+            f"focus // needs a raw path (str/int/list); got {p!r}; a lens or a key goes through /"
         )
 
     # ---- builders (the Lens builders, rebound)
@@ -316,12 +471,30 @@ class Focus[S, A]:
     @overload
     def getitem[E](self: Focus[S, tuple[E, ...]], k: int) -> Focus[S, E]: ...
     def getitem(self, k: Hashable) -> Focus[S, Any] | UseFieldForAFixedTuple:
-        """:meth:`Lens.getitem`: one item of a Map or tuple focus, same as ``/ k``."""
+        """Step into one exact item: `/ k` as a method.
+
+        See [`Lens.getitem`][triefocals.Lens.getitem].
+
+        Args:
+            k: A key of a `Map` focus, or an `int` index into a `tuple` focus.
+
+        Returns:
+            A `Focus` on that item, on the same value.
+        """
         lens: Any = self.lens
         return Focus(self.obj, lens.getitem(k))
 
     def key[K, V](self: Focus[S, Map[K, V]], k: K) -> Focus[S, V]:
-        """:meth:`Lens.key`: one exact key (also for a key that is itself an optic)."""
+        """Step into the value at one key of a `Map`.
+
+        See [`Lens.key`][triefocals.Lens.key].
+
+        Args:
+            k: The key, taken as it is and never parsed.
+
+        Returns:
+            A `Focus` on the value at `k`, on the same value.
+        """
         return Focus(self.obj, self.lens.key(k))
 
     @overload
@@ -359,21 +532,61 @@ class Focus[S, A]:
     @overload
     def index[T](self: Focus[S, tuple[T, ...]], i: int) -> Focus[S, T]: ...
     def index(self, i: int) -> Focus[S, Any] | UseFieldForAFixedTuple:
-        """:meth:`Lens.index`: element ``i`` of a tuple focus."""
+        """Step into one element of a `tuple[T, ...]`.
+
+        See [`Lens.index`][triefocals.Lens.index].
+
+        Args:
+            i: The index.
+
+        Returns:
+            A `Focus` on element `i`, on the same value.
+        """
         lens: Any = self.lens
         return Focus(self.obj, lens.index(i))
 
     def field[B](self, f: Callable[[A], B]) -> Focus[S, B]:
-        """:meth:`Lens.field`: what ``f`` reads, recorded at build time."""
-        return Focus(self.obj, self.lens.field(f))
+        """Step into what a function reads: attributes and subscripts.
+
+        See [`Lens.field`][triefocals.Lens.field].
+
+        Args:
+            f: A function that only reads, such as `lambda u: u.address.city`.
+
+        Returns:
+            A `Focus[S, B]`, where `B` is the return type of `f`.
+
+        Raises:
+            FieldRecordError: `f` does more than read.
+        """
+        lens = self.lens.field(f)
+        # No step recorded (lambda u: u): the same Focus.
+        return cast("Focus[S, B]", self) if lens is self.lens else Focus(self.obj, lens)
 
     def attr(self, name: str) -> Focus[S, Any]:
-        """:meth:`Lens.attr`: attribute ``name``, read-only (focus ``Any``; writes
-        raise ``TypeError``)."""
+        """Step into an attribute by name, for reading only.
+
+        See [`Lens.attr`][triefocals.Lens.attr].
+
+        Args:
+            name: The attribute name.
+
+        Returns:
+            A `Focus[S, Any]` that reads the attribute. Its writes raise `TypeError`.
+        """
         return Focus(self.obj, self.lens.attr(name))
 
     def path(self, p: PathLike, /) -> Focus[Any, Any]:
-        """:meth:`Lens.path`: a raw pydash path (untyped), same as ``//``."""
+        """Step in along a raw path: `// p` as a method.
+
+        See [`Lens.path`][triefocals.Lens.path].
+
+        Args:
+            p: A raw path, such as `"a.b[0]"` or `["a", "b", 0]`.
+
+        Returns:
+            A `Focus[Any, Any]` on the same value.
+        """
         return Focus(self.obj, self.lens.path(p))
 
     @overload
@@ -381,13 +594,29 @@ class Focus[S, A]:
     @overload
     def then[B](self, other: Lens[A, B]) -> Focus[S, B]: ...
     def then(self, other: Lens[Any, Any]) -> Focus[Any, Any]:
-        """:meth:`Lens.then`: compose an unbound lens, same as ``/``."""
+        """Continue along a lens: `/ lens` as a method.
+
+        See [`Lens.then`][triefocals.Lens.then].
+
+        Args:
+            other: A lens whose source type is the focus type of this `Focus`.
+
+        Returns:
+            A `Focus[S, B]` on the same value, where `B` is the focus type of `other`.
+        """
         return Focus(self.obj, self.lens.then(other))
 
     def __repr__(self) -> str:
-        """``at(<value>)`` plus the lens's segments (``_repr.render_focus``):
-        ``at(Map({'A': Map({'B': 1})})).path('A.B')``; the value on one line, elided
-        with ``...`` when large. Never raises."""
+        """The code that builds this `Focus`: `at(<value>)`, then its steps.
+
+        The value is printed on one line, and cut short with `...` when it is large.
+
+        Guide: [How a `Focus` prints, and what a `KeyError`
+        says](guide/06-debugging.md#how-a-focus-prints-and-what-a-keyerror-says).
+
+        Returns:
+            A string such as `at(Map({'A': Map({'B': 1})})).path('A.B')`.
+        """
         return render_focus(self)
 
 

@@ -25,8 +25,11 @@ arithmetic and bitwise operators (normal, reflected and in-place), comparisons,
 ``in``, ``hash``, ``int``/``float``/``index``, ``str``/``format``/``bytes``,
 ``setattr``/``delattr``/``setitem``/``delitem``. Dunder attribute lookups raise
 ``AttributeError`` (so ``copy``/``pickle``/``inspect`` probes fail normally rather
-than being recorded). Returning anything that isn't a proxy (``lambda u: 3``),
-or the untouched root proxy (``lambda u: u``), also raises.
+than being recorded). Returning anything that isn't a proxy (``lambda u: 3``)
+also raises.
+
+The untouched root proxy (``lambda u: u``) records zero steps: :func:`record` returns
+``()`` and ``Lens.field`` gives back the lens it was called on (triefocals-4az.88).
 
 Known limits: an attribute literally named like the proxy's own slot can't be
 recorded; side effects in the function run once, against the proxy.
@@ -39,6 +42,9 @@ starting with ``CALL``) or loads a dunder attribute, or ``fn`` has no bytecode (
 builtin such as ``operator.attrgetter("x")``), every recorded step gets
 ``Prop.readonly``: reads work, writes raise ``TypeError``. (``q.__dict__`` and
 ``vars(q)`` already fail here, at build time: the proxy has no ``__dict__``.)
+
+With zero steps there is nothing to mark: a function that returns its argument
+untouched gives back the lens ``.field`` was called on, whatever else it calls.
 """
 
 import dataclasses
@@ -53,15 +59,35 @@ __all__ = ["FieldRecordError", "record"]
 
 
 class FieldRecordError(TypeError):
-    """A ``.field()`` function did something other than ``x.attr`` / ``x[key]``
-    access, or didn't return the accessed value. Raised at build time."""
+    """Raised by `.field` when its function does more than read.
+
+    `.field(f)` calls `f` once, when the lens is built, on a *proxy*: a stand-in object
+    that notes each attribute and each subscript that `f` reads. A function that
+    compares, computes, loops, calls a method of the value, or returns something other
+    than what it read cannot be turned into a path, and `.field` raises this error at
+    once, with what it found in the message.
+
+    It is a `TypeError`. See [`Lens.field`][triefocals.Lens.field].
+
+    Guide: [What `.field` refuses](guide/02-paths.md#what-field-refuses).
+
+    Example:
+        ```python
+        import pytest
+
+        from triefocals import FieldRecordError, at
+
+        with pytest.raises(FieldRecordError):
+            at[tuple[int, ...]].field(lambda t: t[0] + 1)
+        ```
+    """
 
 
 _ALLOWED = "x.attr and x[key]"
 
 
 def _describe(steps: tuple[Prop, ...]) -> str:
-    """The recorded access chain as source-like text, e.g. ``x.users['bob'].tags[0]``."""
+    """The recorded access chain as source-like text, e.g. ``x.users['yusuf'].tags[0]``."""
     out = "x"
     for p in steps:
         if isinstance(p.key, str) and not p.seq and p.key.isidentifier():
@@ -147,11 +173,13 @@ del _op
 def record(fn: Callable[[Any], object]) -> tuple[Prop, ...]:
     """The ``Prop`` steps ``fn`` reads, recorded by calling it on a proxy.
 
-    >>> record(lambda u: u.users["bob"].tags[0])
-    (Prop(key='users', seq=False), Prop(key='bob', seq=False), Prop(key='tags', seq=False), Prop(key=0, seq=True))
+    >>> record(lambda u: u.users["yusuf"].tags[0])
+    (Prop(key='users', seq=False), Prop(key='yusuf', seq=False), Prop(key='tags', seq=False), Prop(key=0, seq=True))
 
-    Raises :class:`FieldRecordError` for anything but attribute/item access, for a
-    non-proxy return value, and when nothing was accessed.
+    ``()`` when ``fn`` returns its argument untouched (``lambda u: u``).
+
+    Raises :class:`FieldRecordError` for anything but attribute/item access and for a
+    non-proxy return value.
     """
     r = fn(_Recorder())
     if type(r) is not _Recorder:
@@ -159,17 +187,15 @@ def record(fn: Callable[[Any], object]) -> tuple[Prop, ...]:
             f".field() functions must return the accessed value (using only {_ALLOWED}); "
             f"got {type(r).__name__} {r!r}"
         )
-    if not r._tf_steps:
-        raise FieldRecordError(".field() functions must access at least one field (got lambda x: x)")
-    if _untrusted(fn):
-        name = getattr(fn, "__qualname__", None) or type(fn).__name__
-        msg = (
-            f"cannot write through .field({name}): its function calls something (getattr, vars, "
-            f"...) or reads a dunder, so the recorded path may not be what its type says; "
-            f"spell it q.x or q[k]"
-        )
-        return tuple(dataclasses.replace(p, readonly=msg) for p in r._tf_steps)
-    return r._tf_steps
+    if not r._tf_steps or not _untrusted(fn):
+        return r._tf_steps
+    name = getattr(fn, "__qualname__", None) or type(fn).__name__
+    msg = (
+        f"cannot write through .field({name}): its function calls something (getattr, vars, "
+        f"...) or reads a dunder, so the recorded path may not be what its type says; "
+        f"spell it q.x or q[k]"
+    )
+    return tuple(dataclasses.replace(p, readonly=msg) for p in r._tf_steps)
 
 
 def _untrusted(fn: object) -> bool:

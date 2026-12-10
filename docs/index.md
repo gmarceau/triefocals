@@ -16,3 +16,4 @@ Beside the guide:
 - [Differences from pydash](differences-from-pydash.md): every difference, with the reason and a tested example.
 - [Sharp edges](sharp-edges.md): what triefocals refuses, with the reason and what to write instead; then the surprises.
 - [Quick reference](reference.md): every public name on one page, grouped by what you are doing, with a link to where the guide teaches it.
+- [API reference](api.md): every public name with its signature and docstring, generated from the source.

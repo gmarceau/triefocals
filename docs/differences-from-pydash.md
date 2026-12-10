@@ -2,8 +2,10 @@
 
 triefocals parses paths exactly as pydash does (it uses pydash's own parser),
 and `get`, `has`, `set_`, `update`, and `unset` take the same arguments. What a
-call *does* differs in a few small, deliberate ways, listed here so a pydash
-user can read one page and know what to expect. Every pydash behavior below
+call *does* is different. The thirteen numbered sections below say
+what a call returns, what a write creates and where it lands, and when a call
+raises: one page for a pydash user to read and know what to expect. The last
+section collects five smaller differences. Every pydash behavior below
 was checked against pydash 8.1.0, and every code block on this page runs as a
 test (`tests/test_readme.py`).
 
@@ -17,7 +19,7 @@ from it, or from keeping the functions precisely typed under `mypy --strict`.
 **triefocals:** they return a new object and leave `obj` alone. `dict` and
 `list` are copied on write, `Map` and `tuple` are rebuilt, and the parts the
 write didn't touch are shared with the original. A write that changes nothing
-returns `obj` itself, so `is` tells you whether anything happened.
+returns `obj` itself: test with `is` to learn whether anything happened.
 
 ```python
 from immutables import Map
@@ -104,7 +106,7 @@ quietly do nothing.
 
 **triefocals:** a `None` level is replaced, exactly as a missing one
 would be. Reads already treat the two alike, and in typed code "absent" is
-spelled as an `X | None` field, which mypy can't tell apart from a missing
+spelled as an `X | None` field, which mypy cannot tell apart from a missing
 key; writes that created through one and silently dropped the other would be
 a trap.
 
@@ -138,7 +140,7 @@ assert unset(m, "a.0") == Map(a=Map())
 ```
 
 The read fallback goes one way, from the string `'45'` to the int `45`, and only
-when `'45'` is absent. A missing slot is written as parsed. So the same path can
+when `'45'` is absent. A missing slot is written as parsed. The same path can then
 address two different keys, depending on the data:
 
 ```python
@@ -166,7 +168,7 @@ the fallback off, call `set_int_key_fallback(False)`, or use
 **pydash:** `unset` returns a `bool` saying whether something was removed.
 
 **triefocals:** since nothing is mutated, `unset` returns the new object. A
-missing path returns `obj` itself. A field that can't be removed, such as a
+missing path returns `obj` itself. A field that cannot be removed, such as a
 dataclass field typed `int`, raises `TypeError` (pydash returns `False`).
 
 A removal (`unset`, `omit`, `pop`, and the lens and focus methods) must also
@@ -181,14 +183,16 @@ The entry may vanish:
   element type (`tuple[T, ...]`, `Sequence[T]`, `list[T]`) or a mapping that is not a
   `TypedDict` (`dict[K, V]`, `Mapping[K, V]`, `Map[K, V]`). The declared type
   comes from `at[T]` or `at[T](v)` (walked down the steps) or from a record's
-  field hints. `at(v)` only knows `type(v)`, which says nothing about the
-  entries, so it doesn't count.
+  field hints. `at(v)` doesn't count: it only knows `type(v)`, which says nothing
+  about the entries.
 
-Everything else raises `TypeError`, where pydash deletes: a `dict` or `tuple`
-with no declared type (it may be a `TypedDict` or a fixed tuple), a `TypedDict`
-(any key), a fixed tuple, a record field, and a value with no entries (an
-`int`, a `str`). So a raw path never removes from a `dict` or a `tuple`; declare
-it, `unset(d, at[dict[str, int]] // "a")`. The decision is made by type before
+Everything else raises `TypeError`: a `dict` or `tuple` with no declared type
+(it may be a `TypedDict` or a fixed tuple), a `TypedDict` (any key), a fixed
+tuple, a record field, and a value with no entries (an `int`, a `str`). Of
+these, pydash deletes the `dict` and `TypedDict` keys; for the rest it returns
+`False` and leaves the object alone. This means a raw path never removes from a `dict`
+or a `tuple`; declare it, `unset(d, at[dict[str, int]] // "a")`. The decision is
+made by type before
 looking at the data: removing an absent key from a refused container raises
 too, and so does `pop` with a default. A missing level gives `obj`
 itself, unless its declared type refuses.
@@ -196,13 +200,13 @@ itself, unless its declared type refuses.
 One exception writes `None` instead of refusing: a slot of a fixed-shape
 container whose declared type admits `None`. That is a fixed tuple slot (by its
 declared type, e.g. `at[tuple[int, str | None]]`) or a record field (a
-dataclass, namedtuple, or pydantic model field, by the class's hints, so `at(v)`
+dataclass, namedtuple, or pydantic model field, by the class's hints, which makes `at(v)`
 and raw paths work too). The slot admits `None` when its type is `Any`,
 `object`, `None`, or a union holding one of them (looking through aliases,
 `Annotated`, and `NewType`); a `TypeVar`, an unresolved string annotation, and a
-`Literal` without `None` don't. pydash `unset` would delete the tuple entry
-(shifting the rest) or `delattr` the field; triefocals keeps the shape and
-writes `None`, and `pop` returns `(old value, obj with None there)`. A slot
+`Literal` without `None` don't. pydash `unset` leaves the tuple entry or the
+field alone and returns `False`; triefocals keeps the shape and writes `None`,
+and `pop` returns `(old value, obj with None there)`. A slot
 already holding `None` gives `obj` itself. A field the record doesn't have still
 raises, and so does a `TypedDict` `NotRequired` key; the field's default is not
 restored.
@@ -232,14 +236,14 @@ class OptBox:
 
 with pytest.raises(TypeError):
     unset(Map(a=Box(1)), "a.w")
-assert unset(Map(a=OptBox(1)), "a.w") == Map(a=OptBox(None))  # pydash: delattr
+assert unset(Map(a=OptBox(1)), "a.w") == Map(a=OptBox(None))  # pydash: False
 
 d = {"a": 1, "b": 2}
 with pytest.raises(TypeError):
     unset(d, "a")  # pydash: {"b": 2}
 assert unset(d, at[dict[str, int]] // "a") == {"b": 2}
 with pytest.raises(TypeError):
-    unset(Map(xs=(1, 2)), "xs[0]")  # pydash: {"xs": [2]}
+    unset(Map(xs=(1, 2)), "xs[0]")  # pydash: False
 assert unset(Map(xs=[1, 2]), "xs[0]") == Map(xs=[2])
 ```
 
@@ -249,8 +253,8 @@ assert unset(Map(xs=[1, 2]), "xs[0]") == Map(xs=[2])
 is a silent no-op.
 
 **triefocals:** the empty path focuses on `obj` itself, so `set_` returns `v`.
-`unset` removes a focus *from its parent*, and the root has no parent, so the
-empty path is a focus that is present but unremovable, like a dataclass field
+`unset` removes a focus *from its parent*, and the root has no parent. That makes the
+empty path a focus that is present but unremovable, like a dataclass field
 (section 6): it raises `TypeError`. That is the same under every spelling, raw
 `[]` as much as `path([])` or `at()`.
 
@@ -311,7 +315,7 @@ with pytest.raises(TypeError):
 **pydash:** `[3]` on a missing level creates a `list`.
 
 **triefocals:** `[3]` (or `3` in a list path) is always an index, so it creates
-a `tuple` (see 2). A raw path can't spell an integer `Map` key that doesn't
+a `tuple` (see 2). A raw path cannot spell an integer `Map` key that doesn't
 exist yet; use a lens, `at().key(3)` (or `/ 3` under a typed root `at[T]`), for
 that. The lens operator `/` steps into one exact key and never parses it; `//`
 appends a raw path and parses it like pydash. Without a declared type, `/ 3` through
@@ -336,7 +340,7 @@ assert (at[Map[str, Map[int, int]]] / "a" / 3).set(Map(), 1) == Map(a=Map({3: 1}
 
 **triefocals:** besides the free functions, `import triefocals.patch` adds
 `get_path`, `has_path`, `set_path`, `update_path`, and `unset_path` to `Map`.
-mypy can't see methods patched onto a C type, so `m.set_path(...)` is an
+mypy cannot see methods patched onto a C type, so `m.set_path(...)` is an
 `attr-defined` error under type checking; typed code calls `set_(m, ...)`.
 There is no `has_all_path`: on a raw path, `has_all` is the same as `has`.
 See [Integrations](guide/07-integrations.md).
@@ -371,21 +375,24 @@ mutated destination.
 change; a merge that changes nothing returns `obj` itself. `Map` merges with
 `dict` and `tuple` with `list`, in any mix, and the destination's container
 type wins. A mapping merges field by field into a namedtuple or dataclass.
-A source that can't be merged into `obj` as a whole raises `TypeError`. Keys
+A source that cannot be merged into `obj` as a whole raises `TypeError`. Keys
 match exactly, so `'0'` and `0` stay separate keys. The rest is as in pydash:
 lists merge index by index, a `None` source value overwrites, `merge(None, ...)`
-is `None`, and `None` sources are skipped. Merging is iterative, so very deep
+is `None`, and `None` sources are skipped. Because merging is iterative, very deep
 data doesn't hit the recursion limit.
 
-`merge_with(obj, *sources, combine=f)` is the parametric twin: a collision
-that would not deep-merge takes `f(dest_value, src_value)` instead of the
-source value: a sequence pair (whose index-wise merge `merge` would do, so
-`f` owns it: use `merge` if that is what you want), a record source, mismatched
-kinds of container, scalars, `str`/`None` leaves. Mapping-into-mapping and
-mapping-into-record still deep-merge, and a source key the destination lacks
-still places the source value: `f` is a *collision* rule. It is total, with
-no `None`-means-default escape, and it is consulted nowhere else: not at
-the top level, not for absent keys. Two arguments, destination first, unlike
+`merge_with(obj, *sources, combine=f)` is `merge` with one rule left for you
+to give. Where both sides have a key and the two values would not deep-merge,
+the result takes `f(dest_value, src_value)` instead of the source value. That
+covers two sequences, a source value that is a record, mismatched kinds of
+container, scalars, and `str`/`None` values. For two sequences, `f` is called
+and its result is used, where `merge` would go index by index; use `merge` if
+index by index is what you want. Mapping-into-mapping and mapping-into-record
+still deep-merge, and a source key the destination lacks still places the
+source value, so `f` is a rule for *collisions* only. It is called nowhere
+else: not at the top level, not for absent keys. The result of `f` is always
+used: returning `None` puts `None` there and does not fall back to the default
+rule, as it does in pydash. `f` takes two arguments, destination first, unlike
 pydash's five-argument source-first customizer. See
 [Merge and omit](guide/05-merge-omit.md).
 
@@ -442,8 +449,8 @@ what wasn't removed, and is `obj` itself when nothing was. Where pydash gives a
 `immutables.Map` (for `omit_by` on a sequence too). The rest is pydash's:
 the argument flattening (a list or tuple argument is several paths), sequence
 shifts in argument order, and a parent removed with its child. Each path
-follows `unset`'s rules, so the differences above apply per path: writes go to
-the slot the read hit (section 5), a record field can't be removed (it gets
+follows `unset`'s rules, and with them the differences above, per path: writes go to
+the slot the read hit (section 5), a record field cannot be removed (it gets
 `None` when its type admits `None`) and the empty path raises (sections 6
 and 7). `omit_by` takes only a callable
 (`TypeError` otherwise): pass paths to `omit`. And `omit_by` takes only an
@@ -490,16 +497,16 @@ with pytest.raises(TypeError):
 
 ## 13. Smaller differences at the edges
 
-These follow from the sections above. They are listed so that nothing found
-by the side-by-side pydash test (`tests/properties/test_divergence.py`) is
-left off this page. Each one is deliberate, and the reason is given with it.
+These follow from the sections above. With them, this page covers every
+difference that the side-by-side pydash test
+(`tests/properties/test_divergence.py`) finds.
 
 - **`unset` steps through records the way `get` does** (section 5). pydash's
   `get` and `set_` step through a namedtuple or dataclass field by name, but its
-  `unset` only subscripts, so it can't get past a record and does nothing.
-  triefocals resolves each segment of every operation the way `get` does, so
-  `unset` removes the key. One rule for all the operations is the point of
-  section 5: if `get` can reach a value, `unset` can remove it.
+  `unset` only subscripts, so it cannot get past a record and does nothing.
+  In triefocals `unset` removes the key, because each segment of every
+  operation is resolved the way `get` does it. One rule covers all the operations: if `get` can
+  reach a value, `unset` can remove it.
 - **The second `'0'` key turns up above the leaf as well** (section 5). pydash
   `set_` adds the string key `'0'` next to an existing int key `0` at a
   level above the leaf as well as at the leaf, and the write lands in the new branch.
@@ -510,23 +517,23 @@ left off this page. Each one is deliberate, and the reason is given with it.
   records and doesn't mutate them, so a name that isn't a field raises
   `TypeError`. A record has a fixed shape: an attribute added outside its
   fields doesn't show up in `==`, `repr`, or `dataclasses.replace`, and a frozen
-  or slotted record can't take one at all. The same name is also missing for
+  or slotted record cannot take one at all. The same name is also missing for
   `get`, `has`, and `unset`, and `merge` refuses it.
 - **`unset` of a character raises** (sections 3 and 6). A `str` is a value and
-  you can't delete from it, so `unset` of one of its characters raises
+  you cannot delete from it, so `unset` of one of its characters raises
   `TypeError`. pydash returns `False`. This is the rule from sections 6 and 7:
   a path that isn't there returns `obj` itself, and a focus that is there but
-  can't be removed raises. `get` reads the character, so it is there. An index
-  past the end, or a name, isn't there, so `unset` returns `obj`, as it does for
-  a missing dataclass field.
+  cannot be removed raises. `get` reads the character, which means it is there. An index
+  past the end, or a name, isn't there, and `unset` returns `obj` for it, as it
+  does for a missing dataclass field.
 - **Exception types differ when both raise.** triefocals raises `KeyError`
   when a read finds nothing (`get` and `pop`, and `update` without `default=`,
   which reads before it writes; section 8). It raises `TypeError` when a write
-  can't go into what is there: a value such as an `int` or `str`, a record without
-  that field, a field that can't be removed. pydash raises `AttributeError`
-  in most of these cases because it falls back to `setattr`. Its exception
-  depends on how its code fails, not on what went wrong (`FrozenInstanceError`
-  for a frozen dataclass, `TypeError` for an int token below `None`). For this
+  cannot go into what is there: a value such as an `int` or `str`, a record without
+  that field, a field that cannot be removed. pydash raises `AttributeError`
+  in most of these cases because it falls back to `setattr`. The exact type
+  comes from the operation that failed underneath (`FrozenInstanceError` for a
+  frozen dataclass, `TypeError` for an int token below `None`). For this
   reason triefocals has no exception that subclasses both `TypeError` and
   `AttributeError`: an `except AttributeError` written for pydash would also
   catch real attribute bugs. Catch the triefocals types.
@@ -570,5 +577,5 @@ with pytest.raises(TypeError):
 with pytest.raises(KeyError):
     update({"a": 1}, "a.b", lambda n: n)  # nothing to read; pydash: AttributeError
 with pytest.raises(TypeError):
-    update({"a": 1}, "a.b", lambda n: n, default=0)  # can't write into an int
+    update({"a": 1}, "a.b", lambda n: n, default=0)  # cannot write into an int
 ```

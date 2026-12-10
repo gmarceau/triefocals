@@ -85,7 +85,7 @@ def test_slash_composes_or_steps_into_one_key_and_double_slash_appends_a_raw_pat
     counts = at[Inventory].attr("counts")
     apples = at[Map[str, int]].key("apples")
     assert counts / apples == counts.then(apples)
-    with pytest.raises(TypeError, match=r"lens // needs a raw path .*goes through /"):
+    with pytest.raises(TypeError, match=r"lens // needs a raw path .*a lens or a key goes through /"):
         counts // apples  # type: ignore[operator]  # an optic composes with /
     with pytest.raises(TypeError, match=r"lens // needs a raw path"):
         counts // ("a", "b")  # type: ignore[operator]  # a tuple is not a path
@@ -337,4 +337,4 @@ def test_at_getitem_rejects_path_like(bad: Any) -> None:
 def test_at_reads_like_a_function() -> None:
     assert callable(at) and repr(at) == "at" and at.__name__ == "at"
     assert str(inspect.signature(at)).startswith("(v")
-    assert (at.__doc__ or "").startswith("The start of every chain")
+    assert (at.__doc__ or "").startswith("Start a lens or a `Focus`.")

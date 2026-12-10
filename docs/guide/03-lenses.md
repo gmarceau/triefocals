@@ -1,19 +1,13 @@
 # Lenses
 
-A raw path is a string or a list, so mypy can't know what it points to:
+A raw path is a string or a list, so mypy cannot know what it points to:
 `get(m, "a.b")` is `Any`. A *lens* is a path stored as a typeful value: it can read
 one spot inside a bigger value, and build a new value with that spot changed.
-*Typeful* means that the lens carries two types, the type of the value it
+*Typeful* means that every lens carries two types, the type of the value it
 reads from and the type of the spot, written `Lens[S, A]`, and mypy checks
 every read and write against them.
 After this page you can build a lens that mypy checks, keep it and reuse it,
-and spell one inline with `/` and `//`. It assumes [Paths](02-paths.md).
-
-This is the longest page of the guide, because it holds every rule. On a
-first reading, the example below, [The builders](#the-builders),
-[Reading and writing](#reading-and-writing-get-set-update-has-and-unset), and
-[Inline paths](#inline-paths--and-) are enough. The other sections are there
-for the day a write surprises you.
+and spell one inline with `/` and `//`. It builds on [Paths](02-paths.md).
 
 ```python
 from dataclasses import dataclass
@@ -35,30 +29,31 @@ class Cart:
     items: tuple[Item, ...]
 
 
-cart = Cart("ann", (Item("shoes", 12.50), Item("hat", 20.00)))
+cart = Cart("nadia", (Item("surf lesson", 60.00), Item("fish and chips on the pier", 24.00)))
 
 customer = at[Cart].field(lambda c: c.customer)  # Lens[Cart, str]
 first_price = at[Cart].field(lambda c: c.items[0].price)  # Lens[Cart, float]
 
-assert customer.get(cart) == "ann"
-assert first_price.get(cart) == 12.50
-on_sale = first_price.set(cart, 10.00)
-assert on_sale.items[0] == Item("shoes", 10.00)
-assert cart.items[0] == Item("shoes", 12.50)  # unchanged
-assert first_price.update(cart, lambda p: p * 2).items[0] == Item("shoes", 25.00)
+assert customer.get(cart) == "nadia"
+assert first_price.get(cart) == 60.00
+on_sale = first_price.set(cart, 50.00)
+assert on_sale.items[0] == Item("surf lesson", 50.00)
+assert cart.items[0] == Item("surf lesson", 60.00)  # unchanged
+assert first_price.update(cart, lambda p: p * 2).items[0] == Item("surf lesson", 120.00)
 
 # first_price.set(cart, "free")
 # mypy: Argument 2 to "set" of "Lens" has incompatible type "str"; expected "float"
 
 with pytest.raises(KeyError):
-    first_price.get(Cart("bob", ()))  # an empty cart has no first price
+    first_price.get(Cart("dmitri", ()))  # an empty cart has no first price
 ```
 
 ## Typed lenses
 
-The *focus* of a lens is the spot it points at, and a *typed* lens is one
-where mypy knows the type of the focus, so a wrong write is an error before
-the program runs. `Lens[S, A]` focuses exactly one value of type `A` inside an
+The *focus* of a lens is the spot it points at. Every lens is typeful, but its
+two types can both be `Any`, as they are for `path("a.b")`, and then mypy
+checks nothing. A *typed* lens is one where mypy knows the type of the focus,
+so a wrong write is an error before the program runs. `Lens[S, A]` focuses exactly one value of type `A` inside an
 `S`, which is called its *source*. Start one with `at[T]`, which is
 `Lens[T, T]`, and narrow the focus with builder methods. Each builder returns a new lens; lenses are immutable,
 hashable, and equal when their steps are.
@@ -85,12 +80,12 @@ namedtuple, a pydantic model.
   `int` included. `.index(i)` focuses an element of a `tuple[T, ...]` focus.
   Each is typed on its own kind of container only. `.getitem(k)` takes
   either, and so does `/ k`, [below](#inline-paths--and-).
-- `.path(p)` takes a raw pydash path. Paths can't be typed statically, so it
+- `.path(p)` takes a raw pydash path. Paths cannot be typed statically, so it
   is `Lens[Any, Any]`, and composing one (`/ path(p)`, `.then(at // p)`) gives
   an untyped lens too.
-- `.attr(name)` takes an attribute name. It keeps the source type, so reads
-  stay typed, but the focus is `Any`. Nothing could check what a write stores
-  there, so a write through it raises `TypeError`: write with
+- `.attr(name)` takes an attribute name. It keeps the source type, which keeps
+  reads typed, but the focus is `Any`. Since nothing could check what a write
+  stores there, a write through it raises `TypeError`: write with
   `.field(lambda r: r.x)`.
 
 ```python
@@ -120,8 +115,8 @@ class Inventory:
     users: Map[str, User] = Map()
 
 
-bob = User("bob", Address("Paris", "75001"), ("admin",))
-inv = Inventory(counts=Map(apples=3), users=Map(bob=bob))
+noor = User("noor", Address("Paris", "75001"), ("admin",))
+inv = Inventory(counts=Map(apples=3), users=Map(noor=noor))
 
 apples = at[Inventory].field(lambda i: i.counts).key("apples")  # Lens[Inventory, int]
 assert apples.get(inv) == 3
@@ -130,12 +125,12 @@ assert apples.update(inv, lambda n: n + 1).counts == Map(apples=4)
 assert inv.counts == Map(apples=3)  # unchanged
 
 # one .field can hold a whole chain of attributes, keys and indexes
-city = at[Inventory].field(lambda i: i.users["bob"].addr.city)  # Lens[Inventory, str]
-assert city.set(inv, "Lyon").users["bob"].addr == Address("Lyon", "75001")
+city = at[Inventory].field(lambda i: i.users["noor"].addr.city)  # Lens[Inventory, str]
+assert city.set(inv, "Lyon").users["noor"].addr == Address("Lyon", "75001")
 first_tag = at[User].field(lambda u: u.tags).index(0)  # Lens[User, str]
-assert first_tag.get(bob) == "admin"
+assert first_tag.get(noor) == "admin"
 
-loose = at[Inventory].path("users.bob.addr.city")  # Lens[Any, Any]: untyped
+loose = at[Inventory].path("users.noor.addr.city")  # Lens[Any, Any]: untyped
 assert loose.get(inv) == "Paris"
 assert loose != city  # they differ on writes through a missing level (below)
 ```
@@ -220,8 +215,9 @@ assert at / user_city is user_city  # the identity changes nothing
 ```
 
 `at / user_city` is `user_city` itself, with its types and its declared
-root. So a chain folded from `at`, as in `acc = at; acc = acc / user_city` or
-`reduce(truediv, lenses, at)`, is the chain written by hand.
+root. That makes a chain folded from `at`, as in
+`acc = at; acc = acc / user_city` or `reduce(truediv, lenses, at)`, the chain
+written by hand.
 `at() / user_city` is also `user_city` at runtime, but mypy types it
 `Lens[Any, str]`, since `at()` is `Lens[Any, Any]`.
 
@@ -247,11 +243,89 @@ assert unset(m, apples) == Map()
 
 Untyped writes return `Any`. A raw path, as in `set_(m, "a.b", 1)`, can write
 anything, and so can `path(...)`, `at[T].path(...)`, and `at[T] // ...`, which
-are each a `Lens[Any, Any]`. So the result doesn't claim `m`'s type. `unset`
+are each a `Lens[Any, Any]`. The result of any of them doesn't claim `m`'s type. `unset`
 with a raw path keeps it. For a typed result, spell the path with typed steps:
 `/`, `.key`, `.field`, and the like.
 
-### What a write creates
+## Inline paths: `/` and `//`
+
+`/` and `//` are operators that spell a path inline.
+
+`/` is the typed one. With a lens on the right it composes: `a / b` is
+`a.then(b)`. With anything else it steps into one exact item: `a / k` is
+`a.getitem(k)`. That key is never parsed: `a / "x.y"`, `a / "[0]"`, and
+`a / 3` are each a single literal key. mypy checks the key against the focus:
+a `K` for a `Map[K, V]` focus, an `int` for a `tuple[E, ...]` focus.
+
+`//` is the untyped one: `a // "x.y[0]"` is `a.path("x.y[0]")`, a raw pydash
+path. The result is a `Lens[Any, Any]`, and a write through one returns `Any`.
+
+A key that is itself a lens isn't supported, because a lens after `/` always
+composes. And `//` takes only a raw path (`str`, `int`, or `list`), so a tuple
+is a `TypeError`.
+
+`at` takes both operators as shorthand for `at()`: `at / k` is `at().getitem(k)`
+and `at // p` is `at().path(p)`. `at[T]` is the typed root to start a chain
+from, and `at()` is the untyped one. `at(v)` binds a value instead; see
+[Updating a value where it lives](04-focus.md).
+
+```python
+import pytest
+from immutables import Map
+
+from triefocals import at, path
+
+m = Map({"a.b": 1, "a": Map(b=2)})
+assert (at / "a.b").get(m) == 1  # one literal key
+assert (at // "a.b").get(m) == 2  # a raw path
+assert at / "a" / "b" == at // "a.b" == path("a.b")
+
+slots = at[Map[str, Map[int, str]]]  # the typed root
+slot = slots / "kwame" / 3  # Lens[Map[str, Map[int, str]], str]
+assert slot.set(Map(), "x") == Map(kwame=Map({3: "x"}))  # 3 is a Map key
+assert (at / "kwame" // "[0]").set(Map(), "x") == Map(kwame=("x",))  # [0] is an index
+
+with pytest.raises(TypeError):
+    (slots / "kwame" // "[0]").set(Map(), "x")  # a tuple where Map[int, str] is declared
+with pytest.raises(TypeError):
+    at // ("a", "b")  # type: ignore[operator]
+```
+
+mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
+`Any`, so `/` there takes any key.
+
+### Stepping into a record
+
+The typed spelling for a record is `.field(lambda u: u.addr)`. `/` takes a
+lens or one item key, never an attribute name or a lambda: on a record
+focus `at[User] / "addr"` is a mypy error. An attribute name is out because
+Python typing has no `keyof`, so mypy cannot check a string against a class's
+attributes. A lambda is out because after `/` it would make a callable `Map`
+key (`at[Map[type, str]] / int`) look like a field function.
+
+At runtime an untyped `at() / "addr"` (or `at // "addr"`) still reads and
+writes the attribute, since one step serves both keys and attributes. Through
+a missing record level, `.field` creates the record from its
+declared type or raises `KeyError`, as in
+[What a write creates](#what-a-write-creates).
+
+```python
+from dataclasses import dataclass
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class User:
+    name: str
+
+
+name = at[User].field(lambda u: u.name)  # Lens[User, str]; at[User] / "name" won't type
+assert (at / "name").get(User("noor")) == name.get(User("noor")) == "noor"
+assert (at / "name").set(User("noor"), "chen") == name.set(User("noor"), "chen") == User("chen")
+```
+
+## What a write creates
 
 A *missing level* is a container on the way to the focus that is not there
 yet. What a write creates in its place depends on what the lens knows. In the
@@ -269,7 +343,7 @@ the empty value of its declared type:
 
 A level with no empty value refuses with `KeyError`: a record with a required
 field, a fixed `tuple[int, str]`, an `int`. So does a union the next step
-can't pick one member of; `Rec | None` picks `Rec`.
+cannot pick one member of; `Rec | None` picks `Rec`.
 
 A raw path creates what pydash creates: a `Map` for a key, and a `tuple` for
 an index, padded with `None`. That is checked against the declared type
@@ -280,7 +354,7 @@ Without a declared type, a key step creates a `Map()`, an index step a
 `KeyError`. That is the case after `at()`, below `Any`, and after
 [`Lens.of`](08-custom-lenses.md).
 
-So a write through `.field` creates a missing level only as declared. Under
+A write through `.field`, then, creates a missing level only as declared. Under
 `at[T]`, `r.slots[0]` on a `Map[int, str]` field creates a `Map`. Without a
 declared type, a subscript refuses to create the level and raises `KeyError`,
 as an attribute does: `m["a"]` could be a `dict`, a `list`, or a fixed tuple
@@ -308,13 +382,13 @@ class Point(NamedTuple):
     y: int
 
 
-hits = (at[Map[str, Stats]] / "bob").field(lambda s: s.hits) / "home"
-assert hits.set(Map(), 1) == Map(bob=Stats(Map(home=1)))  # Stats() created
+hits = (at[Map[str, Stats]] / "kwame").field(lambda s: s.hits) / "home"
+assert hits.set(Map(), 1) == Map(kwame=Stats(Map(home=1)))  # Stats() created
 x = (at[Map[str, Point]] / "p").field(lambda p: p.x)
 with pytest.raises(KeyError):
     x.set(Map(), 1)  # Point has no defaults: nothing to create
 with pytest.raises(TypeError):
-    (at[Map[str, Stats]] // "bob.hits").set(Map(), Map())  # the raw path creates a Map, not a Stats
+    (at[Map[str, Stats]] // "kwame.hits").set(Map(), Map())  # the raw path creates a Map, not a Stats
 ```
 
 A typed index never pads with `None`: `.index(i)` replaces at `i < len`,
@@ -334,73 +408,12 @@ with pytest.raises(IndexError):
 assert set_(Map(xs=(7,)), "xs[2]", 9) == Map(xs=(7, None, 9))
 ```
 
-### Stepping into a fixed tuple
-
-For a fixed tuple such as `tuple[int, str]`, step in with
-`.field(lambda t: t[i])`, which types each slot on its own. `.index(i)`,
-`/ i`, and `.getitem(i)` need a `tuple[T, ...]`, of any length and one
-element type, or a one-element `tuple[T]`: its elements share one type.
-
-What happens when you use one of those three on a fixed tuple depends on its
-length. On a fixed tuple of length 2 to 8 those steps return
-`UseFieldForAFixedTuple`, which has no methods, so mypy flags the
-`.get`/`.set` after them. On a longer one mypy can't tell, and a write through
-them raises `TypeError` whenever the tuple's declared type is known (`at[T]`,
-a record field). The one case neither catches is `at(t)` on a fixed tuple
-longer than 8, since `at(v)` only knows the bare class `tuple`.
-
-## Inline paths: `/` and `//`
-
-Two operators spell paths inline.
-
-`/` is the typed one. With a lens on the right it composes: `a / b` is
-`a.then(b)`. With anything else it steps into one exact item: `a / k` is
-`a.getitem(k)`. That key is never parsed, so `a / "x.y"`, `a / "[0]"`, and
-`a / 3` are each a single literal key. mypy checks the key against the focus:
-a `K` for a `Map[K, V]` focus, an `int` for a `tuple[E, ...]` focus.
-
-`//` is the untyped one: `a // "x.y[0]"` is `a.path("x.y[0]")`, a raw pydash
-path. The result is a `Lens[Any, Any]`, so writes through it return `Any`.
-
-A key that is itself a lens isn't supported, because a lens after `/` always
-composes. And `//` takes only a raw path (`str`, `int`, or `list`), so a tuple
-is a `TypeError`.
-
-`at` takes both operators as shorthand for `at()`: `at / k` is `at().getitem(k)`
-and `at // p` is `at().path(p)`. `at[T]` is the typed root to start a chain
-from, and `at()` is the untyped one. `at(v)` binds a value instead; see
-[Updating a value where it lives](04-focus.md).
-
-```python
-import pytest
-from immutables import Map
-
-from triefocals import at, path
-
-m = Map({"a.b": 1, "a": Map(b=2)})
-assert (at / "a.b").get(m) == 1  # one literal key
-assert (at // "a.b").get(m) == 2  # a raw path
-assert at / "a" / "b" == at // "a.b" == path("a.b")
-
-slots = at[Map[str, Map[int, str]]]  # the typed root
-slot = slots / "bob" / 3  # Lens[Map[str, Map[int, str]], str]
-assert slot.set(Map(), "x") == Map(bob=Map({3: "x"}))  # 3 is a Map key
-assert (at / "bob" // "[0]").set(Map(), "x") == Map(bob=("x",))  # [0] is an index
-
-with pytest.raises(TypeError):
-    (slots / "bob" // "[0]").set(Map(), "x")  # a tuple where Map[int, str] is declared
-with pytest.raises(TypeError):
-    at // ("a", "b")  # type: ignore[operator]
-```
-
-mypy rejects `slots / 3` (the root's keys are `str`). After `//` the focus is
-`Any`, so `/` there takes any key.
-
 ### When to write `.key(k)` instead of `/ k`
 
 `.key(k)` and `/ k` read the same. They differ only on a write through a
 missing level when no declared type says what that level is: `at(v)` on a
-`Map`, `at()`, below `Any`. There, the name is the creation hint. `.key(k)`
+`Map`, `at()`, below `Any`. There, the name of the method says which
+container to create. `.key(k)`
 says "a `Map`" and creates `Map()`; `.index(i)` says "a tuple" and creates
 `()`. `/ k` and `.getitem(k)` don't say, so they create `Map()` for a
 non-`int` key and raise `KeyError` for an `int` key, which could be either.
@@ -422,35 +435,19 @@ with pytest.raises(KeyError):
 assert (at[Map[str, Map[int, str]]] / "a" / 0).set(m, "x") == Map(a=Map({0: "x"}))
 ```
 
-### Stepping into a record
+## Stepping into a fixed tuple
 
-The typed spelling for a record is `.field(lambda u: u.addr)`. `/` takes a
-lens or one item key, never an attribute name or a lambda, so on a record
-focus `at[User] / "addr"` is a mypy error. There are two reasons. Python
-typing has no `keyof`, so mypy can't check a string against a class's
-attributes. And a lambda after `/` would make a callable `Map` key
-(`at[Map[type, str]] / int`) look like a field function.
+For a fixed tuple such as `tuple[int, str]`, step in with
+`.field(lambda t: t[i])`, which types each slot on its own. `.index(i)`,
+`/ i`, and `.getitem(i)` need a `tuple[T, ...]`, of any length and one
+element type, or a one-element `tuple[T]`: its elements share one type.
 
-At runtime an untyped `at() / "addr"` (or `at // "addr"`) still reads and
-writes the attribute, since one step serves both keys and attributes. Through
-a missing record level, `.field` creates the record from its
-declared type or raise `KeyError`, as in
-[What a write creates](#what-a-write-creates).
-
-```python
-from dataclasses import dataclass
-
-from triefocals import at
-
-
-@dataclass(frozen=True)
-class User:
-    name: str
-
-
-name = at[User].field(lambda u: u.name)  # Lens[User, str]; at[User] / "name" won't type
-assert (at / "name").get(User("bob")) == name.get(User("bob")) == "bob"
-assert (at / "name").set(User("bob"), "al") == name.set(User("bob"), "al") == User("al")
-```
+What happens when you use one of those three on a fixed tuple depends on its
+length. On a fixed tuple of length 2 to 8 those steps return
+`UseFieldForAFixedTuple`, which has no methods, so mypy flags the
+`.get`/`.set` after them. On a longer one mypy cannot tell, and a write through
+them raises `TypeError` whenever the tuple's declared type is known (`at[T]`,
+a record field). The one case neither catches is `at(t)` on a fixed tuple
+longer than 8, since `at(v)` only knows the bare class `tuple`.
 
 Next: [Updating a value where it lives](04-focus.md).

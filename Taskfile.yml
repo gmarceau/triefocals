@@ -5,7 +5,7 @@ tasks:
     deps: [check]
 
   check:
-    deps: [test, typecheck, lint]
+    deps: [test, typecheck, lint, docs-build]
 
   test:
     cmds:
@@ -22,3 +22,16 @@ tasks:
   fuzz:
     cmds:
       - HYPOTHESIS_PROFILE=deep uv run pytest tests/properties
+
+  docs:
+    desc: Serve the docs site locally, rebuilding on change
+    cmds:
+      - uv run --group docs mkdocs serve
+
+  docs-build:
+    desc: Build the docs site into site/; a broken link or anchor fails the build
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    cmds:
+      - uv run --group docs mkdocs build --strict
+

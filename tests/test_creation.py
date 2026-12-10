@@ -352,3 +352,11 @@ def test_created_levels_validate_against_the_form(data: st.DataObject, form: obj
     root = Map[str, form]  # type: ignore[valid-type]
     assert TypeAdapter(root).validate_python(out, strict=True) == out
     assert lens.get(out) == value
+
+
+def test_int_key_through_a_missing_level_names_the_declared_type() -> None:
+    """The message of ``/ k`` with an int key through a missing, untyped level uses the
+    docs' words: 'declared type', not 'type form' (triefocals-9uv.48)."""
+    sizes: Map[str, Any] = Map()
+    with pytest.raises(KeyError, match=r"cannot create 'shoes': no declared type says .*declared type with at\[T\]"):
+        (at(sizes) / "shoes" / 0).set("small")

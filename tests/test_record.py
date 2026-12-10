@@ -110,7 +110,6 @@ REJECTED: list[Fn] = [
     # returning something that isn't the accessed value
     lambda u: 3,
     lambda u: None,
-    lambda u: u,
     lambda u: u.__class__,
     lambda u: (u.a, u.b),
     lambda u: [u.a],
@@ -121,6 +120,27 @@ REJECTED: list[Fn] = [
 def test_rejected(fn: Fn) -> None:
     with pytest.raises(FieldRecordError):
         record(fn)
+
+
+def _same(u: Any) -> Any:
+    return u
+
+
+def test_identity_records_no_step() -> None:
+    """A function that returns its argument untouched records nothing (triefocals-4az.88)."""
+    assert record(lambda u: u) == ()
+    assert record(_same) == ()
+
+
+def test_identity_that_calls_something_records_no_step() -> None:
+    """Zero steps leave nothing to mark read-only: still ``()``."""
+
+    class Same:
+        def __call__(self, u: Any) -> Any:
+            return u
+
+    assert record(Same()) == ()  # no bytecode
+    assert record(lambda u: _same(u)) == ()
 
 
 def test_in_place_operators_rejected() -> None:

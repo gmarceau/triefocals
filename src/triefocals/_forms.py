@@ -56,6 +56,7 @@ raises ``TypeError``. Existing containers are never checked.
 import collections.abc
 import dataclasses
 import functools
+import inspect
 import reprlib
 import types
 import typing
@@ -216,10 +217,27 @@ def pick(form: object, step: Step) -> object:
 
 @functools.cache
 def _hints(cls: type) -> dict[str, Any]:
+    """``get_type_hints(cls)``; when one annotation can't be resolved, each field's
+    hint resolved on its own, the unresolvable ones left as written (a string says
+    nothing as a form, and doesn't admit ``None``), so its siblings keep theirs."""
     try:
         return get_type_hints(cls)
-    except Exception:  # an unresolvable annotation: the form is lost below
-        return {}
+    except Exception:
+        pass
+    hints: dict[str, Any] = {}
+    for base in reversed(cls.__mro__):
+        try:
+            own = inspect.get_annotations(base)
+        except Exception:
+            continue
+        scope = {**vars(base), **{p.__name__: p for p in getattr(base, "__type_params__", ())}}
+        for name, annotation in own.items():
+            stub = type("_", (), {"__module__": base.__module__, "__annotations__": {name: annotation}})
+            try:
+                hints[name] = get_type_hints(stub, localns=scope)[name]
+            except Exception:
+                hints[name] = annotation
+    return hints
 
 
 def child(form: object, step: Step) -> object:
@@ -352,9 +370,9 @@ def create(declared: object, nxt: Step, key: Hashable | None) -> object:
     m = pick(declared, nxt)
     if (m is None or m is AMBIGUOUS) and isinstance(nxt, Prop) and nxt.unhinted and isinstance(nxt.key, int):
         raise KeyError(
-            f"cannot create {key!r}: no type form says whether it is a Map or a tuple for "
+            f"cannot create {key!r}: no declared type says whether it is a Map or a tuple for "
             f"the int item step {nxt.key!r}; spell the step .key({nxt.key!r}) (Map) or "
-            f".index({nxt.key!r}) (tuple), or give the root a type form with at[T]"
+            f".index({nxt.key!r}) (tuple), or give the root a declared type with at[T]"
         )
     if m is None or type(nxt) not in (Prop, Custom):
         return nxt.empty()
@@ -479,11 +497,17 @@ def check_removal(container: object, key: Hashable, step: Step, form: object) ->
         name, slot = found
         if slot is not _UNDECLARED and admits_none_strictly(slot):
             return True
-        why = "its type is not declared" if slot is _UNDECLARED else f"{_show(slot)} does not admit None"
-        fix = "X | None" if slot is _UNDECLARED else f"{_show(slot)} | None"
+        if slot is _UNDECLARED:
+            why, fix = "its type is not declared", "declare it X | None"
+        elif isinstance(slot, (str, typing.ForwardRef)):
+            text = slot if isinstance(slot, str) else slot.__forward_arg__
+            why = f"its annotation {text!r} cannot be resolved"
+            fix = "make the name importable where the class is defined, and the type admit None"
+        else:
+            why, fix = f"{_show(slot)} does not admit None", f"declare it {_show(slot)} | None"
         raise TypeError(
             f"cannot remove field {name!r} from {record.__qualname__}: a record field never vanishes and "
-            f"{why}; declare it {fix}"
+            f"{why}; {fix}"
         )
     if container is MISSING:
         return False  # an absent container whose form says nothing: nothing to remove (D2)

@@ -25,29 +25,33 @@ Requires Python 3.13 or later, on CPython.
 from triefocals import get, set_, unset, update
 
 cart = {
-    "customer": "ann",
-    "items": [{"name": "shoes", "price": 12.50}, {"name": "hat", "price": 20.00}],
+    "customer": "amara",
+    "items": [
+        {"name": "concert for two", "price": 96.00},
+        {"name": "cooking class", "price": 75.00},
+    ],
 }
 
-assert get(cart, "items[1].name") == "hat"
+assert get(cart, "items[1].name") == "cooking class"
 assert get(cart, "coupon", default=None) is None
 
-on_sale = set_(cart, "items[0].price", 10.00)
-assert on_sale["items"][0] == {"name": "shoes", "price": 10.00}
+on_sale = set_(cart, "items[0].price", 80.00)
+assert on_sale["items"][0] == {"name": "concert for two", "price": 80.00}
 
-doubled = update(cart, ["items", 1, "price"], lambda price: price * 2)
-assert doubled["items"][1] == {"name": "hat", "price": 40.00}
+doubled = update(cart, ["items", 1, "price"], lambda price: price * 2)  # bring a friend
+assert doubled["items"][1] == {"name": "cooking class", "price": 150.00}
 
-assert unset(cart, "items[1]")["items"] == [{"name": "shoes", "price": 12.50}]
+assert unset(cart, "items[1]")["items"] == [{"name": "concert for two", "price": 96.00}]
 ```
 
 A *raw path* is a pydash path: a string such as `"items[0].price"`, or a list
 of keys such as `["items", 1, "price"]`. `get`, `set_`, `update`, and `unset`
-take the paths you already write, and each write hands you a new cart. One
-caution: a *data key* is a key that comes from your data rather than from your
-source code, such as a customer's name, and it never goes into a raw path,
-where `"[0]"` would be read as an index. Give it to `at / k` instead, which
-takes any key literally.
+take the paths you already write, and each write hands you a new cart. This
+cart has no coupon, and `get` raises `KeyError` on a missing path unless you
+pass a default. A *data key* is a key that comes from your data
+rather than from your source code, such as a customer's name, and it never
+goes into a raw path, where `"[0]"` would be read as an index. Give it to
+`at / k` instead, which takes any key literally.
 
 See [Paths](docs/guide/02-paths.md), and its section
 ["Raw paths and data keys"](docs/guide/02-paths.md#raw-paths-and-data-keys)
@@ -60,25 +64,33 @@ from immutables import Map
 
 from triefocals import set_
 
-cart = {"items": [{"name": "shoes", "price": 12.50}, {"name": "hat", "price": 20.00}]}
-on_sale = set_(cart, "items[0].price", 10.00)
-assert cart["items"][0]["price"] == 12.50  # the old cart is still here
-assert on_sale["items"][1] is cart["items"][1]  # the hat is shared, not copied
-assert set_(cart, "items[0].price", 12.50) is cart  # nothing to change
+cart = {
+    "items": [
+        {"name": "concert for two", "price": 96.00},
+        {"name": "cooking class", "price": 75.00},
+    ]
+}
+on_sale = set_(cart, "items[0].price", 80.00)
+assert cart["items"][0]["price"] == 96.00  # the old cart is still here
+assert on_sale["items"][1] is cart["items"][1]  # the cooking class is shared, not copied
+assert set_(cart, "items[0].price", 96.00) is cart  # nothing to change
 
-frozen = Map(items=(Map(name="shoes", price=12.50), Map(name="hat", price=20.00)))
-on_sale = set_(frozen, "items[0].price", 10.00)
-assert on_sale["items"][0] == Map(name="shoes", price=10.00)
+frozen = Map(
+    items=(Map(name="concert for two", price=96.00), Map(name="cooking class", price=75.00))
+)
+on_sale = set_(frozen, "items[0].price", 80.00)
+assert on_sale["items"][0] == Map(name="concert for two", price=80.00)
 assert on_sale["items"][1] is frozen["items"][1]
 ```
 
-A *persistent* (functional-style) value is never changed in place: a write
-gives you a new value, and the old one is still there, unchanged. `Map` is the
+Nothing here was changed in place. That is the *persistent* (functional-style)
+way to write: every write gives you a new value, and the old one is still
+there, unchanged. `Map` is the
 persistent map of the `immutables` package. triefocals writes this way into
-`dict`, `list`, `Map`, `tuple`, and dataclasses, in any mix, so there is
+`dict`, `list`, `Map`, `tuple`, and dataclasses, in any mix. There is
 nothing to convert before you start. The new value shares
 every part the write did not touch, and a write that changes nothing returns
-the object you passed in, so `is` tells you whether anything happened.
+the object you passed in: test with `is` to learn whether anything happened.
 
 See [Paths, "Write semantics"](docs/guide/02-paths.md#write-semantics).
 
@@ -103,12 +115,12 @@ class Cart:
     items: tuple[Item, ...]
 
 
-cart = Cart((Item("shoes", 12.50), Item("hat", 20.00)))
+cart = Cart((Item("island ferry", 24.00), Item("kayak rental", 30.00)))
 first_price = at[Cart].field(lambda c: c.items[0].price)  # Lens[Cart, float]
 
-assert first_price.get(cart) == 12.50
-assert first_price.set(cart, 10.00).items[0] == Item("shoes", 10.00)
-assert first_price.update(cart, lambda p: p * 2).items[0] == Item("shoes", 25.00)
+assert first_price.get(cart) == 24.00
+assert first_price.set(cart, 20.00).items[0] == Item("island ferry", 20.00)
+assert first_price.update(cart, lambda p: p * 2).items[0] == Item("island ferry", 48.00)
 
 # first_price.set(cart, "free")
 # mypy: Argument 2 to "set" of "Lens" has incompatible type "str"; expected "float"
@@ -118,15 +130,16 @@ with pytest.raises(KeyError):
 ```
 
 A raw path is a string or a list, so mypy cannot know what it points to. A
-*lens* is a
-path stored as a typeful value: it can read one spot inside a bigger value, and build
-a new value with that spot changed. Typeful means that the lens carries
-the type of the value it reads from and the type of the spot, so mypy checks
-what you do with it. Start one with `at[T]` and step in with
-`.field`, and the lens is *typed*: mypy knows the type of the spot, so a wrong
-write is an error before the program runs.
+*lens* is the same path kept as a typeful value: it reads one spot inside a
+bigger value, and builds a new value with that spot changed. *Typeful* means
+that every lens carries two types, the type of the value it reads from and the
+type of the spot, and mypy checks what you do with the lens against them. A
+lens built from a raw path carries them too, but both are `Any`, which checks
+nothing. Start one with `at[T]` and step in with `.field`, and the lens is
+*typed*: now mypy knows the type of the spot, which makes a wrong write an
+error before the program runs.
 
-`.field` does something unusual with the function you give it. It calls the
+`.field` does something unusual with the function you give it: it calls the
 function once, when the lens is built, on a stand-in object, a *proxy*, that
 notes each attribute and subscript the function reads. That chain of steps is
 the lens, and the function never sees your data. This is *proxy recording*.
@@ -151,21 +164,21 @@ class Item:
     price: float
 
 
-carts = Map(ann=(Item("shoes", 12.50), Item("hat", 20.00)))
+carts = Map(kenji=(Item("train to Osaka", 42.50), Item("ramen for two", 26.00)))
 
-first = at[Map[str, tuple[Item, ...]]] / "ann" / 0  # typed: it points at an Item
-assert first.get(carts) == Item("shoes", 12.50)
-assert first.field(lambda i: i.price).set(carts, 10.00)["ann"][0] == Item("shoes", 10.00)
+first = at[Map[str, tuple[Item, ...]]] / "kenji" / 0  # typed: it points at an Item
+assert first.get(carts) == Item("train to Osaka", 42.50)
+assert first.field(lambda i: i.price).set(carts, 38.00)["kenji"][0] == Item("train to Osaka", 38.00)
 
-loose = at // "ann[1].price"  # a raw path: Lens[Any, Any]
-assert loose.get(carts) == 20.00
-assert not (at / "ann[1]").has(carts)  # after /, "ann[1]" is one key, and nobody has it
+loose = at // "kenji[1].price"  # a raw path: Lens[Any, Any]
+assert loose.get(carts) == 26.00
+assert not (at / "kenji[1]").has(carts)  # after /, "kenji[1]" is one key, and nobody has it
 ```
 
-Two operators build a lens one step at a time. `/` steps into one exact key,
+`/` and `//` build a lens one step at a time. `/` steps into one exact key,
 which is never parsed, and mypy checks the key and the type of what it finds.
-`//` appends a raw path, which mypy cannot check, so what comes after it is
-`Any`.
+`//` appends a raw path, and since mypy cannot check one, what comes after it
+is `Any`.
 
 See [Lenses, "Inline paths"](docs/guide/03-lenses.md#inline-paths--and-).
 
@@ -186,20 +199,21 @@ class Item:
 
 
 carts: Map[str, tuple[Item, ...]] = Map()
-carts = (at(carts) / "ann").update(lambda items: (*items, Item("hat", 20.00)), default=())
-assert carts == Map(ann=(Item("hat", 20.00),))
+carts = (at(carts) / "priya").update(
+    lambda items: (*items, Item("pottery workshop", 55.00)), default=()
+)
+assert carts == Map(priya=(Item("pottery workshop", 55.00),))
 
-hat_price = (at(carts) / "ann" / 0).field(lambda i: i.price)
-assert hat_price.get() == 20.00  # a read returns the focus
-carts = hat_price.set(18.00)  # a write returns the new carts
-assert carts == Map(ann=(Item("hat", 18.00),))
+workshop_price = (at(carts) / "priya" / 0).field(lambda i: i.price)
+assert workshop_price.get() == 55.00  # a read returns the focus
+carts = workshop_price.set(49.50)  # a write returns the new carts
+assert carts == Map(priya=(Item("pottery workshop", 49.50),))
 ```
 
-The *focus* of a lens is the spot it points at. A lens is a typeful path to keep; for
-one update, right where the value lives, `at(v)` starts a `Focus`, which is a
-lens with its value already attached. Its reads return the focus and its
-writes return the new `v`, so a write is an assignment back to where `v` came
-from.
+A lens is a typeful path to keep, and the spot it points at is its *focus*.
+For one update, right where the value lives, `at(v)` starts a `Focus`, which
+is a lens with its value already attached. Its reads return the focus and its
+writes return the new `v`, which you assign back to where `v` came from.
 
 See [Updating a value where it lives](docs/guide/04-focus.md).
 
@@ -210,24 +224,24 @@ from immutables import Map
 
 from triefocals import merge, merge_with, omit
 
-cart = Map(customer="ann", quantities=Map(shoes=1, hat=2))
+cart = Map(customer="mateo", guests=Map(dinner=6, karaoke=4))
 
-assert merge(cart, {"coupon": "WELCOME", "quantities": {"scarf": 1}}) == Map(
-    customer="ann", coupon="WELCOME", quantities=Map(shoes=1, hat=2, scarf=1)
+assert merge(cart, {"coupon": "WELCOME", "guests": {"museum": 2}}) == Map(
+    customer="mateo", coupon="WELCOME", guests=Map(dinner=6, karaoke=4, museum=2)
 )
 
-other = Map(quantities=Map(hat=1, scarf=1))
+other = Map(guests=Map(karaoke=2, museum=2))
 assert merge_with(cart, other, combine=lambda mine, theirs: mine + theirs) == Map(
-    customer="ann", quantities=Map(shoes=1, hat=3, scarf=1)
+    customer="mateo", guests=Map(dinner=6, karaoke=6, museum=2)
 )
 
-assert omit(cart, "customer", "quantities.hat") == Map(quantities=Map(shoes=1))
+assert omit(cart, "customer", "guests.karaoke") == Map(guests=Map(dinner=6))
 ```
 
 `merge` deep-merges its sources into a value, as pydash's does, and returns a
 new value in the container types of the first one. `merge_with` lets you say
 what happens when both sides hold a value at the same place, which is how two
-carts add up their quantities here. `omit` removes several paths in one call.
+carts add up their guests here. `omit` removes several paths in one call.
 
 See [Merge and omit](docs/guide/05-merge-omit.md).
 
@@ -239,19 +253,19 @@ from immutables import Map
 
 from triefocals import at, pformat
 
-carts = Map(ann=Map(coupon="WELCOME", items=(Map(name="shoes", price=12.5),)))
+carts = Map(leila=Map(coupon="WELCOME", items=(Map(name="ferry", price=24.0),)))
 
-first_price = at // "bob.items[0].price"
-assert repr(first_price) == "at().path('bob.items[0].price')"
+first_price = at // "sven.items[0].price"
+assert repr(first_price) == "at().path('sven.items[0].price')"
 
 with pytest.raises(KeyError) as exc:
     first_price.get(carts)
-assert str(exc.value) == "at().path('bob.items[0].price')"  # the message is the path
+assert str(exc.value) == "at().path('sven.items[0].price')"  # the message is the path
 
 assert pformat(carts, width=60) == """\
-Map({'ann': Map({'coupon': 'WELCOME',
-                 'items': (Map({'name': 'shoes',
-                                'price': 12.5}),)})})"""
+Map({'leila': Map({'coupon': 'WELCOME',
+                   'items': (Map({'name': 'ferry',
+                                  'price': 24.0}),)})})"""
 ```
 
 A lens prints as the code that builds it, so what you see in a debugger or a
@@ -276,18 +290,18 @@ class Cart(BaseModel):
     prices: Map[str, float]
 
 
-cart = Cart.model_validate({"customer": "ann", "prices": {"shoes": "12.50"}})
-assert cart.prices == Map(shoes=12.50)
-assert cart.model_dump() == {"customer": "ann", "prices": {"shoes": 12.50}}
+cart = Cart.model_validate({"customer": "aisha", "prices": {"concert": "96.00"}})
+assert cart.prices == Map(concert=96.00)
+assert cart.model_dump() == {"customer": "aisha", "prices": {"concert": 96.00}}
 
-hat = at[Cart].field(lambda c: c.prices).key("hat")  # Lens[Cart, float]
-with_hat = hat.set(cart, 20.00)  # a new Cart
-assert with_hat.prices == Map(shoes=12.50, hat=20.00)
-assert get(with_hat, "prices.hat") == 20.00
-assert set_(cart, "prices.shoes", 10.00).prices == Map(shoes=10.00)
-assert cart.prices == Map(shoes=12.50)  # unchanged
+museum = at[Cart].field(lambda c: c.prices).key("museum")  # Lens[Cart, float]
+with_museum = museum.set(cart, 18.00)  # a new Cart
+assert with_museum.prices == Map(concert=96.00, museum=18.00)
+assert get(with_museum, "prices.museum") == 18.00
+assert set_(cart, "prices.concert", 80.00).prices == Map(concert=80.00)
+assert cart.prices == Map(concert=96.00)  # unchanged
 
-assert cart.prices.set_path("hat", 20.00) == with_hat.prices  # type: ignore[attr-defined]
+assert cart.prices.set_path("museum", 18.00) == with_museum.prices  # type: ignore[attr-defined]
 ```
 
 Once triefocals is imported, `Map[K, V]` works as a pydantic field type: it is
@@ -315,16 +329,17 @@ class Item:
     price: float
 
 
-hat = Lens[tuple[Item, ...], Item].of(
-    lambda items: {item.name: item for item in items}["hat"],
-    lambda items, new: tuple(new if item.name == "hat" else item for item in items),
+POOL = "hotel with a pool"
+pool_hotel = Lens[tuple[Item, ...], Item].of(
+    lambda items: {item.name: item for item in items}[POOL],
+    lambda items, new: tuple(new if item.name == POOL else item for item in items),
 )
 
-cart = (Item("shoes", 12.50), Item("hat", 20.00))
-on_sale = hat.field(lambda i: i.price).set(cart, 18.00)
-assert on_sale == (Item("shoes", 12.50), Item("hat", 18.00))
+cart = (Item("hotel by the station", 140.00), Item(POOL, 190.00))
+on_sale = pool_hotel.field(lambda i: i.price).set(cart, 170.00)
+assert on_sale == (Item("hotel by the station", 140.00), Item(POOL, 170.00))
 
-check_laws(hat, cart, Item("hat", 1.00), Item("hat", 2.00))
+check_laws(pool_hotel, cart, Item(POOL, 160.00), Item(POOL, 180.00))
 ```
 
 `Lens.of` builds a lens from a getter and a setter, for a spot the builders
@@ -343,22 +358,26 @@ from immutables import Map
 
 from triefocals import get, set_
 
-cart = {"items": [{"name": "shoes", "price": 12.50}]}
+cart = {"items": [{"name": "board-game cafe", "price": 12.00}]}
 
 assert set_(cart, "items[0].price", 10.00) is not cart  # pydash changes cart and returns it
 with pytest.raises(KeyError):
     get(cart, "coupon")  # pydash returns None; here, pass default= to get one
-assert set_({}, "items[0].name", "hat") == {"items": (Map(name="hat"),)}  # pydash: a list, a dict
+assert set_({}, "items[0].name", "climbing day pass") == {
+    "items": (Map(name="climbing day pass"),)
+}  # pydash: a list, a dict
 ```
 
 Paths parse exactly as they do in pydash, because triefocals uses pydash's own
-parser. What a call does differs in a few small, deliberate ways: nothing is
-mutated, `get` and `update` raise `KeyError` unless you pass a default, a
-missing level is created as a `Map` or a `tuple`, and `unset` returns the new
-value.
+parser. What a call does is different: nothing is mutated, `get`
+and `update` raise `KeyError` unless you pass a default, a missing level is
+created as a `Map` or a `tuple`, and `unset` returns the new value and
+[refuses a plain `dict`](docs/sharp-edges.md#removing-an-entry-that-cannot-vanish).
 
-See [Differences from pydash](docs/differences-from-pydash.md), which lists
-every one with its reason and a tested example.
+That is not the whole list.
+
+See [Differences from pydash](docs/differences-from-pydash.md), which has
+thirteen numbered sections, each with a tested example.
 
 ## User guide
 
@@ -379,11 +398,12 @@ Beside the guide:
 - [Differences from pydash](docs/differences-from-pydash.md): every difference, with its reason and a tested example.
 - [Sharp edges](docs/sharp-edges.md): what triefocals refuses, with the reason and what to write instead; then the surprises.
 - [Quick reference](docs/reference.md): every public name on one page, grouped by what you are doing, with a link to where the guide teaches it.
+- [API reference](https://gmarceau.qc.ca/triefocals/api/): every public name with its signature and docstring, on the hosted docs site.
 
 ## Related work
 
-triefocals is made of borrowed ideas. Here is where each one comes from, and
-then the neighbors that solve a similar problem in their own way.
+triefocals is made of borrowed ideas. Their sources come first, and then the
+neighbors, which are libraries that solve a similar problem in their own way.
 
 **Functional updates**
 
@@ -394,28 +414,28 @@ then the neighbors that solve a similar problem in their own way.
 - Racket's
   [`struct-copy`](https://docs.racket-lang.org/reference/struct-copy.html) and
   immutable [hash tables](https://docs.racket-lang.org/reference/hashtables.html):
-  a new struct with some fields changed, and a new table from `hash-set` or
-  `hash-update`, which is the shape of every triefocals write.
+  every triefocals write has their shape, a new struct with some fields
+  changed, or a new table from `hash-set` or `hash-update`.
 - OCaml: `{ r with field = v }` is the
   [functional update](https://ocaml.org/manual/5.3/coreexamples.html#s:tut-recvariants)
   of a record, and the standard
   [`Map`](https://ocaml.org/manual/5.3/api/Map.html) never changes in place;
-  triefocals gives nested Python data the same two habits.
-- Scala: its standard library has a fine set of
+  triefocals does both for nested Python data: a write to a dataclass returns
+  a changed copy, and no `dict`, `list`, or `Map` is changed in place.
+- Scala: the standard library's
   [persistent collections](https://docs.scala-lang.org/overviews/collections-2.13/concrete-immutable-collection-classes.html),
-  among them `Vector`, `HashMap`, and `List`, and it did much to make
-  persistent data structures an everyday tool rather than a research topic.
+  among them `Vector`, `HashMap`, and `List`, were influential in making
+  persistent data structures an everyday tool.
 - Chris Okasaki. 1996.
   [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf).
   Ph.D. thesis, Carnegie Mellon University. Technical report CMU-CS-96-177.
-  The account of why persistent structures can be efficient, which is the
-  reason a library like this one is practical.
+  Why persistent structures can be efficient.
 
 **Lenses**
 
 - Racket's [lens library](https://docs.racket-lang.org/lens/index.html), by
-  Jack Firth and Alex Knauth: lenses as ordinary first-class values, defined
-  in words triefocals tries to live up to: "A lens is a value that operates on
+  Jack Firth and Alex Knauth: lenses as ordinary first-class values. Its
+  definition is a model of plain speech: "A lens is a value that operates on
   some small piece of a larger structure."
 - Haskell's [lens](https://hackage.haskell.org/package/lens) package: the
   source of the vocabulary of lens, focus, and traversal.
@@ -470,7 +490,38 @@ then the neighbors that solve a similar problem in their own way.
   Education* (SIGCSE '16). ACM, 211-216.
   https://doi.org/10.1145/2839509.2844556.
   Its Shopping Cart problem, a cart of items with a name and a price, is the
-  running example of this page.
+  running example of this page. Here the cart holds experiences shared with
+  people rather than things, for the reason in the next two entries.
+- Peter A. Caprariello and Harry T. Reis. 2013.
+  [To Do, to Have, or to Share? Valuing Experiences Over Material Possessions Depends on the Involvement of Others](https://pubmed.ncbi.nlm.nih.gov/23276272/).
+  *Journal of Personality and Social Psychology* 104, 2, 199-215.
+  https://doi.org/10.1037/a0030953.
+  Experiences bought to share with other people make us happier than
+  possessions do; experiences had alone do not.
+- Kira M. Newman. 2016.
+  [Six Ways to Get More Happiness for Your Money](https://greatergood.berkeley.edu/article/item/six_ways_to_get_more_happiness_for_your_money).
+  *Greater Good Magazine*, Greater Good Science Center, UC Berkeley,
+  October 4, 2016. A readable summary of that research; its second piece of
+  advice is "spend money on experiences you share with others".
+- Shriram Krishnamurthi. 2006.
+  [Programming Languages: Application and Interpretation](https://cs.brown.edu/people/sk/Publications/Books/ProgLangs/PDF/plai-2006-01-15.pdf),
+  edition of January 15, 2006, chapter 15, "Some Problems with Web Programs"
+  (p. 147). A travel site books hotel B when the user asked for hotel A from
+  A's own window. State that one window changes behind another's back is the
+  bug that persistent data rules out; the hotel examples in these docs nod to
+  it.
+- Shriram Krishnamurthi, Robert Bruce Findler, Paul Graunke, and Matthias
+  Felleisen. 2006.
+  [Modeling Web Interactions and Errors](https://cs.brown.edu/people/sk/Publications/Papers/Published/kfgf-model-web-inter-error/paper.pdf).
+  In Dina Goldin, Scott A. Smolka, and Peter Wegner, editors, *Interactive
+  Computation: The New Paradigm*. Springer.
+  A model of the browser's Back button and cloned windows, and of the errors
+  they let into a web program.
+- Daniel R. Licata and Shriram Krishnamurthi. 2004.
+  [Verifying Interactive Web Programs](https://cs.brown.edu/people/sk/Publications/Papers/Published/lk-verif-inter-web-prog/).
+  In *IEEE International Symposium on Automated Software Engineering* (ASE
+  2004). IEEE, 164-173.
+  A model checker that finds these errors in a web program's source code.
 
 **Python**
 
@@ -513,24 +564,21 @@ then the neighbors that solve a similar problem in their own way.
 
 ## Shoutouts
 
-Three tools that triefocals leans on, or learned from, every day.
-
 - [mypy](https://mypy-lang.org/): typed lenses exist because mypy can check
   them, under `--strict`.
 - [`copy.replace`](https://docs.python.org/3/library/copy.html#copy.replace),
   new in Python 3.13: one protocol for a changed copy of a record, which is
   how triefocals writes dataclasses, pydantic models, and anything else with
   `__replace__`.
-- [Plumbum](https://plumbum.readthedocs.io/en/latest/) turns shell scripts
-  into ordinary Python expressions: `ls["-a"] | grep["-v", "py"] | wc["-l"]`
-  is a pipeline, and `>` and `<` redirect it. The same commands and paths
-  work on a remote machine over SSH, and a toolkit for command-line
-  applications comes in the box. It shows how far operators can carry a
-  Python API. On its
-  [paths](https://plumbum.readthedocs.io/en/latest/paths.html), `/` adds one
-  name, and `//` takes a whole glob pattern such as `"*/*.dll"`. triefocals
-  borrows both operators: `at / "a"` adds one exact key, and
-  `at // "a.b[0]"` adds a whole raw path.
+- [Plumbum](https://plumbum.readthedocs.io/en/latest/) is the library to
+  reach for in place of a bash script: its motto is "Never write shell
+  scripts again", and commands, pipes, and redirections are Python
+  expressions. It also has a toolkit for command-line applications, which
+  takes the place of `argparse`. triefocals owes it both path operators:
+  `/`, which `pathlib` has as well but which came here by way of Plumbum,
+  adds one exact key, and `//`, which globs on Plumbum's
+  [paths](https://plumbum.readthedocs.io/en/latest/paths.html), adds a whole
+  raw path.
 
 ## About
 
@@ -578,7 +626,7 @@ task check
 `task check` runs the tests, mypy, and ruff, and a change is ready when it
 passes. The tests include the documentation: every `python` block in this
 README and under `docs/` is executed, and every link between the pages is
-followed. An example that stops being true fails the build.
+followed.
 
 To work on the documentation, read the
 [voice brief and doc map](docs/readme-voice.md) first. It says who the docs

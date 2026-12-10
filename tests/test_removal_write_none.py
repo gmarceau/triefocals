@@ -133,3 +133,24 @@ def test_typeddict_never_loses_a_key(td: Any) -> None:
     refuses with its own message."""
     with pytest.raises(TypeError, match="never loses a key"):
         (at[td] / "a").unset({"a": 1})
+
+
+@dataclasses.dataclass(frozen=True)
+class Fwd:
+    billing: int | None = None
+    n: "int" = 0
+    fwd: "Nope" = 0  # type: ignore[name-defined]  # noqa: F821
+    deep: "list[Nope]" = ()  # type: ignore[name-defined, assignment]  # noqa: F821
+
+
+def test_an_unresolvable_annotation_spares_its_siblings() -> None:
+    """triefocals-27r: one annotation that can't be resolved refuses that field only."""
+    assert unset(Fwd(1), "billing") == Fwd(None)
+    with pytest.raises(TypeError, match="int does not admit None"):
+        unset(Fwd(), "n")
+    with pytest.raises(TypeError, match="annotation 'Nope' cannot be resolved"):
+        unset(Fwd(), "fwd")
+    with pytest.raises(TypeError, match=r"annotation 'list\[Nope\]' cannot be resolved"):
+        unset(Fwd(), "deep")
+    with pytest.raises(TypeError, match="not a record field"):
+        unset(Fwd(), "nope")

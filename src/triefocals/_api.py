@@ -103,40 +103,50 @@ class UseAtBracketsForAType:
 
 
 class _At:
-    """The start of every chain. Three forms:
+    """Start a lens or a `Focus`.
 
-    * ``at[T]`` (brackets) is the identity ``Lens[T, T]``, reusable (``T`` may be a
-      parametrized generic such as ``Map[str, Map[str, int]]``); the builders then
-      narrow the focus: ``at[Inventory].field(lambda i: i.counts) / "apples"`` is
-      ``Lens[Inventory, int]``. ``T`` is kept in ``Lens.root``: writes create
-      missing levels from it, and repr prints it. ``T`` is any type form (PEP 747 ``TypeForm[T]``),
-      so a PEP 695 alias (``type State = Map[int, User]``; ``at[State]``) is typed
-      (``Lens[Map[int, User], Map[int, User]]``), and so are unions and ``Annotated``.
-    * ``at(v)`` (call, with a value) is a :class:`~triefocals.Focus` on ``v``: the
-      value plus the identity location, typed from ``v``'s declared type, so
-      ``(at(trips) / s / e).update(f, default=Totals(0, 0))`` returns the new
-      ``trips``. A PEP 695 alias root is typed this way (``at(state) / uid`` on
-      ``state: State``). ``v`` of type ``Any`` gives ``Any`` (untyped).
-    * ``at()`` (no argument) is the untyped identity ``Lens[Any, Any]``.
+    A *lens* is a path stored as a typeful value: it reads one spot inside a bigger
+    value, and builds a new value with that spot changed. The *focus* of a lens is the
+    spot it points at. A `Focus` is a lens with its value already attached. `at` starts
+    both, in three forms:
 
-    ``at(T)`` with a *type* is an error: statically (mypy infers
-    :class:`UseAtBracketsForAType`, which has no operations) and at runtime
-    (``TypeError`` naming ``at[T]``); mypy misses only a union spelled at the call
-    site, ``at(int | None)``, which still raises. So a class stored as data can't be a focus
-    root. ``at`` never takes a path: a path-like value
-    (``str``, ``int``, ``list``, e.g. ``at("grid")`` or ``at["grid"]``) raises
-    ``TypeError``. Spell that ``at // "grid"``, ``path("grid")``, or ``at / "grid"``
-    for one exact key.
+    - `at[T]` is a lens over a whole `T`, with nothing stepped into yet: a `Lens[T, T]`.
+      Narrow it with `/`, `//`, and the builders of [`Lens`][triefocals.Lens]. `T` is
+      anything you can write as an annotation: a class, `Map[str, int]`, a union, a
+      `type` alias. The lens keeps `T`, and a write creates missing levels from it.
+    - `at(v)` is a [`Focus`][triefocals.Focus] on the value `v`, typed from the declared
+      type of `v`. Its reads return the focus, and its writes return the new `v`.
+    - `at()` is the untyped lens, a `Lens[Any, Any]`. `at / k` and `at // p` are short
+      for `at() / k` and `at() // p`.
 
-    ``at`` itself also takes the operators, as shorthand for ``at()`` (untyped
-    focus): ``at / k`` is ``at() / k`` (one exact key; ``at / l`` with an optic is
-    ``l`` itself, typed and rooted as ``l``) and
-    ``at // p`` is ``at() // p`` (a raw pydash path). For a typed chain start from
-    a typed root: ``at[T] / k``, or from a value: ``at(v) / k``.
+    `at` takes a type in brackets and a value in parentheses, and it never takes a path.
+    `at(T)` with a type raises `TypeError`, and mypy flags it. `at("grid")` and
+    `at["grid"]` raise `TypeError` too: write `at // "grid"` for a raw path, or
+    `at / "grid"` for one exact key.
 
-    The identity lens has no steps: ``get(s)`` is ``s``, ``set(s, v)`` is ``v``,
-    ``unset`` raises ``TypeError`` (nothing to remove ``s`` from).
+    Guide: [Typed lenses](guide/03-lenses.md#typed-lenses), [Updating a value where it
+    lives](guide/04-focus.md), and [What `at(v)`
+    refuses](guide/04-focus.md#what-atv-refuses).
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import at
+
+        apples = at[Map[str, int]] / "apples"  # Lens[Map[str, int], int]
+        assert apples.get(Map(apples=3)) == 3
+        assert apples.set(Map(), 5) == Map(apples=5)
+
+        stock = Map(apples=3)
+        assert (at(stock) / "apples").update(lambda n: n + 1) == Map(apples=4)
+        assert stock == Map(apples=3)  # unchanged
+        ```
     """
+    # For maintainers: mypy infers UseAtBracketsForAType for at(T), which has no
+    # operations, so at(T) / k is a static error. It misses only a union spelled at
+    # the call site, at(int | None), which still raises at runtime. The identity lens
+    # has no steps: get(s) is s, set(s, v) is v, and unset raises TypeError.
 
     __slots__ = ()
     __name__ = "at"  # read like the function it stands in for (help, reprs, logs)
@@ -160,6 +170,20 @@ class _At:
     @overload
     def __call__[S](self, v: S, /) -> Focus[S, S]: ...
     def __call__(self, v: object = _NO_ARG, /) -> Lens[Any, Any] | Focus[Any, Any] | UseAtBracketsForAType:
+        """`at(v)` is a `Focus` on the value `v`; `at()` is the untyped lens.
+
+        Args:
+            v: The value to focus. Leave it out for the untyped lens.
+
+        Returns:
+            A `Focus[S, S]` on `v`, where `S` is the declared type of `v`. With no
+            argument, a `Lens[Any, Any]`.
+
+        Raises:
+            TypeError: `v` is a type, which goes in brackets as `at[T]`; or `v` is a
+                `str`, an `int`, or a `list`, which reads as a path: write `at // p`, or
+                `at / k` for one exact key.
+        """
         if v is _NO_ARG:
             return Lens(())
         if _is_type_form(v):
@@ -177,9 +201,20 @@ class _At:
         return focus_root(v)
 
     def __getitem__[T](self, tp: TypeForm[T], /) -> Lens[T, T]:
-        """``at[T]``: the identity ``Lens[T, T]`` over the type form ``T`` (PEP 747
-        ``TypeForm``): a class, a generic alias, a PEP 695 or old-style alias, a union,
-        an ``Annotated`` form (``at[int | None]`` is ``Lens[int | None, int | None]``)."""
+        """`at[T]` is a typed lens over a whole `T`, with no steps yet.
+
+        Args:
+            tp: The declared type: a class, a generic such as `Map[str, int]`, a union,
+                an `Annotated` type, or a `type` alias.
+
+        Returns:
+            A `Lens[T, T]`. It keeps `T`, so a write creates missing levels from it, and
+            the lens prints as `at[T]`.
+
+        Raises:
+            TypeError: `tp` is not a type: a path such as `"grid"`, a tuple of types, or
+                any other value.
+        """
         return self._root(tp, "at[]")
 
     @overload
@@ -189,16 +224,34 @@ class _At:
     @overload
     def __truediv__(self, other: object) -> Lens[Any, Any]: ...
     def __truediv__(self, other: object) -> Lens[Any, Any] | Traversal[Any, Any]:
-        """``at / k`` is ``at() / k``: one exact key (untyped focus). ``at / l`` with an
-        optic is ``l`` itself, typed ``Lens[A, B]`` (``Traversal[A, B]``), root kept: the
-        identity changes nothing, so a chain folded from ``at`` (``acc = at; acc = acc
-        / l``, ``reduce(truediv, lenses, at)``) is the chain written by hand
-        (triefocals-4az.86.35). ``at() / l`` returns ``l`` at runtime too, but is
-        typed ``Lens[Any, B]``, since ``at()`` is ``Lens[Any, Any]``."""
+        """`at / k` is an untyped lens on one exact key, short for `at() / k`.
+
+        With a lens on the right, `at / lens` is that lens itself, with its types. So a
+        chain folded from `at`, such as `reduce(truediv, lenses, at)`, is the chain
+        written by hand.
+
+        Args:
+            other: A key, taken as it is and never parsed; or a lens.
+
+        Returns:
+            A `Lens[Any, Any]` on the key `other`; or `other` itself when it is a lens.
+        """
+        # at() / l returns l at runtime too, but is typed Lens[Any, B], since at() is
+        # Lens[Any, Any] (triefocals-4az.86.35).
         return self() / other
 
     def __floordiv__(self, p: PathLike) -> Lens[Any, Any]:
-        """``at // p`` is ``at() // p``: a lens over the raw pydash path ``p``."""
+        """`at // p` is an untyped lens over the raw path `p`, short for `at() // p`.
+
+        Args:
+            p: A raw path, such as `"a.b[0]"` or `["a", "b", 0]`.
+
+        Returns:
+            A `Lens[Any, Any]` over `p`.
+
+        Raises:
+            TypeError: `p` is not a `str`, an `int`, or a `list`.
+        """
         return self() // p
 
     def __repr__(self) -> str:
@@ -216,19 +269,41 @@ def path[T](p: PathLike, t: TypeAdapter[T], /) -> Lens[Any, T]: ...
 def path[T](p: PathLike, t: TypeForm[T], /) -> Lens[Any, T]: ...
 # MISSING marks "no type passed" (None is a valid type form: NoneType).
 def path(p: PathLike, t: Any = MISSING, /) -> Lens[Any, Any]:
-    """Shorthand for ``at().path(p)``: a lens over a raw pydash path.
+    """Build an untyped lens from a raw path.
 
-    Reusable and composable (``path("a").then(path("b[0]"))``). ``path(p)`` is
-    untyped (``Lens[Any, Any]``).
+    `path(p)` is `at // p`: the raw path, as a lens you can store, pass around, and
+    compose. Its two types are `Any`; for a typed lens, start from `at[T]`.
 
-    Planned (V5), ``NotImplementedError`` for now: ``path(p, T)`` narrows the focus to ``T``
-    (``Lens[Any, T]``) with a strict pydantic runtime check, exactly like
-    ``Lens.check``: ``get`` raises ``pydantic.ValidationError`` on a wrong type, ``has``
-    returns False, ``set``/``update`` validate the written value. ``T`` is any type
-    form (PEP 747 ``TypeForm``: ``int | None``, a PEP 695 alias...) or a
-    ``TypeAdapter[T]``.
-    The source stays ``Any``; use ``at[S].path(p, T)`` to keep it.
+    Guide: [Composing lenses: `then`](guide/03-lenses.md#composing-lenses-then).
+
+    Args:
+        p: A raw path, such as `"a.b[0]"` or `["a", "b", 0]`.
+        t: Planned: a type to check the focus against at runtime. Passing one raises
+            `NotImplementedError` for now.
+
+    Returns:
+        A `Lens[Any, Any]` over `p`.
+
+    Raises:
+        NotImplementedError: `t` was given.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import path
+
+        city = path("address.city")
+        amara = Map(address=Map(city="Paris"))
+        assert city.get(amara) == "Paris"
+        assert city.set(amara, "Lyon") == Map(address=Map(city="Lyon"))
+        ```
     """
+    # Planned (V5): path(p, T) narrows the focus to T (Lens[Any, T]) with a strict
+    # pydantic runtime check, exactly like Lens.check: get raises
+    # pydantic.ValidationError on a wrong type, has returns False, set/update validate
+    # the written value. T is any type form (PEP 747 TypeForm) or a TypeAdapter[T].
+    # The source stays Any; at[S].path(p, T) keeps it.
     if t is MISSING:
         return at().path(p)
     raise NotImplementedError
@@ -246,24 +321,48 @@ def get(obj: object, path: PathLike, *, default: Any = ...) -> Any: ...
 def get(
     obj: object, path: PathLike | Lens[Any, Any] | Traversal[Any, Any], *, default: object = NO_DEFAULT
 ) -> Any:
-    """The value at ``path`` in ``obj``.
+    """Read the value at a path.
 
-    A missing focus (a missing key, an index past the end, or a missing/``None``
-    intermediate) returns ``default`` if one is given, else raises ``KeyError``.
-    A ``None`` leaf is a real value and is returned. The default covers any
-    missing segment, not only the leaf (as in pydash); for a default on the leaf
-    only, get the prefix first: ``get(get(obj, prefix), [k], default=d)`` still
-    raises ``KeyError`` on a missing prefix. Returns ``Any`` with a raw
-    path; with a ``Lens[S, A]``, ``A`` (or ``A | D`` given a default), the same as
-    ``lens.get(obj)``. With a ``Traversal[S, A]`` (planned, V6), ``list[A]`` of every focus
-    (missing ones skipped, never ``KeyError``), the same as ``traversal.get(obj)``;
-    no default (``TypeError`` if one is passed).
+    A missing path raises `KeyError`, unless you pass `default`. A level on the way that
+    is missing or `None` makes the path missing. A `None` stored at the end of the path
+    is a value like any other, and you get it back.
 
-    >>> get(Map(a=Map(b=(1, 2))), "a.b[1]")
-    2
-    >>> get(Map(), "a.b", default=0)
-    0
+    Guide: [Reading: `get`, `has`, and
+    `has_all`](guide/02-paths.md#reading-get-has-and-has_all).
+
+    Args:
+        obj: The value to read from.
+        path: A raw path such as `"a.b[0]"`, or a lens.
+        default: What to return when the path is missing. It covers the whole path, not
+            only its last step. `None` is a real default.
+
+    Returns:
+        The value at `path`. With a raw path its type is `Any`. With a `Lens[S, A]` it
+        is an `A`, or `A | D` when you pass a default of type `D`.
+
+    Raises:
+        KeyError: The path is missing and no `default` was given.
+
+    Example:
+        ```python
+        import pytest
+        from immutables import Map
+
+        from triefocals import get
+
+        cart = Map(items=(Map(name="street-food tour", price=35.0),))
+        assert get(cart, "items[0].price") == 35.0
+        assert get(cart, "items[3].price", default=0.0) == 0.0
+
+        with pytest.raises(KeyError):
+            get(cart, "items[3].price")
+        ```
     """
+    # For a default on the last step only, get the prefix first:
+    # get(get(obj, prefix), [k], default=d) still raises KeyError on a missing prefix.
+    # With a Traversal[S, A] (planned, V6): list[A] of every focus (missing ones
+    # skipped, never KeyError), the same as traversal.get(obj); no default
+    # (TypeError if one is passed).
     if isinstance(path, Traversal):
         if default is not NO_DEFAULT:
             raise TypeError("get with a Traversal takes no default (it returns a list)")
@@ -279,27 +378,61 @@ def get(
 
 
 def has[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> bool:
-    """True when ``path`` resolves to a value in ``obj`` (a ``None`` leaf counts).
+    """Tell whether a path leads to a value.
 
-    pydash ``has``. A missing segment anywhere on the path -> False. With a lens,
-    ``lens.has(obj)``: a value failing one of its ``.check``s (``pydantic.ValidationError``)
-    also counts as missing -> False (``.check`` is planned, V5). With a traversal
-    (planned, V6), ``traversal.has(obj)``: at least one focus exists.
+    A `None` stored at the end of the path counts as present. A level on the way that is
+    missing or `None` makes the answer `False`; `has` does not raise for a missing path.
+
+    Guide: [Reading: `get`, `has`, and
+    `has_all`](guide/02-paths.md#reading-get-has-and-has_all).
+
+    Args:
+        obj: The value to look in.
+        path: A raw path or a lens.
+
+    Returns:
+        `True` when [`get`][triefocals.get] would find a value at `path`.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import has
+
+        m = Map(a=Map(b=None))
+        assert has(m, "a.b")  # None is a value
+        assert not has(m, "a.c")
+        assert not has(m, "a.b.c")
+        ```
     """
+    # With a lens, lens.has(obj): a value failing one of its .check steps (V5, planned)
+    # also counts as missing. With a traversal (V6, planned): at least one focus exists.
     if isinstance(path, (Lens, Traversal)):
         return path.has(obj)
     return next(iter(collect(parse(path), obj)), MISSING) is not MISSING
 
 
 def has_all[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> bool:
-    """True when *every* focus of ``path`` exists in ``obj``.
+    """Tell whether every focus of a path exists.
 
-    A raw path has exactly one focus, so this equals :func:`has`; on a lens, also
-    equals :func:`has`. With a traversal (planned, V6), ``traversal.has_all(obj)``: a missing
-    segment anywhere (before the selection included) or a ``.check`` failure counts
-    as a missing focus; an empty collection is vacuously True and a missing
-    collection is False.
+    A raw path and a lens each have exactly one focus, so today this is
+    [`has`][triefocals.has]. It is here for traversals, which are planned: a traversal
+    focuses many spots, and there `has` will mean that at least one exists, and
+    `has_all` that every one does.
+
+    Guide: [Reading: `get`, `has`, and
+    `has_all`](guide/02-paths.md#reading-get-has-and-has_all).
+
+    Args:
+        obj: The value to look in.
+        path: A raw path or a lens.
+
+    Returns:
+        `True` when `path` leads to a value in `obj`.
     """
+    # With a traversal (V6, planned), traversal.has_all(obj): a missing segment
+    # anywhere (before the selection included) or a .check failure counts as a missing
+    # focus; an empty collection is vacuously True and a missing collection is False.
     if isinstance(path, Traversal):
         return path.has_all(obj)
     return has(obj, path)
@@ -312,18 +445,53 @@ def set_[S, A](obj: S, path: Traversal[S, A], value: A) -> S: ...
 @overload
 def set_(obj: object, path: PathLike, value: Any) -> Any: ...
 def set_[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any], value: Any) -> S:
-    """A copy of ``obj`` with ``value`` at ``path``, creating missing intermediates.
+    """Write a value at a path and return the new object.
 
-    Through a lens it keeps ``obj``'s static type; a raw path can write anything, so
-    it returns ``Any`` (sound-creation.md Q4). Setting the value already there returns ``obj``
-    itself (``is``). An empty list path ``[]`` addresses ``obj`` itself, so
-    ``set_(obj, [], v)`` returns ``v`` (pydash instead writes a ``None`` key).
-    With a ``Lens[S, A]``, ``value`` must be an ``A``; same as ``lens.set(obj, value)``.
-    With a ``Traversal[S, A]`` (planned, V6), every focus is set (``traversal.set(obj, value)``).
+    `obj` is not changed. The result is a new value that shares every part the write did
+    not touch, and a write of the value that is already there returns `obj` itself. A
+    `Map` or a `tuple` on the way is rebuilt, a `dict` or a `list` is copied, and a
+    dataclass or a namedtuple is replaced with `copy.replace`.
 
-    >>> set_(Map(), "a.b[1].c", 1)
-    immutables.Map({'a': immutables.Map({'b': (None, immutables.Map({'c': 1}))})})
+    Missing levels on the way are created, and a level that holds `None` counts as
+    missing. With a raw path, a key creates a `Map()`, and an index creates a `tuple`,
+    padded with `None` up to the index. With a lens, the levels are created as
+    [`Lens.set`][triefocals.Lens.set] creates them.
+
+    Guide: [Writing: `set_`](guide/02-paths.md#writing-set_) and [Write
+    semantics](guide/02-paths.md#write-semantics).
+
+    Args:
+        obj: The value to write into.
+        path: A raw path or a lens. The empty path `[]` is `obj` itself, so the result
+            is `value`.
+        value: The value to store. With a `Lens[S, A]`, mypy checks that it is an `A`.
+
+    Returns:
+        The new object. With a lens it has the type of `obj`. With a raw path it is
+        `Any`, because a raw path can write anything.
+
+    Raises:
+        TypeError: A `str` or a `bytes` is on the way: there is nothing inside one to
+            write to.
+        IndexError: A negative index, such as `"a[-1]"`, points into a level that had to
+            be created.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import set_
+
+        state = Map(users=Map(dmitri=Map(city="Paris")))
+        moved = set_(state, "users.dmitri.city", "Lyon")
+        assert moved == Map(users=Map(dmitri=Map(city="Lyon")))
+        assert state["users"]["dmitri"]["city"] == "Paris"  # unchanged
+
+        assert set_(Map(), "a.b[1]", "x") == Map(a=Map(b=(None, "x")))  # levels created
+        ```
     """
+    # Why Any for a raw path: sound-creation.md Q4. pydash writes a None key for the
+    # empty path. With a Traversal[S, A] (planned, V6), every focus is set.
     if isinstance(path, (Lens, Traversal)):
         return path.set(obj, value)
     return cast("S", over(parse(path), obj, lambda old, key, parent: value, Ctx()))
@@ -361,27 +529,54 @@ def update[S](
     *,
     default: object = NO_DEFAULT,
 ) -> S:
-    """A copy of ``obj`` with the value at ``path`` replaced by ``updater(old)``.
+    """Replace the value at a path with the result of a function.
 
-    ``updater`` is called by arity like pydash callbacks (``pydash.helpers.callit``):
-    ``f(value)``, ``f(value, key)`` or ``f(value, key, parent)``, where ``key`` is the
-    last path key and ``parent`` the container holding the value. A missing leaf
-    calls ``f(default)`` if ``default=`` is given, else raises ``KeyError``; a
-    ``None`` leaf is a real value and is passed as is. ``updater`` must be callable
-    (``TypeError`` otherwise): use :func:`set_` to write a constant. Missing
-    intermediates are created as for :func:`set_`. A raw path returns ``Any``, as
-    :func:`set_`.
+    The function receives the current value and returns the new one. `obj` is not
+    changed, missing levels on the way are created as [`set_`][triefocals.set_] creates
+    them, and when the function returns the value it was given, you get `obj` itself
+    back.
 
-    With a ``Lens[S, A]`` the updater takes 1, 2 or 3 arguments (the 1-argument
-    form first so lambdas are fully checked), receives an ``A`` and ``default``
-    must be an ``A``; the same as ``lens.update(obj, f, default=...)``. A
-    ``Traversal[S, A]`` (planned, V6) is typed the same way and updates every focus
-    (``traversal.update(obj, f, default=...)``; an element lacking the leaf needs
-    ``default=``, else ``KeyError``).
+    Guide: [Updating: `update`](guide/02-paths.md#updating-update).
 
-    >>> update(Map(), "count", lambda n: n + 1, default=0)
-    immutables.Map({'count': 1})
+    Args:
+        obj: The value to write into.
+        path: A raw path or a lens.
+        updater: Called as `updater(value)`. A function of two or three parameters is
+            called as `updater(value, key)` or `updater(value, key, parent)`, where
+            `key` is the last key of the path and `parent` is the container that holds
+            the value. With a `Lens[S, A]`, mypy checks that it takes an `A` and returns
+            one.
+        default: Passed to `updater` in place of the current value when there is none.
+            `None` is a real default.
+
+    Returns:
+        The new object. With a lens it has the type of `obj`; with a raw path it is
+        `Any`.
+
+    Raises:
+        KeyError: There is no value at `path` and no `default` was given.
+        TypeError: `updater` is not callable. To write a constant, use
+            [`set_`][triefocals.set_].
+
+    Example:
+        ```python
+        import pytest
+        from immutables import Map
+
+        from triefocals import update
+
+        counts = Map(apples=3)
+        assert update(counts, "apples", lambda n: n + 1) == Map(apples=4)
+        assert update(counts, "pears", lambda n: n + 1, default=0) == Map(apples=3, pears=1)
+
+        with pytest.raises(KeyError):
+            update(counts, "pears", lambda n: n + 1)
+        ```
     """
+    # updater is called by arity like pydash callbacks (pydash.helpers.callit). The
+    # 1-argument overload comes first so that lambdas are fully checked. A None leaf
+    # is a real value and is passed as is. A Traversal[S, A] (planned, V6) is typed the
+    # same way and updates every focus.
     if not callable(updater):
         raise TypeError(f"update needs a callable updater, got {updater!r}; use set_ to write a value")
     if isinstance(path, (Lens, Traversal)):
@@ -399,30 +594,57 @@ def update[S](
 
 
 def unset[S](obj: S, path: PathLike | Lens[S, Any] | Traversal[S, Any]) -> S:
-    """A copy of ``obj`` without the value at ``path``.
+    """Remove the value at a path and return the new object.
 
-    Returns the new object, not pydash's ``bool``. A missing path (including a
-    missing/``None`` intermediate whose declared type doesn't refuse) returns ``obj``
-    itself unchanged; nothing is created. Removing a sequence element shifts later
-    elements down. A present ``Lens.of`` focus can't be removed -> ``TypeError``.
-    Keeps ``obj``'s static type. With a traversal, every focus is removed
-    (``traversal.unset(obj)``).
+    `obj` is not changed. When there is nothing at the path, you get `obj` itself back,
+    and nothing is created. Removing an element of a sequence shifts the later elements
+    down.
 
-    Removal rule (docs/differences-from-pydash.md section 6): only a container
-    that may lose an entry loses one: an ``immutables.Map`` or a ``list``, or one
-    declared (``at[T]``, a record's field hints) a variadic sequence or a
-    non-TypedDict mapping. Anything else -> ``TypeError``, decided by type before
-    data (an absent key too): a ``dict``/``tuple`` with no declared type (so a raw
-    path never removes from one; spell ``unset(d, at[dict[str, int]] // "a")``), a
-    TypedDict, a fixed tuple, a record field, a scalar. Except: a fixed tuple slot
-    or a record field whose declared type admits ``None`` (``X | None``, ``Any``,
-    ``object``) gets ``None`` (``obj`` itself when it already holds ``None``).
+    An entry is removed only from a container that can lose one: a `Map`, a `list`, or a
+    container whose declared type says so, such as the `dict` under
+    `at[dict[str, int]]`. Everything else is refused with `TypeError`: a `dict` or a
+    `tuple` with no declared type, which is what a raw path meets; a key of a
+    `TypedDict`; a slot of a fixed tuple; a field of a record. The exception is a slot
+    or a field whose declared type admits `None`: it is set to `None`. The refusal is
+    decided by the type of the container, before looking at the data, so it applies to
+    an absent key too.
 
-    The empty path is not a missing path: it is ``obj`` itself (section 7), which
-    nothing stores, so there is no slot to remove -> ``TypeError``, the same under
-    every spelling (raw ``[]`` as much as ``path([])`` / ``at()``, like the lens
-    methods always did). pydash's ``unset`` is a silent no-op there instead.
+    Guide: [Removing: `unset` and `pop`](guide/02-paths.md#removing-unset-and-pop) and
+    [Why a removal can be refused](guide/02-paths.md#why-a-removal-can-be-refused).
+
+    Args:
+        obj: The value to remove from.
+        path: A raw path or a lens.
+
+    Returns:
+        The new object, with the type of `obj`. pydash returns a `bool` here.
+
+    Raises:
+        TypeError: The container cannot lose an entry, as described above; or `path` is
+            empty: the empty path is `obj` itself, and there is nothing to remove it
+            from.
+
+    Example:
+        ```python
+        import pytest
+        from immutables import Map
+
+        from triefocals import at, unset
+
+        m = Map(a=Map(b=1, c=2))
+        assert unset(m, "a.b") == Map(a=Map(c=2))
+        assert unset(m, "a.x") is m  # nothing there
+
+        with pytest.raises(TypeError):
+            unset({"a": 1}, "a")  # a plain dict, with no declared type
+
+        assert unset({"a": 1}, at[dict[str, int]] / "a") == {}
+        ```
     """
+    # The removal rule in full is docs/differences-from-pydash.md section 6; the empty
+    # path is section 7 (pydash's unset is a silent no-op there). A present Lens.of
+    # focus can't be removed either (TypeError). With a traversal (planned, V6), every
+    # focus is removed.
     if isinstance(path, (Lens, Traversal)):
         return path.unset(obj)
     steps = parse(path)
@@ -442,23 +664,44 @@ def pop[S, A, D](obj: S, path: Lens[S, A], *, default: D) -> tuple[A, S] | tuple
 def pop(obj: object, path: PathLike, *, default: Any = ...) -> tuple[Any, Any]: ...
 # NO_DEFAULT marks "no default passed", so None is a real default.
 def pop(obj: object, path: PathLike | Lens[Any, Any], *, default: object = NO_DEFAULT) -> tuple[Any, Any]:
-    """``(value, new_obj)``: the value at ``path`` and ``obj`` without it, in one walk.
+    """Remove the value at a path, and return it with the new object.
 
-    ``get`` then ``unset`` at the same location: ``pop(obj, p) == (get(obj, p),
-    unset(obj, p))``. A missing focus raises ``KeyError`` unless ``default`` is given,
-    then returns ``(default, obj)`` with ``obj`` itself. A ``None`` leaf is a value.
-    The empty path and whatever ``unset`` refuses (its removal rule, decided before
-    the read: ``default`` doesn't help) -> ``TypeError``, as ``unset``. With a ``Lens[S, A]`` the value is an ``A``, the
-    same as ``lens.pop(obj)``.
+    `pop(obj, p)` is `(get(obj, p), unset(obj, p))` in one walk. It reads as
+    [`get`][triefocals.get] does, and it removes what [`unset`][triefocals.unset]
+    removes.
 
-    pydash's ``pop(array, index)`` made persistent and generalized to paths, as
-    ``unset`` is pydash's ``unset``: at depth one ``pop(xs_tuple, i)`` gives the value
-    and remaining elements ``pydash.pop(xs_list, i)`` does, except that out of
-    range is ``KeyError`` (as ``get``), and the path is required.
+    Guide: [Removing: `unset` and `pop`](guide/02-paths.md#removing-unset-and-pop).
 
-    >>> pop(Map(a=1, b=2), "a")
-    (1, immutables.Map({'b': 2}))
+    Args:
+        obj: The value to remove from.
+        path: A raw path or a lens.
+        default: What to return as the value when the path is missing. `None` is a real
+            default.
+
+    Returns:
+        The pair `(value, new_obj)`. When the path is missing and `default` is given,
+        the pair is `(default, obj)`, with `obj` itself.
+
+    Raises:
+        KeyError: The path is missing and no `default` was given.
+        TypeError: [`unset`][triefocals.unset] refuses this removal, or `path` is empty.
+            `default` does not help: the refusal is decided by type, before the read.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import pop
+
+        sessions = Map(hana="token-1", tomas="token-2")
+        token, sessions = pop(sessions, "hana")
+        assert token == "token-1"
+        assert sessions == Map(tomas="token-2")
+        ```
     """
+    # pydash's pop(array, index) made persistent and generalized to paths: at depth
+    # one pop(xs_tuple, i) gives the value and remaining elements pydash.pop(xs_list, i)
+    # does, except that out of range is KeyError (as get), and the path is required.
     if isinstance(path, Traversal):
         raise NotImplementedError("pop with a Traversal arrives with V6")
     if isinstance(path, Lens):

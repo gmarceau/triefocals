@@ -7,9 +7,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("**/*.md"))]
-# Pages that may have no code to run: the index is only links, and the
-# persistent-data page is one paragraph.
-MAY_LACK_CODE = {"docs/index.md", "docs/guide/01-persistent-data.md"}
+# Pages that may have no code to run: the index is only links, the
+# persistent-data page is one paragraph, and the API page is generated from
+# the docstrings when the site is built.
+MAY_LACK_CODE = {"docs/index.md", "docs/guide/01-persistent-data.md", "docs/api.md"}
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 

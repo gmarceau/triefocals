@@ -213,44 +213,57 @@ def merge[S](obj: S, /, *sources: S) -> S: ...
 @overload
 def merge(obj: object, /, *sources: object) -> object: ...  # type: ignore[overload-cannot-match]
 def merge(obj: object, /, *sources: object) -> object:
-    """A copy of ``obj`` with each source deep-merged into it, left to right.
+    """Deep-merge sources into an object and return the new object.
 
-    pydash ``merge``, but pure: ``obj`` and the sources are never mutated. At each
-    key of a source, against the destination value at the same key:
+    The sources are merged one after another, left to right. Neither `obj` nor a source
+    is changed, and a merge that changes nothing returns `obj` itself. At each key of a
+    source, what happens depends on the two values that meet:
 
-    * mapping into mapping (``Map``/``dict``, in any combination): merged key by key;
-    * sequence into sequence (``list``/``tuple``, in any combination): merged
-      index by index (source element ``i`` merges into destination element ``i``;
-      extra source elements are appended, extra destination elements kept);
-    * mapping into a record (namedtuple, dataclass, ``__replace__``): merged field
-      by field (``TypeError`` for a key that is not a field). A namedtuple's
-      positions name its fields too; keys naming one field (``0`` and ``'a'``)
-      are one key, the last one in the source winning;
-    * anything else, ``None`` included on either side: the source value replaces
-      the destination value (a record source is a value too: it replaces).
+    - A mapping into a mapping is merged key by key. A `Map` and a `dict` both count, in
+      any mix.
+    - A sequence into a sequence is merged index by index. A `list` and a `tuple` both
+      count. Source elements past the end are appended, and destination elements past
+      the end of the source are kept.
+    - A mapping into a *record* (a dataclass, a namedtuple, or anything with
+      `__replace__`) is merged field by field.
+    - Anything else replaces the destination value, and so does `None` on either side.
 
-    The destination's container type wins where both sides have a container
-    (``Map`` merged with a ``dict`` stays a ``Map``); a source value placed where
-    the destination had nothing is shared as is, like ``set_`` (a ``dict`` source
-    subtree stays a ``dict``). Untouched subtrees are shared, and a merge that
-    changes nothing returns ``obj`` itself. Keys match exactly (``'0'`` is not
-    ``0``).
+    Where both sides hold a container, the destination's kind of container is kept: a
+    `Map` merged with a `dict` stays a `Map`. A source value placed where the
+    destination had nothing is placed as it is, so a `dict` source can leave a plain
+    `dict` inside a `Map`. Keys match exactly: `"0"` is not `0`.
 
-    Top level: ``obj`` ``None`` returns ``None`` and ``None`` sources are skipped
-    (both as pydash). A source that can't be merged into ``obj`` as a whole (a
-    scalar, a callable, a list into a ``Map``) raises ``TypeError``, as does a
-    non-container ``obj``. Sources of ``obj``'s static type keep it; any other
-    source makes the result ``object`` (a partial source, a ``dict`` into a ``Map``:
-    ``cast`` it back when every key of it fits).
+    Guide: [`merge`](guide/05-merge-omit.md#merge).
 
-    Iterative, so arbitrarily deep data merges without ``RecursionError``.
-    See :func:`merge_with` for a parametric collision rule.
+    Args:
+        obj: The destination. `None` gives `None`.
+        *sources: What to merge in. A `None` source is skipped. When every source has
+            the type of `obj`, mypy keeps that type for the result; otherwise the result
+            is typed `object`.
 
-    >>> merge(Map(a=Map(b=1, c=2), xs=(1, 2, 3)), Map(a=Map(b=9), xs=(7,))) == Map(
-    ...     a=Map(b=9, c=2), xs=(7, 2, 3)
-    ... )
-    True
+    Returns:
+        The new object.
+
+    Raises:
+        TypeError: A source cannot be merged into `obj` as a whole, such as a number or
+            a `list` into a `Map`; `obj` is not a container; or a source key names no
+            field of the record it meets.
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import merge
+
+        defaults = Map(theme=Map(color="blue", size=12), tags=("a", "b", "c"))
+        mine = Map(theme=Map(color="red"), tags=("z",))
+        assert merge(defaults, mine) == Map(theme=Map(color="red", size=12), tags=("z", "b", "c"))
+        ```
     """
+    # A namedtuple's positions name its fields too; keys naming one field (0 and 'a')
+    # are one key, the last one in the source winning. A record source is a value: it
+    # replaces. Top-level None handling is pydash's. Iterative, so arbitrarily deep
+    # data merges without RecursionError.
     return _fold(obj, sources, None)
 
 
@@ -259,29 +272,48 @@ def merge_with[S](obj: S, /, *sources: S, combine: Combine) -> S: ...
 @overload
 def merge_with(obj: object, /, *sources: object, combine: Combine) -> object: ...  # type: ignore[overload-cannot-match]
 def merge_with(obj: object, /, *sources: object, combine: Combine) -> object:
-    """A copy of ``obj`` with each source deep-merged into it under ``combine``.
+    """Deep-merge sources into an object, with your own rule for collisions.
 
-    :func:`merge`, except that a collision which would not deep-merge takes
-    ``combine(dest_value, src_value)`` instead of the source value: a sequence
-    into a sequence (which :func:`merge` merges element by element — under
-    ``combine`` the callable owns the whole pair), a record source, mismatched
-    families, scalars, ``str``/``None`` leaves. Mapping into mapping and mapping into a
-    record still deep-merge, and a source key the destination lacks still places
-    the source value as is: ``combine`` is a collision rule, not consulted for
-    those. It is total on the collisions it owns — there is no escape hatch back
-    to :func:`merge`'s replacing rule (the default there *is* "replace", exactly
-    what a callable takes over). ``combine`` returning the destination value
-    itself means "unchanged", so a ``merge_with`` that changes nothing returns
-    ``obj`` itself, and untouched subtrees are shared as in :func:`merge`.
+    This is [`merge`][triefocals.merge], except where a source value meets a destination
+    value and the two would not deep-merge. There `merge` lets the source win, and
+    `merge_with` stores `combine(dest_value, src_value)`.
 
-    Top level: as :func:`merge` — ``obj`` ``None`` -> ``None``, ``None`` sources
-    skipped, a source that can't be merged into ``obj`` as a whole ->
-    ``TypeError``; ``combine`` is not consulted there (no key). Iterative, like
-    :func:`merge`.
+    `combine` decides for two plain values, for two values of different kinds, and for
+    two sequences, which `merge` would merge index by index. It is not asked about a
+    mapping into a mapping or a mapping into a record, which still deep-merge, nor about
+    a key that the destination lacks, which takes the source value as it is.
 
-    >>> merge_with(Map(words=(1,)), Map(words=(2,)), combine=lambda d, s: (*d, *s)) == Map(words=(1, 2))
-    True
-    >>> merge_with(Map(a=Map(x=1)), Map(a=Map(x=2, y=3)), combine=lambda d, s: d + s) == Map(a=Map(x=3, y=3))
-    True
+    Guide: [`merge_with`: say what a collision
+    does](guide/05-merge-omit.md#merge_with-say-what-a-collision-does).
+
+    Args:
+        obj: The destination. `None` gives `None`.
+        *sources: What to merge in, left to right. A `None` source is skipped.
+        combine: Called as `combine(dest_value, src_value)`; its result is stored.
+            Return the destination value itself to say that nothing changes.
+
+    Returns:
+        The new object; `obj` itself when nothing changed.
+
+    Raises:
+        TypeError: A source cannot be merged into `obj` as a whole, as in
+            [`merge`][triefocals.merge].
+
+    Example:
+        ```python
+        from immutables import Map
+
+        from triefocals import merge_with
+
+        totals = Map(apples=3, tags=("fruit",))
+        more = Map(apples=2, pears=1, tags=("fresh",))
+        assert merge_with(totals, more, combine=lambda d, s: d + s) == Map(
+            apples=5, pears=1, tags=("fruit", "fresh")
+        )
+        ```
     """
+    # combine is total on the collisions it owns: there is no escape hatch back to
+    # merge's replacing rule (the default there *is* "replace", exactly what a callable
+    # takes over). At the top level combine is not consulted (no key). Iterative, like
+    # merge.
     return _fold(obj, sources, combine)

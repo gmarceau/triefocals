@@ -1,21 +1,20 @@
 # Updating a value where it lives: `at(v)`
 
-A lens is a typeful path to keep and reuse. Many updates need less than that: one
-change, right where a value lives, such as an attribute of `self`. After this
-page you will be able to write that update in one line with `at(v)`, give it a
-full type when it needs one, and know what `at(v)` refuses and why. It assumes
-[Lenses](03-lenses.md).
+A *lens* is a typeful path to keep and reuse. Many updates need less than
+that: one change, right where a value lives, such as an attribute of `self`.
+With `at(v)` you can write that update in one line. The page also covers how
+to give `at(v)` a full type when it needs one, and what it refuses and why. It
+continues from [Lenses](03-lenses.md).
 
 ## Start from the value
 
-A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
-value, and build a new value with that spot changed. The spot it points at is
-its *focus*.
+A lens holds no value of its own: you pass it one on every read and write, and
+the spot it points at in that value is its *focus*.
 
 To update one value right where it is, bind the value instead: `at(v)` is a
 `Focus` on `v`, which is a lens with its value already attached. You narrow it
 with the same `/`, `//`, and builders as a lens. Its reads return the focus,
-and **its writes return the new `v`**, so a write is an assignment back to
+and **its writes return the new `v`**, which you assign back to
 where `v` came from. The types come from `v`'s declared type, so `/` checks
 keys as on `at[T]`.
 
@@ -63,10 +62,9 @@ what to do there.
 value filled in: `f.get()` is `f.lens.get(f.obj)`, and `f.pop()` returns
 `(value, new_v)`.
 
-These writes are *persistent* (functional-style): a value is never changed in
-place, a write gives you a new value, and the old one is still there,
-unchanged. A `Focus` keeps the value it was built from, so after a write build
-a new one from the new value.
+These writes are *persistent* (functional-style): `v` itself is never changed,
+and each write hands you a new value beside it. This means a `Focus` keeps the value
+it was built from; after a write, build a new one from the new value.
 
 ```python
 from immutables import Map
@@ -83,15 +81,15 @@ assert (at(legs2) / "Leyton").pop() == (Map(Waterloo=4), Map())
 
 ## Giving the full type: `at[T](v)`
 
-A write through a missing level, a container on the way to the focus that is
-not there yet, has to create it. `at(v)` creates missing levels from
-`type(v)`. For a *record*, a value with named fields such as a dataclass, that
+A write sometimes goes through a *missing level*: a container that the path
+passes through and that does not exist yet. The write has to create it, and
+`at(v)` creates missing levels from `type(v)`. For a *record*, a value with named fields such as a dataclass, that
 is its full declaration. For a `Map` or a `tuple` it is only the kind of
-container, so an `int` step below it can't tell a `Map[int, V]` from a tuple.
+container, so an `int` step below it cannot tell a `Map[int, V]` from a tuple.
 
 To give the full type, call a lens on the value: `at[T](v)` is a `Focus` on
 `v` whose type is `T`, and mypy checks that `v` is a `T`. Any lens binds the
-same way, so a reusable lens can also be used this way:
+same way, a reusable one included:
 
 ```python
 from immutables import Map
@@ -125,12 +123,12 @@ refuses a value (spell that `at(v)`) and a tuple of types (spell that
 these types is read as a misspelled path and refused, even when you meant it
 as the value. This happens at runtime only: mypy accepts the call.
 
-That costs little. A `str` or an `int` has nothing inside to focus, and for a
-sequence there are three ways forward:
+That costs little. A `str` or an `int` has nothing inside to focus, and a
+sequence has other ways forward:
 
-- Keep it a `tuple`, as persistent data should be. `at(v)` takes a tuple, and
+- Keep it a `tuple`, which no code can change in place. `at(v)` takes a tuple, and
   `.index(i)` steps into it with its element type.
-- For a `list` you can't convert, call the functions on raw paths. A *raw
+- For a `list` you cannot convert, call the functions on raw paths. A *raw
   path* is a pydash path: a string such as `"[0].count"`, or a list of keys.
   `set_(xs, 0, v)` or `update(xs, "[0].count", f)` return a new list, and
   `xs` is left alone.

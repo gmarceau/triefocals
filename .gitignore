@@ -11,3 +11,6 @@ dist/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# mkdocs build output
+site/

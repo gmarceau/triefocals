@@ -1,0 +1,101 @@
+site_name: triefocals
+site_url: https://gmarceau.qc.ca/triefocals/
+site_description: pydash-style lenses and deep persistent updates for immutables.Map
+repo_url: https://github.com/gmarceau/triefocals
+repo_name: gmarceau/triefocals
+edit_uri: ""
+
+# README.md is the home page: mkdocs_hooks.py renders it in place of
+# docs/index.md, so the prose lives in one file.
+hooks:
+  - mkdocs_hooks.py
+watch:
+  - README.md
+  - src
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+nav:
+  - Home: index.md
+  - Guide:
+      - guide/01-persistent-data.md
+      - guide/02-paths.md
+      - guide/03-lenses.md
+      - guide/04-focus.md
+      - guide/05-merge-omit.md
+      - guide/06-debugging.md
+      - guide/07-integrations.md
+      - guide/08-custom-lenses.md
+  - Sharp edges: sharp-edges.md
+  - Differences from pydash: differences-from-pydash.md
+  - Quick reference: reference.md
+  - API: api.md
+
+# The voice brief is for contributors: the README links it, the nav does not.
+not_in_nav: |
+  /readme-voice.md
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+      # Heading anchors as GitHub generates them, so one link works in both places.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            # Docstrings are Google style, written in Markdown: a summary line,
+            # then Args, Returns, Raises, and an Example with a fenced block.
+            docstring_style: google
+            docstring_options:
+              returns_named_value: false
+              returns_multiple_items: false
+            docstring_section_style: list
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
+            # One signature per name: the docstring says what each overload adds.
+            show_overloads: false
+            # The base classes are implementation details.
+            show_bases: false
+            # No "dataclass" or "instance-attribute" tags next to a heading.
+            show_labels: false
+            members_order: source
+            heading_level: 3

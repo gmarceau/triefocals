@@ -1,48 +1,50 @@
 # Paths
 
 This page covers the functions that take a path: `get`, `has`, `set_`,
-`update`, `unset`, and `pop`. After it you can read, write, and remove a value
-deep inside nested data in one call, and you know what each call returns and
-when it raises. Its last section,
+`update`, `unset`, and `pop`. Each one reads, writes, or removes a value deep
+inside nested data in one call, and by the end of the page you can say what
+each call returns and when it raises. Its last section,
 [A path written as code](#a-path-written-as-code-field), shows `.field`,
 which takes a path as a function so that mypy can check it. It assumes [Persistent data](01-persistent-data.md), and that
 you have met pydash's `get` and `set_`.
 
-Two terms first. A *raw path* is a pydash path: a string such as
+A *raw path* is a pydash path: a string such as
 `"items[0].price"`, or a list of keys such as `["items", 0, "price"]`. And
-every write here is *persistent* (functional-style): the value is never
-changed in place, a write gives you a new value, and the old one is still
-there, unchanged.
+every write here is *persistent* (functional-style): `set_`, `update`,
+`unset`, and `pop` leave the value you give them as it was, and return a new
+one.
 
 ```python
 from triefocals import get, has, pop, set_, unset, update
 
 cart = {
-    "customer": "ann",
-    "items": [{"name": "shoes", "price": 12.50}, {"name": "hat", "price": 20.00}],
+    "customer": "jamal",
+    "items": [
+        {"name": "jazz club for two", "price": 38.00},
+        {"name": "ferry to the island", "price": 24.00},
+    ],
 }
 
-assert get(cart, "items[1].name") == "hat"
+assert get(cart, "items[1].name") == "ferry to the island"
 assert has(cart, "items[0].price")
 assert not has(cart, "coupon")
 
-on_sale = set_(cart, "items[0].price", 10.00)
-assert on_sale["items"][0] == {"name": "shoes", "price": 10.00}
-assert cart["items"][0] == {"name": "shoes", "price": 12.50}  # unchanged
+on_sale = set_(cart, "items[0].price", 30.00)
+assert on_sale["items"][0] == {"name": "jazz club for two", "price": 30.00}
+assert cart["items"][0] == {"name": "jazz club for two", "price": 38.00}  # unchanged
 
 doubled = update(cart, ["items", 1, "price"], lambda price: price * 2)
-assert doubled["items"][1] == {"name": "hat", "price": 40.00}
+assert doubled["items"][1] == {"name": "ferry to the island", "price": 48.00}
 
-hat, rest = pop(cart, "items[1]")
-assert hat == {"name": "hat", "price": 20.00}
-assert rest["items"] == [{"name": "shoes", "price": 12.50}]
+ferry, rest = pop(cart, "items[1]")
+assert ferry == {"name": "ferry to the island", "price": 24.00}
+assert rest["items"] == [{"name": "jazz club for two", "price": 38.00}]
 assert unset(cart, "items[1]") == rest
 ```
 
-## Usage
+## Reading, writing, and removing at a path
 
-Each function takes the value first and the path second. The sections below
-go from the function you will call most to the one you will call least.
+Each function takes the value first and the path second.
 
 ### Reading: `get`, `has`, and `has_all`
 
@@ -69,6 +71,11 @@ assert has(m, "a.b")
 assert not has(m, "a.c.d")
 assert has_all(m, ["xs", 0])
 ```
+
+On a raw path and on a lens, `has_all` gives the same answer as `has`. It is
+there for traversals, which focus on many spots at once and are
+[planned](../reference.md#planned): on a traversal, `has` will ask whether at
+least one of the spots exists, and `has_all` whether every one does.
 
 The default covers the whole path, not only the leaf: a missing prefix
 returns it too, as in pydash. For a default on the leaf only, get the prefix
@@ -148,13 +155,13 @@ from immutables import Map
 
 from triefocals import pop, unset
 
-cart = Map(coupon="SPRING", items=["shoes", "hat"])
-assert unset(cart, "coupon") == Map(items=["shoes", "hat"])
-assert unset(cart, "items[0]") == Map(coupon="SPRING", items=["hat"])
+cart = Map(coupon="SPRING", items=["cooking class", "karaoke room"])
+assert unset(cart, "coupon") == Map(items=["cooking class", "karaoke room"])
+assert unset(cart, "items[0]") == Map(coupon="SPRING", items=["karaoke room"])
 assert unset(cart, "gift") is cart
 
 value, rest = pop(cart, "coupon")
-assert (value, rest) == ("SPRING", Map(items=["shoes", "hat"]))
+assert (value, rest) == ("SPRING", Map(items=["cooking class", "karaoke room"]))
 assert pop(cart, "gift", default=None) == (None, cart)
 ```
 
@@ -177,8 +184,8 @@ disagrees with the value. Three removals that would break that:
 
 After any of them, mypy still believes the old type. The code that reads the
 entry then fails at runtime, far from the removal, in a program mypy passed.
-So where triefocals cannot guarantee a sound result, it raises `TypeError`, at
-the removal.
+That is why, where triefocals cannot guarantee a sound result, it raises
+`TypeError`, at the removal.
 
 It decides by type, before it looks at the data. A container that refuses
 raises even when the key is absent, and so does `pop` with a default. You find
@@ -204,8 +211,7 @@ each slot.
 
 #### Where the type comes from
 
-The table speaks of declared types, so the next question is where triefocals
-finds one. It looks in three places.
+The table speaks of declared types. triefocals looks for one in three places.
 
 1. **The container's own class.** A `Map` or a `list` allows removal, whatever
    type is declared for it. triefocals checks the class of the value in hand,
@@ -214,20 +220,22 @@ finds one. It looks in three places.
    whole value, and [Lenses](03-lenses.md) introduces it. triefocals walks `T`
    down the steps of the path, and what it arrives at is the declared type of
    the container that holds the entry. Under
-   `at[Map[str, dict[str, int]]] // "bob.apples"`, the container that holds
-   `apples` is declared `dict[str, int]`, so the removal deletes. The walk
-   goes through a record by its field annotations.
+   `at[Map[str, dict[str, int]]] // "mei.apples"`, the container that holds
+   `apples` is declared `dict[str, int]`, so the removal deletes. The `//`
+   there appends a raw path to a lens, and
+   [Lenses, "Inline paths"](03-lenses.md#inline-paths--and-) teaches it. The
+   walk goes through a record by its field annotations.
 3. **A record's own field annotations.** A dataclass, a namedtuple, or a
-   pydantic model carries the type of each field on its class. triefocals
-   reads them from the class of the record in hand, so a field is judged the
-   same way under every kind of path, a raw path included.
+   pydantic model carries the type of each field on its class. Because
+   triefocals reads them from the class of the record in hand, a field is
+   judged the same way under every kind of path, a raw path included.
 
 A raw path declares nothing. Neither does `at(v)`, which attaches a path to
 the value `v` ([Focus](04-focus.md) has the details): it knows `type(v)` and
 no more. When `v` is a `dict`, `type(v)` is `dict`, which says nothing about
-the entries. When `v` is a record, `type(v)` is the record's class, whose
-annotations are a declared type, so the walk of the second place can start
-there.
+the entries. When `v` is a record, `type(v)` is the record's class, and its
+annotations are a declared type from which the walk of the second place can
+start.
 
 That leaves the case with no usable type: a `dict` or a `tuple` that nothing
 declares. It may be a `TypedDict` or a fixed tuple, triefocals cannot tell, and
@@ -247,18 +255,18 @@ class Order:
     prices: dict[str, float]
 
 
-order = Order(prices={"shoes": 12.50, "hat": 20.00})
-without_hat = Order(prices={"shoes": 12.50})
+order = Order(prices={"ferry": 24.00, "kayaks": 30.00})
+without_kayaks = Order(prices={"ferry": 24.00})
 
 with pytest.raises(TypeError):
-    unset(order, "prices.hat")  # a raw path: nothing declares the dict
-assert unset(order, at[Order] // "prices.hat") == without_hat  # Order.prices is dict[str, float]
-assert (at(order) // "prices.hat").unset() == without_hat  # type(order) is Order
+    unset(order, "prices.kayaks")  # a raw path: nothing declares the dict
+assert unset(order, at[Order] // "prices.kayaks") == without_kayaks  # Order.prices is dict[str, float]
+assert (at(order) // "prices.kayaks").unset() == without_kayaks  # type(order) is Order
 
-orders = Map(monday=order)
+orders = Map(saturday=order)
 with pytest.raises(TypeError):
-    (at(orders) // "monday.prices.hat").unset()  # type(orders) is a bare Map
-assert unset(orders, at[Map[str, Order]] // "monday.prices.hat") == Map(monday=without_hat)
+    (at(orders) // "saturday.prices.kayaks").unset()  # type(orders) is a bare Map
+assert unset(orders, at[Map[str, Order]] // "saturday.prices.kayaks") == Map(saturday=without_kayaks)
 ```
 
 When a level on the way is missing, there is nothing to remove, and you get
@@ -277,10 +285,10 @@ holding one of them, such as `int | None`. triefocals looks through type
 aliases, `Annotated`, and `NewType` to find out.
 
 Note the first two. A field typed `Any` or `object` admits `None`, because
-`None` is a value of both types. So `unset` on such a field writes `None`; it
+`None` is a value of both types. On such a field `unset` writes `None`; it
 does not refuse. If you want the refusal, give the field a narrower type.
 
-Three kinds of type do not admit `None`, and refuse: a `TypeVar`, a string
+These types do not admit `None`, and refuse: a `TypeVar`, a string
 annotation that cannot be resolved, and a `Literal` that does not list `None`.
 
 ```python
@@ -300,26 +308,26 @@ class Item:
     source: object = "web"
 
 
-hat = Item("hat", discount=0.1, note="gift")
+concert = Item("concert", discount=0.1, note="for Mei")
 
-assert unset(hat, "discount") == Item("hat", None, "gift")
-assert unset(hat, "note") == Item("hat", 0.1, None)  # Any admits None
-assert unset(hat, "source") == Item("hat", 0.1, "gift", None)  # so does object
+assert unset(concert, "discount") == Item("concert", None, "for Mei")
+assert unset(concert, "note") == Item("concert", 0.1, None)  # Any admits None
+assert unset(concert, "source") == Item("concert", 0.1, "for Mei", None)  # so does object
 with pytest.raises(TypeError):
-    unset(hat, "name")  # str does not admit None
+    unset(concert, "name")  # str does not admit None
 
-assert pop(hat, "discount") == (0.1, Item("hat", None, "gift"))
-assert unset(Item("hat"), "discount") == Item("hat")  # already None
+assert pop(concert, "discount") == (0.1, Item("concert", None, "for Mei"))
+assert unset(Item("concert"), "discount") == Item("concert")  # already None
 
 slot = at[tuple[str, float | None]].field(lambda t: t[1])
-assert slot.unset(("hat", 0.1)) == ("hat", None)
+assert slot.unset(("concert", 0.1)) == ("concert", None)
 ```
 
 The details:
 
 - A record field is judged by the annotations of its class, so this works
   under a raw path and `at(v)` too. A fixed tuple slot is judged by its
-  declared type, as in `at[tuple[str, float | None]]`, so it needs one.
+  declared type, and needs one, as in `at[tuple[str, float | None]]`.
 - `pop` returns the old value, and the new value with `None` in its place.
 - A field or slot that already holds `None` gives you back the value you
   passed in.
@@ -343,16 +351,16 @@ from immutables import Map
 
 from triefocals import at, unset
 
-prices = {"shoes": 12.50, "hat": 20.00}
+prices = {"theatre": 32.00, "dinner": 85.00}
 
 with pytest.raises(TypeError):
-    unset(prices, "hat")  # pydash: deletes "hat"
+    unset(prices, "dinner")  # pydash: deletes "dinner"
 with pytest.raises(TypeError):
-    unset(prices, "scarf")  # the same, though "scarf" is absent
+    unset(prices, "zoo")  # the same, though "zoo" is absent
 
-assert unset(prices, at[dict[str, float]] // "hat") == {"shoes": 12.50}  # say what it is
-assert unset(Map(prices), "hat") == Map(shoes=12.50)  # or use a Map
-assert prices == {"shoes": 12.50, "hat": 20.00}  # unchanged
+assert unset(prices, at[dict[str, float]] // "dinner") == {"theatre": 32.00}  # say what it is
+assert unset(Map(prices), "dinner") == Map(theatre=32.00)  # or use a Map
+assert prices == {"theatre": 32.00, "dinner": 85.00}  # unchanged
 ```
 
 **A record field that is not optional.** `unset` on a field typed
@@ -382,11 +390,11 @@ class Customer:
     billing: Address | None = None
 
 
-bob = Customer("bob", shipping=Address("Paris"), billing=Address("Lyon"))
+ines = Customer("ines", shipping=Address("Porto"), billing=Address("Lisbon"))
 
-assert unset(bob, "billing") == Customer("bob", shipping=Address("Paris"))
+assert unset(ines, "billing") == Customer("ines", shipping=Address("Porto"))
 with pytest.raises(TypeError) as exc:
-    unset(bob, "shipping")  # pydash: returns False, and bob keeps the field
+    unset(ines, "shipping")  # pydash: returns False, and ines keeps the field
 assert "declare it Address | None" in str(exc.value)  # the message names the fix
 ```
 
@@ -395,7 +403,7 @@ sets each of these beside what pydash does.
 
 ## Write semantics
 
-Three rules hold for every write.
+Every write follows these rules.
 
 - Nothing is ever mutated. `dict` and `list` are copied on write. `Map` and
   `tuple` are rebuilt, and so are records: a namedtuple via `_replace`, and a
@@ -403,12 +411,20 @@ Three rules hold for every write.
   `copy.replace`. A name that isn't a field of the record raises `TypeError`.
 - Writing the value that is already there returns the same object (`is`).
 - Every typed write keeps the static type of its input under `mypy --strict`.
-  A raw-path write (a raw path, `//`, `.path(p)`, or a lens composed with
-  one) returns `Any`, and `merge` with sources of another type returns
-  `object`: mypy can't vouch for what a raw path writes, so the result
-  doesn't claim the input's type. A write through `.attr(name)` raises
-  `TypeError`. `unset` keeps the type. Typed writes, and the lens spellings
-  in this list, are the subject of [Lenses](03-lenses.md).
+  A *typed write* is a write through a lens whose types mypy knows, such as
+  the one `.field` builds in
+  [A path written as code](#a-path-written-as-code-field). Typed writes are
+  the subject of the next page, [Lenses](03-lenses.md), and so are the three
+  lens spellings in the rules below.
+- A raw-path write returns `Any`, and `merge` with sources of another type
+  returns `object`. mypy checks a written value against a declared type, and
+  a raw path is a string that declares none, so the result doesn't claim the
+  input's type. A raw-path write is a write through a raw path, through `//`
+  or `.path(p)`, which both append a raw path to a lens, or through a lens
+  composed with one, which means joined to it end to end. `unset` keeps the
+  type.
+- A write through `.attr(name)` raises `TypeError`. `.attr(name)` is the lens
+  step into an attribute by name.
 
 Here one write goes through a `dict`, a `list`, a dataclass, and a `tuple`:
 
@@ -439,9 +455,9 @@ it reinterprets some keys. Even list paths do this: a list element that is
 exactly a bracketed integer, like `"[0]"`, is read as an index, and backslash
 escapes are removed. So a data key must never go into a raw path.
 
-Give it to a lens instead. A *lens* is a path stored as a typeful value, and
-[the next page](03-lenses.md) is about them; here you need only two
-spellings. `at / k` steps into the key `k`, and `.key(k)` is the same step as
+Give it to a lens instead. A *lens* is a path held as a typeful value, where a
+raw path is a string or a list. [The next page](03-lenses.md) is about
+lenses; here you need only two spellings. `at / k` steps into the key `k`, and `.key(k)` is the same step as
 a method. Both take any hashable key literally.
 
 ```python
@@ -473,7 +489,10 @@ assert get(data, at / f"a{BS}.b") == "backslash"  # exact, no counting
 ```
 
 `.index(i)` spells a sequence index, and `.attr(name)` reads a record
-attribute (writes through it raise `TypeError`). The full token grammar is in the `PathLike` docstring.
+attribute (writes through it raise `TypeError`).
+[Lenses, "The builders"](03-lenses.md#the-builders) teaches these steps.
+The full token grammar of a raw path is in the [API reference](../api.md),
+under `PathLike`.
 
 ### A tuple is not a path
 
@@ -484,12 +503,12 @@ the single key `("A", "B")`. It is too ambiguous to accept, so `PathLike`
 (`str | int | list`) leaves tuples out and mypy rejects
 `set_(m, ("A", "B"), 1)`.
 
-Say what you mean: `["A", "B"]` for the path, and `at / ("A", "B")` for the
+Write `["A", "B"]` for the path, and `at / ("A", "B")` for the
 key. A list path holding the tuple, `[("A", "B")]`, is the key too. `/`
-doesn't have to guess, because it always takes exactly one key, never a path,
-so a tuple there is a key. `//` takes only raw paths, so it raises `TypeError`
+doesn't have to guess, because it always takes exactly one key, never a path:
+a tuple there is a key. `//` takes only raw paths, so it raises `TypeError`
 on a tuple. At runtime a bare tuple still reads as one key, for pydash parity,
-but typed code can't rely on that.
+but typed code cannot rely on that.
 
 ```python
 import pytest
@@ -530,15 +549,16 @@ assert get(m, "0") == "x"  # restored on exit
 ## A path written as code: `.field`
 
 A raw path reaches into a dataclass as well as it reaches into a `dict`. But
-it is a string, so mypy can't check it, and a misspelled field name waits
+mypy cannot check a string, and a misspelled field name waits
 until the program runs. `.field` takes the path as a function instead:
 `lambda c: c.items[0].price` is the path `items[0].price`, written as the
 Python that reads it. mypy and your editor read that code, so a misspelled
 field is an error before the program runs, and the result has a type.
 
-Three terms. A *record* is a value with named fields: a dataclass, a
-namedtuple, a pydantic model. A *lens* is a path stored as a typeful value, as in the
-section above. And `at[T]` starts a lens on a value of type `T`, so
+A *record* is a value with named fields, such as the two frozen
+dataclasses below. A lens is what
+[Raw paths and data keys](#raw-paths-and-data-keys) introduced: a path that is
+a value and carries types. And `at[T]` starts a lens on a value of type `T`:
 `at[Cart].field(...)` is a path into a `Cart`.
 
 ```python
@@ -559,14 +579,14 @@ class Cart:
     items: tuple[Item, ...]
 
 
-cart = Cart("ann", (Item("shoes", 12.50), Item("hat", 20.00)))
+cart = Cart("tariq", (Item("climbing day pass", 22.00), Item("museum tour", 18.00)))
 first_price = at[Cart].field(lambda c: c.items[0].price)  # Lens[Cart, float]
 
-assert get(cart, first_price) == 12.50  # float, where a raw path gives Any
-on_sale = set_(cart, first_price, 10.00)  # Cart
-assert on_sale.items[0] == Item("shoes", 10.00)
-assert cart.items[0] == Item("shoes", 12.50)  # unchanged
-assert update(cart, first_price, lambda p: p * 2).items[0] == Item("shoes", 25.00)
+assert get(cart, first_price) == 22.00  # float, where a raw path gives Any
+on_sale = set_(cart, first_price, 20.00)  # Cart
+assert on_sale.items[0] == Item("climbing day pass", 20.00)
+assert cart.items[0] == Item("climbing day pass", 22.00)  # unchanged
+assert update(cart, first_price, lambda p: p * 2).items[0] == Item("climbing day pass", 44.00)
 
 # at[Cart].field(lambda c: c.itmes[0].price)
 # mypy: "Cart" has no attribute "itmes"; maybe "items"?
@@ -577,13 +597,13 @@ has methods of its own too, and [Lenses](03-lenses.md) covers them.
 
 ### Proxy recording
 
-`.field` does something unusual with your function, and it is worth knowing
-exactly what. It doesn't keep the function to call it on your data later. It
-calls the function once, right away, when the lens is built, and it passes in
-a stand-in object, a *proxy*, where the function expects a `Cart`.
+`.field` does something unusual with your function: it doesn't keep the
+function to call it on your data later. It calls the function once, right
+away, when the lens is built, and it passes in a stand-in object, a *proxy*,
+where the function expects a `Cart`.
 
 The proxy holds no data. Reading an attribute or a subscript from it gives
-back another proxy, which remembers one more step. So the proxy that the
+back another proxy, which remembers one more step. The proxy that the
 function returns remembers the whole chain: `.items`, then `[0]`, then
 `.price`. That chain of steps is the lens. The technique is called *proxy
 recording*, and the steps are said to be *recorded*.
@@ -623,9 +643,9 @@ first_price = at[Cart].field(read_first_price)
 assert calls["count"] == 1  # called once, when the lens was built
 assert not isinstance(received["c"], Cart)  # on a proxy, not on a cart
 
-cart = Cart("ann", (Item("shoes", 12.50),))
-assert get(cart, first_price) == 12.50
-assert set_(cart, first_price, 10.00) == Cart("ann", (Item("shoes", 10.00),))
+cart = Cart("tariq", (Item("climbing day pass", 22.00),))
+assert get(cart, first_price) == 22.00
+assert set_(cart, first_price, 20.00) == Cart("tariq", (Item("climbing day pass", 20.00),))
 assert calls["count"] == 1  # and never again
 
 # The recorded steps are the lens: the same one, built a step at a time.
@@ -637,7 +657,7 @@ assert repr(first_price) == "at[Cart].attr('items').index(0).attr('price')"
 ### What is recorded
 
 The proxy understands attribute access and subscripts, and each one becomes
-a step of the lens, of three kinds:
+a step of the lens:
 
 - `x.name` is an attribute step. A write through it uses `copy.replace`, so
   it works on frozen dataclasses, namedtuples, pydantic models, and anything
@@ -646,9 +666,12 @@ a step of the lens, of three kinds:
   doesn't count as an `int` here.
 - `x[k]` with any other hashable `k` is a key step, the one `.key(k)` makes.
 
-The subscript is an ordinary Python value, read while the function runs. So a
+The subscript is an ordinary Python value, read while the function runs: a
 variable there is read once, when the lens is built, and changing it later
 doesn't move the lens.
+
+A function that returns its argument, `lambda c: c`, records no steps, and
+`.field` gives back the same lens.
 
 ```python
 from dataclasses import dataclass
@@ -674,26 +697,27 @@ i = 0
 chosen = at[Cart].field(lambda c: c.items[i])
 i = 1
 assert chosen == items.index(0)  # i was read when the lens was built
+
+assert items.field(lambda i: i) is items  # no step: the same lens
 ```
 
 ### What `.field` refuses
 
 triefocals doesn't allow the function to do anything but read attributes and
 subscripts and return what it reached, because only that names a place in the
-data. `u.addr.city` is a place. `s.upper()` is not, and a lens over it would
-have nowhere to write. Everything else raises `FieldRecordError`, which is a
-`TypeError`, as soon as the lens is built:
+data. `c.items[0].price` is a place. `c.customer.upper()` is not, and a lens
+over it would have nowhere to write. Everything else raises
+`FieldRecordError`, which is a `TypeError`, as soon as the lens is built:
 
 - a call, an operator, or a comparison;
 - anything that asks whether the proxy is true: `not a`, `a or b`,
-  `x if c else y`. The proxy can't know what your data will hold, so the lens
+  `x if c else y`. The proxy cannot know what your data will hold, so the lens
   would silently follow one branch for every value;
 - `len`, a loop or any other iteration, `in`, and `hash`;
 - a conversion: `int`, `float`, `str`, an f-string;
 - assigning or deleting an attribute or an item;
 - a slice, or a key that isn't hashable;
-- returning something that isn't an access, as in `lambda c: 3`, or accessing
-  nothing, as in `lambda c: c`.
+- returning something that isn't an access, as in `lambda c: 3`.
 
 Keep the function to attribute access and subscripts, and put the computation
 in the function you pass to `update`.
@@ -716,14 +740,14 @@ class Cart:
 
 
 def assign(c: Any) -> Any:
-    c.customer = "bob"
+    c.customer = "hana"
     return c.customer
 
 
 refused: list[Any] = [
     lambda c: c.customer.upper(),  # a call
     lambda c: c.items[0] + "!",  # an operator
-    lambda c: c.customer == "ann",  # a comparison
+    lambda c: c.customer == "rosa",  # a comparison
     lambda c: not c.customer,  # is it true?
     lambda c: c.customer or c.items,
     lambda c: c.items if c.customer else c.notes,
@@ -737,7 +761,6 @@ refused: list[Any] = [
     lambda c: c.items[0:1],  # a slice
     lambda c: c.notes[["gift"]],  # a key that isn't hashable
     lambda c: 3,  # not an access
-    lambda c: c,  # nothing accessed
 ]
 for f in refused:
     with pytest.raises(FieldRecordError):
@@ -748,12 +771,12 @@ assert issubclass(FieldRecordError, TypeError)
 
 ### A function that calls something gives a read-only lens
 
-One kind of function gets through and still can't be trusted with a write.
-`getattr(q, name)` reaches the proxy as the plain access `q.x`, so the proxy
-can't tell the two apart. But mypy types `getattr` as `Any`, so the lens would
-be a `Lens[Rec, Any]`, and it couldn't vouch for what a write stores.
+A call to `getattr` is not refused when the lens is built.
+The proxy cannot tell `getattr(q, name)` from the plain access `q.x`: both
+reach it the same way. But mypy types `getattr` as `Any`, so the lens would
+be a `Lens[Rec, Any]`, and mypy would accept any value in a write through it.
 
-So `.field` also looks through the function's compiled code, once, when the
+For that reason `.field` also looks through the function's compiled code, once, when the
 lens is built. If the function calls anything, or reads a dunder attribute,
 the lens reads, and a write through it raises `TypeError`, as a write through
 `.attr` does. The same goes for a function with no Python code to look
@@ -793,7 +816,7 @@ with pytest.raises(AttributeError):
     at[Rec].field(lambda q: q.__dict__["x"])
 ```
 
-### Limits to know
+### Limits
 
 - A side effect in the function happens once, against the proxy, when the
   lens is built. The function `read_first_price`, in the example under
@@ -802,7 +825,7 @@ with pytest.raises(AttributeError):
   without calling anything, such as `list.append`, since a call would make
   the lens read-only.
 - A variable in a subscript is read once, as shown above.
-- An attribute named `_tf_steps` can't be recorded, because the proxy keeps
+- An attribute named `_tf_steps` cannot be recorded, because the proxy keeps
   its own notes under that name.
 - A write through `.field` creates a missing level only when a declared type
   says what the level is. [Lenses, "What a write creates"](03-lenses.md#what-a-write-creates)

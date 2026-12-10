@@ -1,16 +1,15 @@
 # Debugging: printing lenses and data
 
 When a read raises or a write lands somewhere you did not expect, the first
-thing you want is to see the path and the data. After this page you will be
-able to read the printed form of a lens and of a `Focus`, tell from a
-`KeyError` which path was missing, and print nested `Map` data in a layout you
-can read. It assumes [Lenses](03-lenses.md).
+thing you want is to see the path and the data. This
+page shows what helps: the printed form of a lens and of a `Focus`, the `KeyError`
+that says which path was missing, and a printer that lays out nested `Map`
+data so that you can read it. Read [Lenses](03-lenses.md) first.
 
 ## How a lens prints
 
-A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
-value, and build a new value with that spot changed. A lens prints as the
-builder chain that makes it, so what you see in a debugger or a log is code
+A *lens* is a path stored as a typeful value, and it prints like one: as the
+builder chain that makes it. What you see in a debugger or a log is code
 you can paste back.
 
 ```python
@@ -50,10 +49,10 @@ raise `TypeError`.
 
 ## How a `Focus` prints, and what a `KeyError` says
 
-A `Focus` is a lens with its value already attached: `at(v)` starts one. It
-prints as `at(<value>)` followed by the chain, with the value on one line and
+A `Focus`, which `at(v)` starts, is a lens together with the value `v` it
+reads. It prints as `at(<value>)` followed by the chain, with the value on one line and
 cut short with `...` when it is long. A `KeyError` from a lens carries the
-chain, so the message says which path was missing:
+chain as its message, which says which path was missing:
 
 ```python
 import pytest
@@ -71,28 +70,28 @@ assert str(exc.value) == "at().path('a.b')"
 
 ## Printing nested data: `pformat` and `pprint`
 
-Nested data has the opposite problem: the default repr of an `immutables.Map`
-is one long line, with `immutables.Map(...)` at every level. `pformat` and
-`pprint` print it the way the standard library's `pprint` prints `dict` and
-`list` data: `Map({...})`, keys sorted, wrapped and indented to fit `width`
-(80 by default), and cut off with `...` below `depth`. Nothing global changes:
-`Map` keeps its own repr.
+The default repr of an `immutables.Map` is hard to read once the data is
+nested: it is one long line, with `immutables.Map(...)` at every level.
+`pformat` and `pprint` print it the way the standard library's `pprint` prints
+`dict` and `list` data: `Map({...})`, keys sorted, wrapped and indented to fit
+`width` (80 by default), and cut off with `...` below `depth`. Nothing global
+changes: `Map` keeps its own repr.
 
 ```python
 from immutables import Map
 
 from triefocals import pformat, set_
 
-m = set_(Map(), "users[0].name", "ann")
+m = set_(Map(), "users[0].name", "sofia")
 m = set_(m, "users[0].tags", ("admin", "ops"))
-m = set_(m, "users[1].name", "bob")
+m = set_(m, "users[1].name", "kwame")
 m = set_(m, "settings.theme", "dark")
 
 assert repr(m).startswith("immutables.Map({")  # one line, unchanged
 assert pformat(m) == """\
 Map({'settings': Map({'theme': 'dark'}),
-     'users': (Map({'name': 'ann', 'tags': ('admin', 'ops')}),
-               Map({'name': 'bob'}))})"""
+     'users': (Map({'name': 'sofia', 'tags': ('admin', 'ops')}),
+               Map({'name': 'kwame'}))})"""
 assert pformat(m, depth=2) == (
     "Map({'settings': Map({'theme': 'dark'}), 'users': (Map({...}), Map({...}))})"
 )

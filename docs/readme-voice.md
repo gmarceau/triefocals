@@ -41,8 +41,8 @@ first time.
 - Why that can be fast in general: the new value shares every part the write
   did not touch, so a write costs the path it walks, not the size of the
   data.
-- How triefocals gets that speed: it leans on `immutables.Map`, a
-  high-performance implementation of a persistent hash trie.
+- How triefocals gets that speed: it leans on `immutables.Map`, an
+  implementation of a persistent hash trie.
 - A path as a typeful value you can store, pass around, and type-check (a
   lens).
 - A path checked by mypy, where pydash paths were always `Any`.
@@ -50,7 +50,7 @@ first time.
 
 The second item of the first list is the bridge to the third of this one. The
 reader already knows the cost of reasoning about state that changes under
-them; persistent data is the relief, and the docs may say so.
+them; persistent data removes that cost, and the docs may say so.
 
 **What might put them off**
 
@@ -111,6 +111,9 @@ Welcoming, personable, clear, fun, technically precise. In practice:
   converts it.
 - **One idea per sentence, at most one parenthesis per sentence.** If a
   sentence needs two parentheticals, it is two sentences.
+- **Say the plain thing.** Where a figure of speech or a slogan would go,
+  write what the thing does. Do not tell the reader that a choice was
+  deliberate; give the reason for it.
 
 ### Terms
 
@@ -189,6 +192,7 @@ found and left the README and `docs/`.
 | namedtuple, dataclass, pydantic | NamedTuple, data class, Pydantic | in prose; code keeps the real names |
 | runtime | run time, run-time | when the program runs |
 | `# mypy: ...` | `# mypy error: ...` | the comment that quotes a mypy error in a block |
+| cannot | can't | the one contraction the docs spell out; "doesn't", "isn't" and the others stay |
 
 ### Examples
 
@@ -255,7 +259,7 @@ Don't stack three undefined terms in the introduction:
 Do what the "Typed lenses" section already does: state the problem, then give
 the term with its meaning.
 
-> A raw path is a string, so mypy can't know what it points to: `get(m, "a.b")`
+> A raw path is a string, so mypy cannot know what it points to: `get(m, "a.b")`
 > is `Any`. A *lens* is a reusable, statically typed path.
 
 **Give the advice first, the mechanism after.**
@@ -283,14 +287,13 @@ Do: "When to write `.key(k)` instead of `/ k`".
 > So a key that comes from your data, such as a user name or a station ID,
 > must never go into a raw path.
 
-> Say what you mean: `["A", "B"]` for the path, and `at / ("A", "B")` [...] for
-> the key.
+> Write `["A", "B"]` for the path, and `at / ("A", "B")` for the key.
 
 > A lens is a path you can reuse. To update one value right where it is, bind the
 > value instead: `at(v)` is a `Focus` on `v` [...]
 
-**Explain a refusal as a kindness.** The library refuses a great deal, on
-purpose. Each refusal is documented with its reason and with what to write
+**Explain a refusal as a kindness.** The library refuses a great deal,
+because at each of those places it would otherwise have to guess. Each refusal is documented with its reason and with what to write
 instead, as "A tuple is not a path" does today: it is too ambiguous to accept,
 so say which one you mean.
 
@@ -457,14 +460,16 @@ the publisher or DBLP on 2026-12-10.
   (Python 3.13): one protocol for a changed copy of a record, which is how
   triefocals writes dataclasses, pydantic models, and anything else with
   `__replace__`.
-- **[Plumbum](https://plumbum.readthedocs.io/en/latest/)**: shell pipelines
-  and redirections written as ordinary Python expressions
-  (`ls["-a"] | grep["-v", "py"] | wc["-l"]`), local and remote commands and
-  paths behind one API, and a toolkit for command-line applications; a
-  library that shows how far operators can carry a Python API. Its
-  [paths](https://plumbum.readthedocs.io/en/latest/paths.html) join one name
-  with `/` and take a glob pattern with `//`; triefocals borrows both, `/`
-  for one exact key and `//` for a whole raw path.
+- **[Plumbum](https://plumbum.readthedocs.io/en/latest/)**: a great library
+  on its own merits, and the shoutout says so first and briefly: a substitute
+  for bash scripts (its motto is "Never write shell scripts again") and a
+  toolkit for command-line applications, in two or three sentences with no
+  tour of its features. Then one sentence on what triefocals owes it, both
+  path operators. `//` is borrowed from Plumbum's
+  [paths](https://plumbum.readthedocs.io/en/latest/paths.html), where it
+  globs; here it adds a whole raw path. `/` reached triefocals by way of
+  Plumbum, although `pathlib` has it too; here it adds one exact key
+  (gmarceau, 2026-12-10).
 
 **Neighbors, for related work.** These links resolve; what the README says
 about each is for bead `.16` to check against the library's own documentation:
@@ -529,6 +534,11 @@ second branch, and the read comes back the same way, so nothing fails and a
 round-trip test passes. It gets one sentence and a link in cheat-sheet entry
 1: keys that come from your data go through `at / k`.
 
+One more gets half a sentence, in "Coming from pydash": `unset` refuses a
+plain `dict`. It is the first difference a pydash user hits, so it is said
+there, with a link to its entry in `docs/sharp-edges.md` (per gmarceau,
+2026-12-10).
+
 Most sharp edges are refusals, and a refusal is written as a reason and a way
 forward:
 
@@ -538,6 +548,11 @@ For example: "triefocals doesn't accept a tuple as a path, because
 `("A", "B")` could mean the path `A.B` or the single key `("A", "B")`, and a
 wrong guess would write to the wrong place without an error. Write
 `["A", "B"]` for the path, or `at / ("A", "B")` for the key."
+
+The "doesn't allow *X*, because *Y*; do *Z*" line gives the content of an
+entry (the refusal, its reason, and what to write instead), not its wording:
+entries open in different ways, so that nine in a row do not start with the
+same two words.
 
 The reason is the outcome avoided: a silent wrong write, a value that
 disagrees with its static type, an ambiguity settled by a guess. If a refusal
@@ -610,8 +625,8 @@ author approved this order in the review.
   data structures page (all in the lineage map). It does not grow into a
   tutorial. Bead `.10` writes it.
 - **`08-custom-lenses.md` goes last.** The pages before it are everyday use;
-  `Lens.of` is the escape hatch for the day the builders cannot reach
-  something. Nothing before it depends on it.
+  `Lens.of` is for a spot the builders cannot reach. Nothing before it depends
+  on it.
 - **`06-debugging.md` comes before the integrations**: you want readable
   output as soon as you have a lens that raised.
 - **"Raw paths and data keys" stays in `02-paths.md`**, as the epic has it,
@@ -772,19 +787,27 @@ Made by gmarceau in the review of 2026-12-09, and applied above:
 
 - The author writes the whole introduction, the descriptive line included.
 - The lineage entries are confirmed, Emacs Lisp's generalized variables and
-  Plumbum's `/` and `//` among them (in place of `pathlib`, and Scala's
-  persistent collections added, per gmarceau 2026-12-10).
+  Plumbum's `/` and `//` among them, and Scala's persistent collections
+  added. `/` reached triefocals by way of Plumbum, so Plumbum is credited
+  for it, with a mention that `pathlib` has it too (per gmarceau,
+  2026-12-10).
 - mypy, `copy.replace`, and Plumbum are shoutouts, in a README section of
   their own after Related work; papers and books are cited in academic style;
   `.field` and proxy recording are taught in `02-paths.md` (gmarceau,
   2026-12-10).
+- The Plumbum shoutout is brief and is about Plumbum on its own merits, a
+  substitute for bash scripts and a command-line toolkit; what triefocals
+  owes it comes after, in one sentence (gmarceau, 2026-12-10).
 - The guide order is as mapped above.
 - Persistent data gets its own page, `01-persistent-data.md`: one paragraph,
   with links to where the reader can go deep.
 - "Missing level" is the one term, replacing "missing intermediate" and
   "missing parent".
 
-- One sharp edge stays in the README: the data key in a raw path. No other.
+- One sharp edge stays in the README: the data key in a raw path. The one
+  exception is half a sentence in "Coming from pydash", that `unset` refuses
+  a plain `dict`, linked to its sharp-edges entry (per gmarceau, 2026-12-10).
+  No other.
 - Spelling and punctuation are American, although the author is Canadian.
 
 Nothing is left open.

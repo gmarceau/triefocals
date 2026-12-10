@@ -1,18 +1,17 @@
 # Integrations
 
-triefocals meets two neighbors where you already use them. It reads and
+triefocals works with pydantic and with `immutables.Map`. It reads and
 writes pydantic models, it lets pydantic validate a `Map` field the way it
 validates a `dict`, and it can add its path functions to `immutables.Map` as
-methods. After this page you will be able to use all three, and you will know
-what each one changes for the whole program. It assumes
-[Paths](02-paths.md).
+methods. This page shows how to use each of the three, and says what each one changes for the whole program. You need only
+[Paths](02-paths.md) to follow it.
 
 ## Reading and writing pydantic models
 
 A pydantic model is a *record*, a value with named fields, so triefocals reads
 and writes it as it does a frozen dataclass. A typed lens steps into it with
 `.field`, and a raw path such as `"counts.apples"` reaches through the model
-and the `Map` in one go. A write goes through `copy.replace`, so it returns a
+and the `Map` in one go. A write goes through `copy.replace`, which returns a
 new model and leaves the old one unchanged. [Lenses](03-lenses.md) has the
 rest about typed lenses.
 
@@ -40,7 +39,7 @@ assert set_(inv, "counts.apples", 4) == Inventory(counts=Map(apples=4))
 assert update(inv, "counts.apples", lambda n: n + 1).counts == Map(apples=4)
 ```
 
-Four rules for writes:
+The rules for writes:
 
 - A write through a missing level creates a model when the declared type is
   a model whose fields all have defaults, as for any record; see
@@ -79,8 +78,8 @@ class Inventory(BaseModel):
     stats: Map[str, Stats] = Map()
 
 
-home = (at[Inventory].field(lambda i: i.stats) / "bob").field(lambda s: s.hits) / "home"
-assert home.set(Inventory(), 1) == Inventory(stats=Map(bob=Stats(hits=Map(home=1))))  # Stats() created
+home = (at[Inventory].field(lambda i: i.stats) / "carmen").field(lambda s: s.hits) / "home"
+assert home.set(Inventory(), 1) == Inventory(stats=Map(carmen=Stats(hits=Map(home=1))))  # Stats() created
 
 with pytest.raises(TypeError):
     set_(Inventory(), "stock", 1)  # Inventory has no field "stock"
@@ -92,8 +91,8 @@ class Notes(BaseModel):
 
 assert set_(Notes(), "todo", "restock").model_extra == {"todo": "restock"}
 
-unchecked = set_(Inventory(), "stats", {"bob": "?"})  # stored as is
-assert unchecked.stats == {"bob": "?"}
+unchecked = set_(Inventory(), "stats", {"carmen": "?"})  # stored as is
+assert unchecked.stats == {"carmen": "?"}
 with pytest.raises(ValidationError):
     Inventory.model_validate(dict(unchecked))  # validate it yourself
 ```
@@ -119,19 +118,19 @@ class Customer(BaseModel):
     tags: Map[str, bool] = Map()
 
 
-bob = Customer(name="bob", shipping=Address(city="Paris"), billing=Address(city="Lyon"), tags=Map(vip=True))
-no_billing = Customer(name="bob", shipping=Address(city="Paris"), tags=Map(vip=True))
+carmen = Customer(name="carmen", shipping=Address(city="Paris"), billing=Address(city="Lyon"), tags=Map(vip=True))
+no_billing = Customer(name="carmen", shipping=Address(city="Paris"), tags=Map(vip=True))
 
-assert unset(bob, "billing") == no_billing  # Address | None: None is written
-assert at[Customer].field(lambda c: c.billing).unset(bob) == no_billing
-assert pop(bob, "billing") == (Address(city="Lyon"), no_billing)
+assert unset(carmen, "billing") == no_billing  # Address | None: None is written
+assert at[Customer].field(lambda c: c.billing).unset(carmen) == no_billing
+assert pop(carmen, "billing") == (Address(city="Lyon"), no_billing)
 
 with pytest.raises(TypeError):
-    unset(bob, "shipping")  # Address does not admit None
+    unset(carmen, "shipping")  # Address does not admit None
 with pytest.raises(TypeError):
-    unset(bob, "name")  # neither does str
+    unset(carmen, "name")  # neither does str
 
-assert unset(bob, "tags.vip").tags == Map()  # inside the Map, the entry is deleted
+assert unset(carmen, "tags.vip").tags == Map()  # inside the Map, the entry is deleted
 ```
 
 As with a write, pydantic does not validate the result. The field's default is
@@ -168,25 +167,25 @@ with pytest.raises(ValidationError) as exc:
 assert exc.value.errors()[0]["loc"] == ("bins", "a1", "apples")
 ```
 
-### pydantic's lax mode: what a `Map` field accepts by default
+### Lax mode: what a `Map` field accepts by default
 
 Lax and strict are pydantic's two validation modes, described in its
 [strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/)
-documentation. They are not settings of triefocals, which has no modes of its
-own here: it only tells pydantic what a `Map` field means in each one. You
-choose the mode through pydantic, as you would for any other field.
+documentation. triefocals has no modes of its own here: it only tells
+pydantic what a `Map` field means in each one, and you choose the mode
+through pydantic, as you would for any other field.
 
-*Lax* mode is pydantic's default, and it is the forgiving one: when an input is not of the declared type but can be
+*Lax* mode is the default, and it is the forgiving one: when an input is not of the declared type but can be
 converted to it without loss, pydantic converts it. That is why the string
 `"3"` is accepted for an `int` field, and comes out as `3`.
 
-A `Map[K, V]` field in pydantic's lax mode accepts two kinds of input:
+A `Map[K, V]` field in lax mode accepts:
 
 - a `Map`, which is the declared type;
 - a `dict`, which is converted to a `Map`.
 
 Either way, each key is then validated as a `K` and each value as a `V`, in
-lax mode too. So the values are converted exactly as they would be for a
+lax mode too: the values are converted exactly as they would be for a
 `dict[K, V]` field: `"3"` becomes `3`, and `"many"` is an error.
 
 ```python
@@ -214,18 +213,17 @@ with pytest.raises(ValidationError):
     Inventory.model_validate({"counts": {"apples": "many"}})  # not an int at all
 ```
 
-### pydantic's strict mode: the input must already be right
+### Strict mode: the input must already be right
 
-pydantic's *strict* mode converts nothing. An input must already be of the declared type,
+*Strict* mode converts nothing. An input must already be of the declared type,
 or validation fails. You ask pydantic for it on one call, with `strict=True`,
-or for a whole model, with `model_config = ConfigDict(strict=True)`. Both are
-pydantic's own switches.
+or for a whole model, with `model_config = ConfigDict(strict=True)`.
 
-For a `Map[K, V]` field, strict mode means two things:
+For a `Map[K, V]` field, strict mode means:
 
 - The input must already be a `Map`. A `dict` is refused, although it holds
   the same entries.
-- Its keys and values are validated in strict mode too. So `"3"` is refused
+- Its keys and values are validated in strict mode too: `"3"` is refused
   for an `int` value, where lax mode would have converted it.
 
 ```python
@@ -259,9 +257,9 @@ with pytest.raises(ValidationError):
     StrictInventory(counts={"apples": 3})  # type: ignore[arg-type]
 ```
 
-### JSON, in either pydantic mode
+### JSON, in either mode
 
-JSON is the one place where pydantic's strict mode can't insist on a `Map`. JSON has
+JSON is the one place where strict mode cannot insist on a `Map`. JSON has
 objects, arrays, strings, numbers, booleans, and null, and nothing else: no
 text can say "this is a `Map`". So a JSON object is the only way to write a
 `Map` field in JSON, and it is accepted in both modes. pydantic does the same
@@ -298,7 +296,7 @@ with pytest.raises(ValidationError):
 `model_dump` and `model_dump_json` write a `Map` as a plain `dict` and as a
 JSON object. Reading either one back gives an equal model, with one exception
 that follows from the rules above: the `dict` from `model_dump` is not a
-`Map`, so strict mode refuses it. The JSON text comes back in both modes.
+`Map`, and strict mode refuses it. The JSON text comes back in both modes.
 
 ```python
 import pytest
@@ -323,9 +321,9 @@ with pytest.raises(ValidationError):
     Inventory.model_validate(inv.model_dump(), strict=True)  # a dict, not a Map
 ```
 
-In short:
+What each kind of input becomes in each mode:
 
-| Input | pydantic's lax mode | pydantic's strict mode |
+| Input | Lax mode | Strict mode |
 | --- | --- | --- |
 | a `Map` | accepted, contents converted | accepted, contents must already fit |
 | a `dict` | converted to a `Map`, contents converted | refused |
@@ -333,7 +331,7 @@ In short:
 
 ### What the import changes
 
-Two caveats, as for [`triefocals.patch`](#methods-on-map):
+The caveats are like those of [`triefocals.patch`](#methods-on-map):
 
 - `import triefocals` installs this schema on the `immutables.Map` type
   itself, for the whole process. Without it, pydantic refuses `Map` as a field
@@ -381,11 +379,11 @@ importlib.reload(triefocals.patch)  # importing again is harmless
 assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
 ```
 
-Two caveats:
+The caveats:
 
 - It works only on CPython, because it writes into the dict of a C type;
   elsewhere the import raises `ImportError`.
-- mypy can't see methods added this way, so `m.set_path(...)` is an
+- mypy cannot see methods added this way, so `m.set_path(...)` is an
   `attr-defined` error under type checking (hence the `# type: ignore`s
   above). Typed code should call the functions (`set_(m, ...)`) or use lenses.
 

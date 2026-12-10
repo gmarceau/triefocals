@@ -87,6 +87,24 @@ def test_field_creates_missing_intermediates_like_key() -> None:
     assert at[User].field(lambda u: u.users["bob"]).set(u, User("b", 2)).users == Map(bob=User("b", 2))
 
 
+def test_field_of_the_identity_function_is_the_same_lens() -> None:
+    """``.field(lambda c: c)`` records no step and returns the lens it was called on,
+    as ``at / l is l`` (triefocals-4az.88)."""
+    root = at[User]
+    assert root.field(lambda u: u) is root
+    addr = at[User].field(lambda u: u.addr)
+    assert addr.field(lambda a: a) is addr
+    assert at[User].field(lambda u: u.addr).field(lambda a: a) == addr
+    untyped = at()
+    assert untyped.field(lambda x: x) is untyped
+    u = User("a", 1)
+    assert root.field(lambda u: u).get(u) is u
+    assert addr.field(lambda a: a).set(u, Addr("x")) == User("a", 1, Addr("x"))  # still writable
+    focus = at(u).field(lambda u: u.addr)
+    assert focus.field(lambda a: a) is focus
+    assert root.field(lambda u: (lambda v: v)(u)) is root  # a call changes nothing here
+
+
 def test_field_unset_of_a_record_field_is_a_type_error() -> None:
     with pytest.raises(TypeError):
         at[Point].field(lambda p: p.x).unset(Point(1, 2))
@@ -95,7 +113,6 @@ def test_field_unset_of_a_record_field_is_a_type_error() -> None:
 @pytest.mark.parametrize(
     "fn",
     [
-        lambda u: u,
         lambda u: 3,
         lambda u: u.age + 1,
         lambda u: u.name.upper(),
