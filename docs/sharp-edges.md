@@ -396,10 +396,11 @@ See [Paths](guide/02-paths.md#usage).
 ### A write through a raw path returns `Any`
 
 mypy cannot check what a raw path writes, so `set_` and `update` with a raw
-path, `//`, `.path(p)`, or `.attr(name)` return `Any` and do not claim the
-type of their input. Nothing fails; mypy stops checking what you do with the
-result. For a typed result, build the path from typed steps: `/`, `.key`,
-`.index`, `.field`. `unset` keeps the input's type either way.
+path, `//`, `.path(p)`, or a lens composed with one return `Any` and do not
+claim the type of their input. Nothing fails; mypy stops checking what you do
+with the result. For a typed result, build the path from typed steps: `/`,
+`.key`, `.index`, `.field`. `unset` keeps the input's type either way. A
+write through `.attr(name)` raises `TypeError` instead.
 
 ```python
 from immutables import Map

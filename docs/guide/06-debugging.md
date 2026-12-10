@@ -43,6 +43,10 @@ assert eval(repr(lens)) == lens
   `.key('a.b')`, never escaped.
 
 For lenses built from keys, paths, and attributes, `eval(repr(lens)) == lens`.
+That only promises an equal lens, and equal lenses may write differently (see
+[Lenses](03-lenses.md#typed-lenses)). A `.field` attribute step prints as
+`.attr(...)`, so `eval(repr(lens))` above reads like `lens`, but its writes
+raise `TypeError`.
 
 ## How a `Focus` prints, and what a `KeyError` says
 

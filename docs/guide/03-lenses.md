@@ -60,6 +60,12 @@ the program runs. `Lens[S, A]` focuses exactly one value of type `A` inside an
 `Lens[T, T]`, and narrow the focus with builder methods. Each builder returns a new lens; lenses are immutable,
 hashable, and equal when their steps are.
 
+Equality, hashing and `repr` look at the steps only, not at how a step
+writes, so two equal lenses may write differently. `path("x[2]")` equals
+`at().key("x").index(2)`, but on a missing tuple the raw path pads with
+`None` where `.index` raises `IndexError`; and `.attr("x")` equals
+`.field(lambda r: r.x)`, but refuses writes.
+
 ### The builders
 
 - `.field(lambda x: ...)` focuses what the function reads: attribute access
@@ -69,11 +75,13 @@ hashable, and equal when their steps are.
   `int` included. `.index(i)` focuses an element of a `tuple[T, ...]` focus.
   Each is typed on its own kind of container only. `.getitem(k)` takes
   either, and so does `/ k`, [below](#inline-paths--and-).
-- `.attr(name)` and `.path(p)` take an attribute name or a raw pydash path.
-  They are untyped: the focus becomes `Any`, and the source too
-  (`Lens[Any, Any]`), since nothing checks what a write through them stores.
-  Composing an untyped lens (`/ path(p)`, `.then(at // p)`) drops the source
-  the same way.
+- `.path(p)` takes a raw pydash path. Paths can't be typed statically, so it
+  is `Lens[Any, Any]`, and composing one (`/ path(p)`, `.then(at // p)`) gives
+  an untyped lens too.
+- `.attr(name)` takes an attribute name. It keeps the source type, so reads
+  stay typed, but the focus is `Any`. Nothing could check what a write stores
+  there, so a write through it raises `TypeError`: write with
+  `.field(lambda r: r.x)`.
 
 A *record*, in what follows, is a value with named fields: a dataclass, a
 namedtuple, a pydantic model.
@@ -201,7 +209,14 @@ assert user_city.set(User(Address("Paris")), "Lyon") == User(Address("Lyon"))
 assert addr / city == user_city
 assert path("addr").then(path("city")) == path("addr.city")
 assert path("addr.city").get(User(Address("Paris"))) == user_city.get(User(Address("Paris")))
+assert at / user_city is user_city  # the identity changes nothing
 ```
+
+`at / l` is `l` itself, with its types and its declared root. So a chain
+folded from `at`, as in `acc = at; acc = acc / l` or
+`reduce(truediv, lenses, at)`, is the chain written by hand. `at() / l` is
+also `l` at runtime, but mypy types it `Lens[Any, B]`, since `at()` is
+`Lens[Any, Any]`.
 
 ### A lens where a raw path goes
 
@@ -248,6 +263,35 @@ with pytest.raises(FieldRecordError):
     at[tuple[int, ...]].field(lambda t: t[0] + 1)  # arithmetic
 ```
 
+`getattr(q, name)` and `q.__dict__["x"]` do reach the lens as the access
+`q.x`, but mypy types them `Any`, so the lens can't vouch for what a write
+stores. When the function calls something or touches a dunder, the lens
+reads, and a write through it raises `TypeError`, as through `.attr`. Spell
+the access `q.x` or `q[k]` to write.
+
+```python
+from dataclasses import dataclass
+
+import pytest
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Rec:
+    x: int = 0
+
+
+name = "x"
+by_name = at[Rec].field(lambda q: getattr(q, name))  # Lens[Rec, Any]
+assert by_name.get(Rec(2)) == 2
+with pytest.raises(TypeError):
+    by_name.set(Rec(), 1)
+with pytest.raises(TypeError):
+    at[Rec].attr("x").set(Rec(), 1)  # write with .field(lambda q: q.x)
+assert at[Rec].field(lambda q: q.x).set(Rec(), 1) == Rec(1)
+```
+
 A write through `.field` may have to create a missing level, a container on
 the way to the focus that is not there yet. Under `at[T]` the level is created
 as declared, so `r.slots[0]` on a `Map[int, str]` field creates a `Map`.
@@ -267,7 +311,7 @@ write alike, except through a level that is missing or `None`, so the two
 lenses aren't equal.
 
 Under `at[T]`, the declared type decides. `at[T]` keeps `T`, and a step
-spelled `/`, `.key`, `.index`, `.field`, or `.attr` creates a missing level as
+spelled `/`, `.key`, `.index`, or `.field` creates a missing level as
 the empty value of its declared type:
 
 - `Map()` for a `Map`;
@@ -432,7 +476,7 @@ attributes. And a lambda after `/` would make a callable `Map` key
 
 At runtime an untyped `at() / "addr"` (or `at // "addr"`) still reads and
 writes the attribute, since one step serves both keys and attributes. Through
-a missing record level, `.field` and `.attr` create the record from its
+a missing record level, `.field` creates the record from its
 declared type or raise `KeyError`, as in
 [What a write creates](#what-a-write-creates).
 

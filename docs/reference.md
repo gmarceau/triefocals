@@ -139,7 +139,7 @@ spellings are the same on both.
 | `.index(i)` | An element of a `tuple[T, ...]`. It also says that a missing level is a tuple. A fixed tuple such as `tuple[int, str]` wants `.field(lambda t: t[0])` instead. | [Stepping into a fixed tuple](guide/03-lenses.md#stepping-into-a-fixed-tuple) |
 | `lens // p` | Appends the raw path `p`. Untyped: what follows is `Any`. | [Inline paths](guide/03-lenses.md#inline-paths--and-) |
 | `.path(p)` | The same step as `// p`, as a method. | [The builders](guide/03-lenses.md#the-builders) |
-| `.attr(name)` | An attribute, by name. Untyped. | [The builders](guide/03-lenses.md#the-builders) |
+| `.attr(name)` | An attribute, by name. Reads keep the source type, the focus is `Any`, and writes raise `TypeError`: write with `.field`. | [The builders](guide/03-lenses.md#the-builders) |
 
 ## Combine lenses
 

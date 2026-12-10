@@ -198,13 +198,12 @@ Three rules hold for every write.
   `copy.replace`. A name that isn't a field of the record raises `TypeError`.
 - Writing the value that is already there returns the same object (`is`).
 - Every typed write keeps the static type of its input under `mypy --strict`.
-  An untyped write returns `Any`: mypy can't vouch for what a raw path
-  writes, so the result doesn't claim the input's type. The untyped writes
-  are those through a raw path, `//`, `.path(p)`, `.attr(name)`, or a lens
-  composed with an untyped one. `unset` is the exception, and keeps the
-  input's type. `merge` with sources of another type returns `object`. Typed
-  writes, and the lens spellings in this list, are the subject of
-  [Lenses](03-lenses.md).
+  A raw-path write (a raw path, `//`, `.path(p)`, or a lens composed with
+  one) returns `Any`, and `merge` with sources of another type returns
+  `object`: mypy can't vouch for what a raw path writes, so the result
+  doesn't claim the input's type. A write through `.attr(name)` raises
+  `TypeError`. `unset` keeps the type. Typed writes, and the lens spellings
+  in this list, are the subject of [Lenses](03-lenses.md).
 
 Here one write goes through a `dict`, a `list`, a dataclass, and a `tuple`:
 
@@ -268,8 +267,8 @@ assert get(data, [f"a{BS * 4}.b"]) == "backslash"
 assert get(data, at / f"a{BS}.b") == "backslash"  # exact, no counting
 ```
 
-`.index(i)` spells a sequence index and `.attr(name)` a record attribute. The
-full token grammar is in the `PathLike` docstring.
+`.index(i)` spells a sequence index, and `.attr(name)` reads a record
+attribute (writes through it raise `TypeError`). The full token grammar is in the `PathLike` docstring.
 
 ### A tuple is not a path
 
