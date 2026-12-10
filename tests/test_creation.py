@@ -7,7 +7,7 @@ and the uniformity across set / update / merge. The property test checks that ev
 level a typed write creates validates (strict pydantic) against the form.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, NamedTuple, TypeAliasType, TypedDict
 
@@ -158,11 +158,10 @@ def test_sequence_forms_append_only(form: Any, kind: type) -> None:
 def test_records_of_every_kind() -> None:
     assert (at[Map[str, DRec]] / "a").field(lambda r: r.n).set(Map(), 3) == Map(a=DRec(n=3))
     assert (at[Map[str, PRec]] / "a").field(lambda r: r.n).set(Map(), 3) == Map(a=PRec(n=3))
-    assert (at[Map[str, DRec]] / "a").attr("n").set(Map(), 3) == Map(a=DRec(n=3))
     for strict in (DStrict, PStrict):
         lens: Any = at[Map[str, strict]] / "a"  # type: ignore[valid-type]
         with pytest.raises(KeyError):
-            lens.attr("n").set(Map(), 3)
+            lens.field(lambda r: r.n).set(Map(), 3)
 
 
 def test_nested_record_fields_and_record_roots() -> None:
@@ -201,7 +200,7 @@ def test_typeddict_is_never_created() -> None:
 def test_union_pick() -> None:
     both: Any = at[Map[str, Map[str, int] | DRec]] / "a"
     assert both.key("k").set(Map(), 1) == Map(a=Map(k=1))  # a key step enters the Map
-    assert both.attr("n").set(Map(), 1) == Map(a=DRec(n=1))  # an attribute step the record
+    assert both.field(lambda r: r.n).set(Map(), 1) == Map(a=DRec(n=1))  # an attribute step the record
     two_maps: Any = at[Map[str, Map[str, int] | dict[str, int]]] / "a"
     with pytest.raises(KeyError):
         two_maps.key("k").set(Map(), 1)  # two members a key enters: refuse
@@ -233,7 +232,7 @@ def test_no_form_keeps_todays_creation_but_never_pads_typed() -> None:
     with pytest.raises(IndexError):
         (at() / "a").index(2).set(Map(), 1)
     with pytest.raises(KeyError):
-        (at() / "a").attr("n").set(Map(), 1)
+        (at() / "a").field(lambda r: r.n).set(Map(), 1)
     assert tf.set_(Map(), "a[2]", 1) == Map(a=(None, None, 1))  # raw paths pad
 
 
@@ -268,8 +267,8 @@ def test_focus_merge_creates_like_set() -> None:
 def test_runtime_alias_and_forms_cached_per_lens() -> None:
     type alias = Map[str, DRec]
     lens: Any = at[alias] / "a"
-    assert lens.attr("n").set(Map(), 1) == Map(a=DRec(n=1))
-    assert lens.attr("n").set(Map(), 2) == Map(a=DRec(n=2))  # second run: cached walk
+    assert lens.field(lambda r: r.n).set(Map(), 1) == Map(a=DRec(n=1))
+    assert lens.field(lambda r: r.n).set(Map(), 2) == Map(a=DRec(n=2))  # second run: cached walk
 
 
 # ---- property: every created level validates against the form
@@ -292,6 +291,9 @@ def _forms() -> st.SearchStrategy[object]:
     return st.recursive(st.sampled_from(_LEAVES), extend, max_leaves=4)
 
 
+_FIELDS: dict[str, Callable[[Any], Any]] = {"n": lambda r: r.n, "m": lambda r: r.m, "x": lambda r: r.x}
+
+
 @st.composite
 def _write(draw: st.DrawFn, form: object) -> tuple[Lens[Any, Any], object]:
     """A typed lens from ``at[Map[str, form]]`` down to a scalar, and a leaf value."""
@@ -307,7 +309,7 @@ def _write(draw: st.DrawFn, form: object) -> tuple[Lens[Any, Any], object]:
             return lens, draw(st.text(max_size=3))
         if isinstance(form, type) and form in (DRec, PRec, Rec):
             name = draw(st.sampled_from(["n", "m"] if form is not Rec else ["x"]))
-            lens = lens.attr(name)
+            lens = lens.field(_FIELDS[name])
             form = {"n": int, "m": Map[str, int], "x": Map[str, int]}[name]
         elif origin is Map:
             k = draw(st.sampled_from(["k", "j"]) if args[0] is str else st.sampled_from([0, 1]))

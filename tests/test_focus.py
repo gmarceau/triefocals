@@ -164,7 +164,7 @@ def test_a_focus_is_stale_after_a_write() -> None:
         (at(TRIPS) / "X" / "Y", at() / "X" / "Y"),
         (at(TRIPS) // "A.B", path("A.B")),
         (at(TRIPS).key("A").key("B"), at().key("A").key("B")),
-        (LEG.field(lambda t: t.count), (at() / "A" / "B").attr("count")),
+        (LEG.field(lambda t: t.count), (at() / "A" / "B").field(lambda t: t.count)),
     ],
 )
 def test_each_op_agrees_with_lens_and_free_functions(focus: Focus[Any, Any], lens: Lens[Any, Any]) -> None:
@@ -379,12 +379,11 @@ def _rec_missing() -> Focus[Map[str, Rec], Map[str, int]]:
         ),
         pytest.param(lambda: set_(R, (at[Map[str, Rec]] / "b").field(lambda r: r.x), Map(k=2)), id="tf-set"),
         pytest.param(lambda: (at(R) / "b").field(lambda r: r.x["k"]).set(2), id="deeper"),
-        pytest.param(lambda: (at(R) / "b").attr("x").set(Map(k=2)), id="attr"),
-        pytest.param(lambda: (at(Map(b=None)) // "b").attr("x").set(1), id="none-parent"),
+        pytest.param(lambda: (at(Map(b=None)) // "b").field(lambda r: r.x).set(1), id="none-parent"),
     ],
 )
 def test_write_through_a_missing_record_parent_raises_key_error(write: Callable[[], object]) -> None:
-    """A ``.field``/``.attr`` step can't create its parent: a ``Map()`` there would
+    """A ``.field`` step can't create its parent: a ``Map()`` there would
     disagree with the static type, so the write raises ``KeyError`` (as ``Lens.of``)."""
     with pytest.raises(KeyError):
         write()

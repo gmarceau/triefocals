@@ -82,7 +82,7 @@ def test_fixed_tuple_under_a_map_form() -> None:
 def test_record_field(rec: Any) -> None:
     assert unset(rec, "x").x is None
     assert pop(rec, "x") == (1, unset(rec, "x"))
-    assert at(rec).attr("x").unset().x is None
+    assert at(rec).field(lambda r: r.x).unset().x is None
     assert omit(rec, "x") == unset(rec, "x")
 
 

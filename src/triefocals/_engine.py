@@ -44,6 +44,9 @@ Write semantics, all ops:
   ``TypeError`` before looking at the data (:func:`_forms.check_index_write`,
   triefocals-4az.86.18): its result would claim a type the written value was never
   checked against. Raw steps and ``.field`` subscripts stay allowed.
+* Any write (storing or removing) through a ``readonly`` step (``.attr``, a ``.field``
+  function that calls something or reads a dunder) raises ``TypeError`` before
+  looking at the data (:func:`check_writable`, triefocals-4az.86.35).
 """
 
 from collections.abc import Callable, Hashable, Iterator
@@ -166,6 +169,7 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: objec
     ``TypeError`` from ``_containers`` (write into ``str``/``bytes``, delete an
     unremovable field). Both engines fail at the same level first.
     """
+    check_writable(steps)
     if not steps:
         return leaf(obj, None, None)
     forms = declared_forms(form, steps)
@@ -175,6 +179,19 @@ def over(steps: tuple[Step, ...], obj: object, leaf: Leaf, ctx: Ctx, form: objec
     if all(type(s) is Prop or type(s) is Custom for s in steps):
         return _over_spine(cast("tuple[Prop | Custom, ...]", steps), obj, leaf, ctx, (form, *forms))
     return _over(steps, 0, obj, None, None, leaf, ctx, forms, form)
+
+
+def check_writable(steps: tuple[Step, ...]) -> None:
+    """Refuse any write (storing or removing) through a step marked ``readonly``
+    (``.attr``, a ``.field`` function that calls something): ``TypeError`` with the
+    step's own message, before looking at the data (triefocals-4az.86.35).
+
+    The one seam for the refusal: every caller looks it up on this module, so the
+    property tests, which build record steps from runtime names (``.attr(t)``,
+    ``getattr`` in ``.field``), patch it out to exercise those writes."""
+    for step in steps:
+        if type(step) is Prop and step.readonly is not None:
+            raise TypeError(step.readonly)
 
 
 def _check_removal(steps: tuple[Step, ...], parent: object, key: Hashable | None, cforms: tuple[object, ...]) -> bool:

@@ -30,8 +30,20 @@ or the untouched root proxy (``lambda u: u``), also raises.
 
 Known limits: an attribute literally named like the proxy's own slot can't be
 recorded; side effects in the function run once, against the proxy.
+
+Read-only recordings (triefocals-4az.86.35). The proxy can't tell ``getattr(q, name)``
+from ``q.x``: both reach it as one attribute access, but ``getattr`` returns ``Any``,
+so the lens would be typed ``Lens[S, Any]`` and a write could store anything. So
+:func:`record` also scans ``fn``'s bytecode once: if it calls anything (an opcode
+starting with ``CALL``) or loads a dunder attribute, or ``fn`` has no bytecode (a
+builtin such as ``operator.attrgetter("x")``), every recorded step gets
+``Prop.readonly``: reads work, writes raise ``TypeError``. (``q.__dict__`` and
+``vars(q)`` already fail here, at build time: the proxy has no ``__dict__``.)
 """
 
+import dataclasses
+import dis
+import types
 from collections.abc import Callable, Hashable
 from typing import Any
 
@@ -149,4 +161,33 @@ def record(fn: Callable[[Any], object]) -> tuple[Prop, ...]:
         )
     if not r._tf_steps:
         raise FieldRecordError(".field() functions must access at least one field (got lambda x: x)")
+    if _untrusted(fn):
+        name = getattr(fn, "__qualname__", None) or type(fn).__name__
+        msg = (
+            f"cannot write through .field({name}): its function calls something (getattr, vars, "
+            f"...) or reads a dunder, so the recorded path may not be what its type says; "
+            f"spell it q.x or q[k]"
+        )
+        return tuple(dataclasses.replace(p, readonly=msg) for p in r._tf_steps)
     return r._tf_steps
+
+
+def _untrusted(fn: object) -> bool:
+    """True when ``fn``'s recording can't be trusted for writes: it has no bytecode,
+    or its bytecode (nested code objects included) calls something or loads a dunder
+    attribute."""
+    code = getattr(fn, "__code__", None)
+    return not isinstance(code, types.CodeType) or _calls_or_dunders(code)
+
+
+def _calls_or_dunders(code: types.CodeType) -> bool:
+    for ins in dis.get_instructions(code):
+        if ins.opname.startswith("CALL"):
+            return True
+        if ins.opname in ("LOAD_ATTR", "LOAD_SUPER_ATTR", "LOAD_METHOD") and _is_dunder(ins.argval):
+            return True
+    return any(isinstance(c, types.CodeType) and _calls_or_dunders(c) for c in code.co_consts)
+
+
+def _is_dunder(name: object) -> bool:
+    return isinstance(name, str) and name.startswith("__") and name.endswith("__")

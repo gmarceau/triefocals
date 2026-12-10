@@ -45,7 +45,8 @@ Typing
   only on exactly ``tuple[T, ...]``. An ``Any`` focus matches them with ``V = Any``.
   Never add a catch-all overload to these builders (it makes lambda arguments
   ambiguous elsewhere and degrades results to ``Any``).
-* ``.attr`` and ``.path`` are untyped: their focus is ``Any``.
+* ``.path`` is untyped (``Lens[Any, Any]``). ``.attr`` keeps the source and
+  focuses ``Any``; writes through it raise ``TypeError`` (triefocals-4az.86.35).
 * Operators: ``/`` is the typed one. ``lens / optic`` is ``lens.then(optic)`` and
   ``lens / k`` (any non-optic) is ``lens.key(k)``, typed like ``.key`` (self-typed on
   a ``Map[K, V]`` focus), one exact key that is never parsed. ``//`` is the untyped
@@ -125,6 +126,15 @@ _UNSET_EMPTY: Final = (
 agree: ``Lens.unset`` on the identity lens, and ``triefocals.unset`` on a raw ``[]``
 (which parses to the same empty steps, ``path([])`` / ``at().path([])`` / ``at() // []``
 included)."""
+
+def _attr_readonly(name: str) -> str:
+    """The ``TypeError`` message for a write through ``.attr(name)`` (``Prop.readonly``)."""
+    lam = f"lambda r: r.{name}" if name.isidentifier() else f"lambda r: r[{name!r}]"
+    return (
+        f"cannot write through .attr({name!r}): .attr is untyped, so nothing checks what it "
+        f"stores; write with .field({lam})"
+    )
+
 
 _POP: Final = Ctx(create=False, validate_old=True)
 """Policy of ``pop``: ``unset``'s (create nothing) plus ``get``'s validation of the
@@ -375,7 +385,7 @@ class Lens[S, A](_Optic):
         non-TypedDict mapping or a variadic sequence (``at(v)``'s bare ``type(v)``
         doesn't count). A focus that can't be removed -> ``TypeError``, decided by type
         before data: a TypedDict key, a fixed-tuple slot or a record field
-        (``.attr``/``.field`` on a record) whose type doesn't admit ``None`` (one
+        (``.field`` on a record) whose type doesn't admit ``None`` (one
         that does gets ``None``), a present ``Lens.of`` focus, or this identity lens —
         zero steps focus the whole object, which nothing stores, so the root raises
         the same ``TypeError`` as every other spelling of the empty path
@@ -422,10 +432,16 @@ class Lens[S, A](_Optic):
     def then(self, other: Lens[Any, Any] | Traversal[A, Any]) -> Lens[Any, Any] | Traversal[S, Any]:
         """``self`` followed by ``other``: steps are concatenated, ``self.root`` kept.
 
-        Associative; ``at()`` / ``at[T]`` (no steps) is the identity. A lens then a
-        lens is a ``Lens``; a lens then a traversal will be a ``Traversal`` (V6, planned:
+        Associative; ``at()`` / ``at[T]`` (no steps) is the identity. An identity
+        without a declared root (``at()``, and ``at`` itself) composed with ``other``
+        returns ``other`` itself, root included, so a chain folded from the identity
+        (``reduce(truediv, lenses, at)``) creates what the hand-written chain
+        creates (triefocals-4az.86.35). A lens then a lens is a ``Lens``; a lens
+        then a traversal will be a ``Traversal`` (V6, planned:
         ``NotImplementedError`` for now).
         """
+        if not self.steps and self.root is None:
+            return cast("Lens[Any, Any]", other)
         if isinstance(other, Traversal):
             raise NotImplementedError
         return cast("Lens[S, Any]", self._extend(*other.steps))
@@ -665,6 +681,11 @@ class Lens[S, A](_Optic):
         comparisons, ``bool``/``len``/``iter``/``str``, returning a non-path, or
         accessing nothing) raises ``FieldRecordError`` here, at build time.
         The result type ``B`` comes from ``f``'s static return type.
+
+        If ``f`` calls something (``getattr(q, name)``, which reaches the proxy as
+        ``q.x`` but is typed ``Any``) or reads a dunder, the lens reads but every
+        write through it raises ``TypeError`` (its bytecode is scanned once, here;
+        triefocals-4az.86.35): spell the access ``q.x`` or ``q[k]``.
         """
         return cast("Lens[S, B]", self._extend(*record(f)))
 
@@ -734,17 +755,18 @@ class Lens[S, A](_Optic):
 
     # ---- untyped builders
 
-    def attr(self, name: str) -> Lens[Any, Any]:
-        """Focus attribute ``name`` (untyped: the focus is ``Any``).
+    def attr(self, name: str) -> Lens[S, Any]:
+        """Focus attribute ``name``, read-only: the source stays ``S``, the focus is ``Any``.
 
         One ``Prop(name)`` step: reads dispatch like ``pydash.get`` (item first on
-        mappings/sequences, ``getattr`` on objects); writes on records go through
-        ``copy.replace``. Prefer :meth:`field` on typed records. A missing (or
-        ``None``) parent stands for a record: under ``at[T]`` it is created from its
-        declared type (``Rec()`` when every field has a default), otherwise a write
-        through it raises ``KeyError``.
+        mappings/sequences, ``getattr`` on objects). Nothing could check what a
+        write stores there (``copy.replace`` checks a field's name, never its
+        value), so every write through it (``set``, ``update``, ``merge``,
+        ``unset``, ``pop``, ``omit``) raises ``TypeError``, before looking at the
+        data: write with :meth:`field` (``.field(lambda r: r.x)``) instead
+        (refuse-corner-writes-at-runtime, triefocals-4az.86.35).
         """
-        return cast("Lens[Any, Any]", self._extend(Prop(name, record=True)))
+        return cast("Lens[S, Any]", self._extend(Prop(name, record=True, readonly=_attr_readonly(name))))
 
     @overload
     def path(self, p: PathLike, /) -> Lens[Any, Any]: ...
@@ -1127,8 +1149,8 @@ class Traversal[S, A](_Optic):
 
     # ---- untyped builders
 
-    def attr(self, name: str) -> Traversal[Any, Any]:
-        """:meth:`Lens.attr` below every focus (untyped)."""
+    def attr(self, name: str) -> Traversal[S, Any]:
+        """:meth:`Lens.attr` below every focus (read-only, focus ``Any``)."""
         raise NotImplementedError
 
     @overload

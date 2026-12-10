@@ -135,20 +135,25 @@ def test_union_pick_unhinted_int_is_ambiguous() -> None:
     assert pick(tuple[int, ...] | int, Prop(0, unhinted=True)) == tuple[int, ...]
 
 
+def _any(lens: Lens[Any, Any]) -> Any:
+    """A union focus takes no typed item step: these tests exercise the runtime walk."""
+    return lens
+
+
 def test_union_unhinted_int_refuses_to_create() -> None:
     with pytest.raises(KeyError, match=NO_FORM):
-        (at[UR].attr("m") / 0).set(UR(), 5)
+        (_any(at[UR].field(lambda r: r.m)) / 0).set(UR(), 5)
     with pytest.raises(KeyError, match=NO_FORM):
-        at[UR].attr("m").getitem(0).set(UR(), 5)
+        _any(at[UR].field(lambda r: r.m)).getitem(0).set(UR(), 5)
 
 
 def test_union_hinted_steps_still_create() -> None:
-    assert at[UR].attr("m").key(0).set(UR(), 5) == UR(m=Map({0: 5}))
-    assert at[UR].attr("m").index(0).set(UR(), 5) == UR(m=(5,))
+    assert _any(at[UR].field(lambda r: r.m)).key(0).set(UR(), 5) == UR(m=Map({0: 5}))
+    assert _any(at[UR].field(lambda r: r.m)).index(0).set(UR(), 5) == UR(m=(5,))
 
 
 def test_union_existing_containers_unaffected() -> None:
-    slot = at[UR].attr("m")
+    slot = _any(at[UR].field(lambda r: r.m))
     assert (slot / 0).set(UR(m=(1,)), 5) == UR(m=(5,))
     assert (slot / 0).set(UR(m=Map({0: 1})), 5) == UR(m=Map({0: 5}))
     assert (slot / 0).get(UR(m=(1,))) == 1
@@ -157,12 +162,12 @@ def test_union_existing_containers_unaffected() -> None:
 def test_union_walk_loses_the_form_below_an_ambiguous_pick() -> None:
     # before the fix: R2(m=(Map({0: 5}),)), a Map where tuple[int, ...] | None is declared
     with pytest.raises(KeyError, match=NO_FORM):
-        (at[UR2].attr("m") / 0 / 0).set(UR2(m=(None,)), 5)
+        (_any(at[UR2].field(lambda r: r.m)) / 0 / 0).set(UR2(m=(None,)), 5)
 
 
 def test_union_str_slash_still_picks_the_map() -> None:
     assert pick(Map[str, int] | tuple[int, ...], Prop("a", unhinted=True)) == Map[str, int]
-    assert (at[UR3].attr("m") / "a").set(UR3(), 5) == UR3(m=Map(a=5))
+    assert (_any(at[UR3].field(lambda r: r.m)) / "a").set(UR3(), 5) == UR3(m=Map(a=5))
 
 
 def typing_checks() -> None:

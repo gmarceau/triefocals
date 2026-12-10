@@ -129,7 +129,8 @@ class _At:
     for one exact key.
 
     ``at`` itself also takes the operators, as shorthand for ``at()`` (untyped
-    focus): ``at / k`` is ``at() / k`` (one exact key, or an optic composed) and
+    focus): ``at / k`` is ``at() / k`` (one exact key; ``at / l`` with an optic is
+    ``l`` itself, typed and rooted as ``l``) and
     ``at // p`` is ``at() // p`` (a raw pydash path). For a typed chain start from
     a typed root: ``at[T] / k``, or from a value: ``at(v) / k``.
 
@@ -182,13 +183,18 @@ class _At:
         return self._root(tp, "at[]")
 
     @overload
-    def __truediv__[A, B](self, other: Lens[A, B]) -> Lens[Any, B]: ...
+    def __truediv__[A, B](self, other: Lens[A, B]) -> Lens[A, B]: ...
     @overload
-    def __truediv__[A, B](self, other: Traversal[A, B]) -> Traversal[Any, B]: ...  # type: ignore[overload-overlap]
+    def __truediv__[A, B](self, other: Traversal[A, B]) -> Traversal[A, B]: ...  # type: ignore[overload-overlap]
     @overload
     def __truediv__(self, other: object) -> Lens[Any, Any]: ...
     def __truediv__(self, other: object) -> Lens[Any, Any] | Traversal[Any, Any]:
-        """``at / k`` is ``at() / k``: one exact key (untyped focus), or an optic composed."""
+        """``at / k`` is ``at() / k``: one exact key (untyped focus). ``at / l`` with an
+        optic is ``l`` itself, typed ``Lens[A, B]`` (``Traversal[A, B]``), root kept: the
+        identity changes nothing, so a chain folded from ``at`` (``acc = at; acc = acc
+        / l``, ``reduce(truediv, lenses, at)``) is the chain written by hand
+        (triefocals-4az.86.35). ``at() / l`` returns ``l`` at runtime too, but is
+        typed ``Lens[Any, B]``, since ``at()`` is ``Lens[Any, Any]``."""
         return self() / other
 
     def __floordiv__(self, p: PathLike) -> Lens[Any, Any]:

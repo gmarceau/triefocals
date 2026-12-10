@@ -18,6 +18,7 @@ design and must pass when the bead is done.
 | `triefocals-4az.86.18` typed index steps into a fixed tuple refuse writes (soundness-audit S1) | `uv run python proposals/probes/gates/gate_4az86_18.py` | `gate_4az86_18_typing.py` |
 | `triefocals-4az.86.31` TypedDict forms in runtime class checks (root check and raw path test `dict`; a TypedDict is never created) | `uv run python proposals/probes/gates/gate_4az86_31.py` | — |
 | `triefocals-4az.86.22` updater `key`/`parent` typed `Hashable \| None` / `object` (soundness-audit S4) | — (`task check`) | `gate_4az86_22_typing.py` |
+| `triefocals-4az.86.35` 86.32 review: `.attr` keeps `S` and refuses writes; `.field` functions that call something refuse writes; `at / l` is `l` | `uv run python proposals/probes/gates/gate_4az86_35.py` | `gate_4az86_35_typing.py` |
 
 Run from the repo root (the runtime gates import `_gate` from this directory, so run
 them as `uv run python proposals/probes/gates/<file>`). Static gates use `# type:

@@ -286,7 +286,7 @@ SHOP = Shop(Inventory(Map(apples=1), ("a", "b")), User("o", 40, Addr("x")))
         (at[Map[str, int]].key("k"), Map(k=1), 2, 3),
         (at[Map[str, int]].key("k"), Map(), 2, 3),  # missing focus: get-set skipped
         (at[tuple[int, ...]].index(1), (1, 2, 3), 7, 8),
-        (at[Point].attr("x"), Point(1, 2), 5, 6),
+        (at[Point].field(lambda p: p.x), Point(1, 2), 5, 6),
         (path("inv.counts.apples"), SHOP, 2, 3),
         (at[Shop].field(lambda s: s.inv.counts).key("apples"), SHOP, 2, 3),
         (at[Shop].field(lambda s: s.inv.tags[1]), SHOP, "y", "z"),

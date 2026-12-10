@@ -384,9 +384,7 @@ class TestPydantic:
         with pytest.raises(TypeError, match=msg):
             set_(obj, key, 2)
         with pytest.raises(TypeError, match=msg):
-            at(obj).attr(key).set(2)
-        with pytest.raises(TypeError, match=msg):
-            at[type(obj)].attr(key).set(obj, 2)
+            (at(obj) / key).set(2)  # type: ignore[operator]
         with pytest.raises(TypeError, match=msg):
             set_(Map(k=obj), f"k.{key}", 2)
 

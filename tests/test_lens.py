@@ -157,7 +157,7 @@ def test_set() -> None:
     assert ABX.set(Map(a=None), 5) == Map(a=Map(b=5))
     assert path("x[1]").set(Map(), "v") == Map(x=(None, "v"))
     assert at().key(3).set(Map(), "v") == Map({3: "v"})
-    assert at().attr("x").set(Point(1, 2), 9) == Point(9, 2)
+    assert at().field(lambda p: p.x).set(Point(1, 2), 9) == Point(9, 2)
     assert at().set(m, "new") == "new"
     assert m == Map(a=Map(b=1))  # never mutated
     with pytest.raises(TypeError):
@@ -231,8 +231,8 @@ def test_unset() -> None:
     assert path("t[0]").unset(Map(t=[1, 2])) == Map(t=[2])
     with pytest.raises(TypeError, match="no declared type"):
         path("t[0]").unset(Map(t=(1, 2)))  # a tuple with no declared type may be fixed
-    with pytest.raises(TypeError):
-        at().attr("x").unset(Point(1, 2))
+    with pytest.raises(TypeError, match="record field"):
+        at().field(lambda p: p.x).unset(Point(1, 2))
     with pytest.raises(TypeError):
         at().unset(m)
 
@@ -271,12 +271,12 @@ def test_free_get_none_default_is_real() -> None:
 
 def test_free_functions_typed_lens_end_to_end() -> None:
     inv = Inventory(Map(apples=1))
-    apples = at[Inventory].attr("counts").key("apples")
+    apples = at[Inventory].field(lambda i: i.counts).key("apples")
     assert set_(inv, apples, 3) == Inventory(Map(apples=3))
     assert update(inv, apples, lambda n: n + 1) == Inventory(Map(apples=2))
     assert get(inv, apples) == 1
     with pytest.raises(TypeError):
-        unset(inv, at[Inventory].attr("counts"))
+        unset(inv, at[Inventory].field(lambda i: i.counts))
     assert unset(inv, apples) == Inventory(Map())
 
 
@@ -312,7 +312,7 @@ def test_at_itself_takes_the_operators() -> None:
     assert (at // "counts.apples").get(Inventory(Map(apples=2))) == 2
     assert_type(at / "a", Lens[Any, Any])
     assert_type(at // "a.b", Lens[Any, Any])
-    assert_type(at / apples, Lens[Any, int])
+    assert_type(at / apples, Lens[Map[str, int], int])  # at / l is l (86.35)
     with pytest.raises(TypeError, match=r"lens // needs a raw path"):
         at // apples  # type: ignore[operator]  # an optic composes with /
 

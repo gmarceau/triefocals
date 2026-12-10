@@ -270,11 +270,11 @@ def _focus_typing(trips: Trips, obj: object) -> None:  # pragma: no cover - mypy
     assert_type(leg.obj, Trips)
     at(trips) / LEG  # type: ignore[operator]  # LEG starts at Map[str, Totals], not Trips
 
-    # -- // and .path(p): untyped, S dropped too (Q4); .attr too
+    # -- // and .path(p): untyped, S dropped too (Q4); .attr keeps S, writes refuse at runtime
     assert_type(at(trips) // "A.B", Focus[Any, Any])
     assert_type((at(trips) // "A.B").set(Totals(0, 0)), Any)
     assert_type(at(trips).path(["A", "B"]), Focus[Any, Any])
-    assert_type(leg.attr("count"), Focus[Any, Any])
+    assert_type(leg.attr("count"), Focus[Trips, Any])
     at(trips) // LEG  # type: ignore[operator]  # an optic composes with /
 
     # -- records: field() is typed; tuples: index() and / are typed
@@ -399,16 +399,15 @@ class _Wrap(NamedTuple):
 
 
 def _untyped_builders_typing(mm: Map[str, Map[str, int]], nt: _Rec) -> None:  # pragma: no cover - mypy only
-    """Untyped builders drop ``S`` (triefocals-4az.86.26; proposals/untyped-builders-claim-s.md)."""
+    """Untyped builders drop ``S`` (triefocals-4az.86.26; proposals/untyped-builders-claim-s.md),
+    except ``.attr``, which keeps it and refuses writes at runtime (triefocals-4az.86.35)."""
     MM = Map[str, Map[str, int]]
     MS = Map[str, Map[str, str]]
-    # B1 .attr(name): copy.replace checks the name, never the value -> [Any, Any]
-    assert_type(at[_Rec].attr("x"), Lens[Any, Any])
-    assert_type(at(nt).attr("x"), Focus[Any, Any])
-    assert_type(at[_Rec].attr("x").set(nt, "str"), Any)
-    assert_type(at(nt).attr("x").set("str"), Any)
-    assert_type(at[_Wrap].attr("rec") / "x", Lens[Any, Any])
-    assert_type(at[_Wrap].attr("rec").field(lambda r: r.x), Lens[Any, Any])
+    # B1 .attr(name): keeps S, focus Any; a write raises TypeError at runtime (86.35)
+    assert_type(at[_Rec].attr("x"), Lens[_Rec, Any])
+    assert_type(at(nt).attr("x"), Focus[_Rec, Any])
+    assert_type(at[_Wrap].attr("rec") / "x", Lens[_Wrap, Any])
+    assert_type(at[_Wrap].attr("rec").field(lambda r: r.x), Lens[_Wrap, Any])
     assert_type(at[_Rec].field(lambda r: r.x), Lens[_Rec, int])  # the typed spelling keeps S
     # B2 then / `/` with an untyped (source Any) right-hand lens -> [Any, B]
     assert_type(at[MM].then(path("b.y")), Lens[Any, Any])
@@ -421,10 +420,14 @@ def _untyped_builders_typing(mm: Map[str, Map[str, int]], nt: _Rec) -> None:  # 
     assert_type((at[MM] / path("b.y"))(mm), Focus[Any, Any])
     assert_type(at[MM].each() / path("y"), Traversal[Any, Any])
     assert_type(at[MM].each().then(path("y")), Traversal[Any, Any])
-    # `at / l` forgets l's source; composing it now drops S too
+    # `at / l` is l (86.35): its source and root are kept
     by_int: Lens[Map[str, int], int] = at[Map[str, int]] / "y"
-    assert_type(at / by_int, Lens[Any, int])
-    assert_type(at[MS] / "b" / (at / by_int), Lens[Any, Any])  # mypy's Any rule loses the int
+    assert_type(at / by_int, Lens[Map[str, int], int])
+    assert_type(at() / by_int, Lens[Any, int])  # at() is Lens[Any, Any]
+    # inline as an argument, mypy infers `at / by_int` in the outer overload's context,
+    # where only the object overload fits: [Any, Any], honest (it reads a str), and
+    # writes return Any. Bound to a name first, the composite is rejected (`x / y`).
+    assert_type(at[MS] / "b" / (at / by_int), Lens[Any, Any])
     at[MS] / "b" / by_int  # type: ignore[operator]  # the typed spelling is rejected
     # a typed right-hand lens keeps S
     assert_type(at[MM] / "b" / (at[Map[str, int]] / "y"), Lens[MM, int])

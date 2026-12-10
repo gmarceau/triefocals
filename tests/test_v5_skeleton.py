@@ -30,7 +30,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
     # .check narrows any focus
     assert_type(at().path("a.b").check(int), Lens[Any, int])
-    assert_type(at[Inventory].attr("counts").check(Map[str, int]), Lens[Any, Map[str, int]])
+    assert_type(at[Inventory].attr("counts").check(Map[str, int]), Lens[Inventory, Map[str, int]])
     assert_type(at[Inventory].check(Inventory), Lens[Inventory, Inventory])
     # a TypeAdapter is still accepted
     assert_type(at().path("a").check(TypeAdapter(int | None)), Lens[Any, int | None])

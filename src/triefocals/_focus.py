@@ -32,6 +32,7 @@ from typing import Any, Never, cast, overload
 from immutables import Map
 
 from triefocals._containers import lookup, resolve_key
+from triefocals import _engine
 from triefocals._engine import declared_forms
 from triefocals._forms import create
 from triefocals._merge import Combine, _mergeable, merge, merge_with
@@ -138,7 +139,11 @@ class Focus[S, A]:
         type error: spell partial sources as the focus type (fewer keys)::
 
             follows = (at(state) / uid / "follows").merge(Map({other: True}))
+
+        Through ``.attr`` (or a ``.field`` function that calls something) it raises
+        ``TypeError``, as every write there does.
         """
+        _engine.check_writable(self.lens.steps)
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, merge)
@@ -158,18 +163,19 @@ class Focus[S, A]:
         with two values of the static type at its position, and its result is
         written there.
 
-        Key steps are ``/ k``, ``.key``, ``.field``, ``.attr`` and raw-path tokens
+        Key steps are ``/ k``, ``.key``, ``.field`` and raw-path tokens
         other than an index, through mappings and records (which a wrapping
         ``Map`` merges into key by key) or missing / ``None`` levels, except that
         a wrapping ``Map`` stands for a missing / ``None`` level only where
         :meth:`set` would create a ``Map()`` there: never under an attribute step
-        (``.attr``, attribute access in ``.field``) or where the declared type is
+        (attribute access in ``.field``) or where the declared type is
         not a ``Map``. Any other lens (``.index``, ``Lens.of``, ``.check``, a key
         step into a tuple, or such a level) is merged at the focus instead, by the
         same at-a-key rules (the focus value in a one-key ``Map``), and missing or
         ``None`` levels above it are created as for :meth:`set` (so a missing
         record parent is created from its declared type, or raises ``KeyError``,
         as :meth:`set` does)."""
+        _engine.check_writable(self.lens.steps)
         keys = self._wrapped_keys()
         if keys is None:
             return self._merge_at_focus(sources, lambda obj, *srcs: merge_with(obj, *srcs, combine=combine))
@@ -361,8 +367,9 @@ class Focus[S, A]:
         """:meth:`Lens.field`: what ``f`` reads, recorded at build time."""
         return Focus(self.obj, self.lens.field(f))
 
-    def attr(self, name: str) -> Focus[Any, Any]:
-        """:meth:`Lens.attr`: attribute ``name`` (untyped)."""
+    def attr(self, name: str) -> Focus[S, Any]:
+        """:meth:`Lens.attr`: attribute ``name``, read-only (focus ``Any``; writes
+        raise ``TypeError``)."""
         return Focus(self.obj, self.lens.attr(name))
 
     def path(self, p: PathLike, /) -> Focus[Any, Any]:

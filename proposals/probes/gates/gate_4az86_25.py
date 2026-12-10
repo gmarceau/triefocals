@@ -61,8 +61,8 @@ A: Any = at
 NO_FIELD = "cannot write key 'nope' into {}: no such field"
 
 # --- must refuse: TypeError with the dataclass message ---
-expect("R1 ignore: at(v).attr.set", lambda: A(PM()).attr("nope").set(2), TypeError, NO_FIELD.format("PM"))
-expect("R2 ignore: at[T].attr.set", lambda: A[PM].attr("nope").set(PM(), 2), TypeError, NO_FIELD.format("PM"))
+expect("R1 ignore: at(v) / k set", lambda: (A(PM()) / "nope").set(2), TypeError, NO_FIELD.format("PM"))
+expect("R2 ignore: at[T] / k set", lambda: (A[PM] / "nope").set(PM(), 2), TypeError, NO_FIELD.format("PM"))
 expect("R3 ignore: raw set_", lambda: set_(PM(), "nope", 2), TypeError, NO_FIELD.format("PM"))
 expect("R4 ignore: nested under a Map", lambda: set_(Map(k=PM()), "k.nope", 2), TypeError, NO_FIELD.format("PM"))
 expect("R5 forbid: raw set_", lambda: set_(PF(), "nope", 2), TypeError, NO_FIELD.format("PF"))
@@ -73,7 +73,7 @@ expect("R7 an alias is not a field name", lambda: set_(PA(), "vv", 2), TypeError
 expect("K1 allow: new name becomes a real extra", lambda: set_(PX(), "nope", 2), PX(val=1, nope=2))
 expect("K2 allow: model_dump sees it", lambda: set_(PX(), "nope", 2).model_dump(), {"val": 1, "nope": 2})
 expect("K3 known field", lambda: set_(PM(), "val", 2), PM(val=2))
-expect("K4 known field, mutable model", lambda: A(PMut()).attr("val").set(2), PMut(val=2))
+expect("K4 known field, mutable model", lambda: A(PMut()).field(lambda r: r.val).set(2), PMut(val=2))
 expect("K5 field name of an aliased field", lambda: set_(PA(), "v", 2).v, 2)
 expect("K6 known field nested under a Map", lambda: set_(Map(k=PM()), "k.val", 2), Map(k=PM(val=2)))
 # unchanged behaviour (regressions)

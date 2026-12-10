@@ -184,6 +184,17 @@ class Prop:
     is created from it (soundness-audit S3). Excluded from equality and hashing, like
     ``raw``, so repr is unchanged."""
 
+    readonly: str | None = field(default=None, compare=False)
+    """Why a write through this step is refused, or ``None`` when it may write. Set
+    by ``.attr(name)`` (untyped: nothing checks what a write would store) and on
+    every step a ``.field`` function records when that function calls something or
+    reads a dunder (``getattr(q, name)``: the recorded path may not be what its
+    static type says). Every write through such a step (set, update, merge, unset,
+    pop, omit) raises ``TypeError`` with this message before looking at the data
+    (``_engine.check_writable``); reads are unaffected (refuse-corner-writes-at-
+    runtime, triefocals-4az.86.35). Excluded from equality and hashing, like ``raw``,
+    so ``.attr`` and ``.field`` lenses compare equal and repr is unchanged."""
+
     transparent: ClassVar[bool] = False
 
     def focus(self, obj: object) -> Iterator[object]:
