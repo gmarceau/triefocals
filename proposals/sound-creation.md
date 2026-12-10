@@ -263,7 +263,7 @@ own:
 pydantic:
 
 ```python
-(at[T](v) // "a.b").check(int).set(x)       # Any -> Focus[S, int]: x validated at the write
+(at[T](v) // "a.b").check(int).set(x)       # Any -> Focus[Any, int]: x validated at the write
 m2 = tf.merge(m, *partial_sources)           # object
 m3 = check(Map[int, User], m2)               # back to Map[int, User], validated (shape is 86.1's call)
 (at[Account](a) / "balance").check(Annotated[int, Ge(0)]).update(f)  # a constraint beyond types
