@@ -242,6 +242,8 @@ def child(form: object, step: Step) -> object:
             fields: tuple[str, ...] = getattr(cls, "_fields")
             key = fields[key] if -len(fields) <= key < len(fields) else None
         return _hints(cls).get(key) if isinstance(key, str) else None
+    if is_typeddict(cls):  # its field's hint (get_type_hints strips Required/NotRequired)
+        return _hints(cls).get(key) if isinstance(key, str) else None
     if issubclass(cls, collections.abc.Mapping):
         return args[1] if len(args) == 2 else None
     if issubclass(cls, tuple):

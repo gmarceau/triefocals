@@ -9,7 +9,7 @@ level a typed write creates validates (strict pydantic) against the form.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Any, NamedTuple, TypeAliasType, TypedDict
+from typing import Annotated, Any, NamedTuple, NotRequired, TypeAliasType, TypedDict
 
 import pytest
 from hypothesis import given
@@ -195,6 +195,31 @@ def test_typeddict_is_never_created() -> None:
     assert lens.set(Map(x={"a": 0}), 5) == Map(x={"a": 5})
     with pytest.raises(TypeError, match="raw path creates Map"):
         (at[Map[str, _TD]] // "x.a").set(Map(), 1)
+
+
+class _TDOuter(TypedDict):
+    i: _TD
+
+
+class _TDDict(TypedDict):
+    d: dict[str, int]
+    n: NotRequired[dict[str, int]]
+
+
+def test_typeddict_field_hints_give_the_form_below() -> None:
+    """triefocals-4az.86.33: the form walk descends into a TypedDict's field hints."""
+    outer: Any = at[_TDOuter]
+    with pytest.raises(KeyError):
+        (outer / "i" / "a").set({}, 1)  # a nested TypedDict is never created
+    with pytest.raises(TypeError, match="raw path creates Map"):
+        (outer // "i.a").set({}, 1)
+    d: Any = at[_TDDict]
+    for key in ("d", "n"):  # NotRequired stripped
+        created = (d / key / "x").set({}, 1)
+        assert created == {key: {"x": 1}} and type(created[key]) is dict
+    assert (d / "d" / "x").unset({"d": {"x": 1, "y": 2}}) == {"d": {"y": 2}}
+    assert at[_TDDict].field(lambda o: o["d"]["x"]).set({}, 1) == {"d": {"x": 1}}  # type: ignore[typeddict-item]
+    assert (d / "zz" / "x").set({}, 1) == {"zz": Map(x=1)}  # no such field: no form
 
 
 def test_union_pick() -> None:
