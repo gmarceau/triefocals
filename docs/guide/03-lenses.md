@@ -1,8 +1,11 @@
 # Lenses
 
 A raw path is a string or a list, so mypy can't know what it points to:
-`get(m, "a.b")` is `Any`. A *lens* is a path stored as a value: it can read
+`get(m, "a.b")` is `Any`. A *lens* is a path stored as a typeful value: it can read
 one spot inside a bigger value, and build a new value with that spot changed.
+*Typeful* means that the lens carries two types, the type of the value it
+reads from and the type of the spot, written `Lens[S, A]`, and mypy checks
+every read and write against them.
 After this page you can build a lens that mypy checks, keep it and reuse it,
 and spell one inline with `/` and `//`. It assumes [Paths](02-paths.md).
 
@@ -68,9 +71,16 @@ writes, so two equal lenses may write differently. `path("x[2]")` equals
 
 ### The builders
 
-- `.field(lambda x: ...)` focuses what the function reads: attribute access
-  and subscripts, recorded once when the lens is built. The focus type is the
-  function's return type.
+A *record*, in what follows, is a value with named fields: a dataclass, a
+namedtuple, a pydantic model.
+
+- `.field(lambda x: ...)` focuses what the function reads: a chain of
+  attribute accesses and subscripts, such as `c.items[0].price`. It is the
+  step for a record, and the focus type is the function's return type. The
+  function is called once, when the lens is built, on a stand-in object and
+  never on your data. That is *proxy recording*, and
+  [Paths, "A path written as code"](02-paths.md#a-path-written-as-code-field)
+  says exactly what the function may do.
 - `.key(k)` focuses a key of a `Map[K, V]` focus, for any hashable `k`, an
   `int` included. `.index(i)` focuses an element of a `tuple[T, ...]` focus.
   Each is typed on its own kind of container only. `.getitem(k)` takes
@@ -82,9 +92,6 @@ writes, so two equal lenses may write differently. `path("x[2]")` equals
   stay typed, but the focus is `Any`. Nothing could check what a write stores
   there, so a write through it raises `TypeError`: write with
   `.field(lambda r: r.x)`.
-
-A *record*, in what follows, is a value with named fields: a dataclass, a
-namedtuple, a pydantic model.
 
 ```python
 from dataclasses import dataclass
@@ -122,7 +129,7 @@ assert apples.set(inv, 4).counts == Map(apples=4)
 assert apples.update(inv, lambda n: n + 1).counts == Map(apples=4)
 assert inv.counts == Map(apples=3)  # unchanged
 
-# one .field can record a whole chain of attributes, keys and indexes
+# one .field can hold a whole chain of attributes, keys and indexes
 city = at[Inventory].field(lambda i: i.users["bob"].addr.city)  # Lens[Inventory, str]
 assert city.set(inv, "Lyon").users["bob"].addr == Address("Lyon", "75001")
 first_tag = at[User].field(lambda u: u.tags).index(0)  # Lens[User, str]
@@ -212,11 +219,11 @@ assert path("addr.city").get(User(Address("Paris"))) == user_city.get(User(Addre
 assert at / user_city is user_city  # the identity changes nothing
 ```
 
-`at / l` is `l` itself, with its types and its declared root. So a chain
-folded from `at`, as in `acc = at; acc = acc / l` or
-`reduce(truediv, lenses, at)`, is the chain written by hand. `at() / l` is
-also `l` at runtime, but mypy types it `Lens[Any, B]`, since `at()` is
-`Lens[Any, Any]`.
+`at / user_city` is `user_city` itself, with its types and its declared
+root. So a chain folded from `at`, as in `acc = at; acc = acc / user_city` or
+`reduce(truediv, lenses, at)`, is the chain written by hand.
+`at() / user_city` is also `user_city` at runtime, but mypy types it
+`Lens[Any, str]`, since `at()` is `Lens[Any, Any]`.
 
 ### A lens where a raw path goes
 
@@ -243,64 +250,6 @@ anything, and so can `path(...)`, `at[T].path(...)`, and `at[T] // ...`, which
 are each a `Lens[Any, Any]`. So the result doesn't claim `m`'s type. `unset`
 with a raw path keeps it. For a typed result, spell the path with typed steps:
 `/`, `.key`, `.field`, and the like.
-
-### What `.field` may record
-
-`.field` writes attributes with `copy.replace`, so it works on frozen
-dataclasses, namedtuples, pydantic models, and anything else with
-`__replace__`. An `int` subscript records an index, any other subscript a key.
-The function may only read: a call, an operator, a comparison, `len`, `bool`,
-`str`, and so on raise `FieldRecordError` as soon as the lens is built.
-
-```python
-import pytest
-
-from triefocals import FieldRecordError, at
-
-with pytest.raises(FieldRecordError):
-    at[str].field(lambda s: s.upper())  # a call, not an access
-with pytest.raises(FieldRecordError):
-    at[tuple[int, ...]].field(lambda t: t[0] + 1)  # arithmetic
-```
-
-`getattr(q, name)` and `q.__dict__["x"]` do reach the lens as the access
-`q.x`, but mypy types them `Any`, so the lens can't vouch for what a write
-stores. When the function calls something or touches a dunder, the lens
-reads, and a write through it raises `TypeError`, as through `.attr`. Spell
-the access `q.x` or `q[k]` to write.
-
-```python
-from dataclasses import dataclass
-
-import pytest
-
-from triefocals import at
-
-
-@dataclass(frozen=True)
-class Rec:
-    x: int = 0
-
-
-name = "x"
-by_name = at[Rec].field(lambda q: getattr(q, name))  # Lens[Rec, Any]
-assert by_name.get(Rec(2)) == 2
-with pytest.raises(TypeError):
-    by_name.set(Rec(), 1)
-with pytest.raises(TypeError):
-    at[Rec].attr("x").set(Rec(), 1)  # write with .field(lambda q: q.x)
-assert at[Rec].field(lambda q: q.x).set(Rec(), 1) == Rec(1)
-```
-
-A write through `.field` may have to create a missing level, a container on
-the way to the focus that is not there yet. Under `at[T]` the level is created
-as declared, so `r.slots[0]` on a `Map[int, str]` field creates a `Map`.
-Without a declared type, a subscript refuses to create the level and raises
-`KeyError`, as an attribute does: `m["a"]` could be a `dict`, a `list`, or a
-fixed tuple as well as a `Map`. That is the case under `at(v)`, which keeps
-only `type(v)`, and below `Any`. To create a `Map` or a `tuple` there, spell
-the step `/ k`, `.key(k)`, or `.index(i)`. The next section has the whole
-rule.
 
 ### What a write creates
 
@@ -330,6 +279,14 @@ Without a declared type, a key step creates a `Map()`, an index step a
 `tuple`, and an attribute step or a `.field` subscript refuses with
 `KeyError`. That is the case after `at()`, below `Any`, and after
 [`Lens.of`](08-custom-lenses.md).
+
+So a write through `.field` creates a missing level only as declared. Under
+`at[T]`, `r.slots[0]` on a `Map[int, str]` field creates a `Map`. Without a
+declared type, a subscript refuses to create the level and raises `KeyError`,
+as an attribute does: `m["a"]` could be a `dict`, a `list`, or a fixed tuple
+as well as a `Map`. That is the case under `at(v)`, which keeps only
+`type(v)`, and below `Any`. To create a `Map` or a `tuple` there, spell the
+step `/ k`, `.key(k)`, or `.index(i)`.
 
 ```python
 from dataclasses import dataclass, field

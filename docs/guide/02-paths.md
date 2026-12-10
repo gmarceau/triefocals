@@ -3,7 +3,9 @@
 This page covers the functions that take a path: `get`, `has`, `set_`,
 `update`, `unset`, and `pop`. After it you can read, write, and remove a value
 deep inside nested data in one call, and you know what each call returns and
-when it raises. It assumes [Persistent data](01-persistent-data.md), and that
+when it raises. Its last section,
+[A path written as code](#a-path-written-as-code-field), shows `.field`,
+which takes a path as a function so that mypy can check it. It assumes [Persistent data](01-persistent-data.md), and that
 you have met pydash's `get` and `set_`.
 
 Two terms first. A *raw path* is a pydash path: a string such as
@@ -234,7 +236,7 @@ it reinterprets some keys. Even list paths do this: a list element that is
 exactly a bracketed integer, like `"[0]"`, is read as an index, and backslash
 escapes are removed. So a data key must never go into a raw path.
 
-Give it to a lens instead. A *lens* is a path stored as a value, and
+Give it to a lens instead. A *lens* is a path stored as a typeful value, and
 [the next page](03-lenses.md) is about them; here you need only two
 spellings. `at / k` steps into the key `k`, and `.key(k)` is the same step as
 a method. Both take any hashable key literally.
@@ -321,5 +323,286 @@ with int_key_fallback(False):
     assert get(m, at / 0) == "x"
 assert get(m, "0") == "x"  # restored on exit
 ```
+
+## A path written as code: `.field`
+
+A raw path reaches into a dataclass as well as it reaches into a `dict`. But
+it is a string, so mypy can't check it, and a misspelled field name waits
+until the program runs. `.field` takes the path as a function instead:
+`lambda c: c.items[0].price` is the path `items[0].price`, written as the
+Python that reads it. mypy and your editor read that code, so a misspelled
+field is an error before the program runs, and the result has a type.
+
+Three terms. A *record* is a value with named fields: a dataclass, a
+namedtuple, a pydantic model. A *lens* is a path stored as a typeful value, as in the
+section above. And `at[T]` starts a lens on a value of type `T`, so
+`at[Cart].field(...)` is a path into a `Cart`.
+
+```python
+from dataclasses import dataclass
+
+from triefocals import at, get, set_, update
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    price: float
+
+
+@dataclass(frozen=True)
+class Cart:
+    customer: str
+    items: tuple[Item, ...]
+
+
+cart = Cart("ann", (Item("shoes", 12.50), Item("hat", 20.00)))
+first_price = at[Cart].field(lambda c: c.items[0].price)  # Lens[Cart, float]
+
+assert get(cart, first_price) == 12.50  # float, where a raw path gives Any
+on_sale = set_(cart, first_price, 10.00)  # Cart
+assert on_sale.items[0] == Item("shoes", 10.00)
+assert cart.items[0] == Item("shoes", 12.50)  # unchanged
+assert update(cart, first_price, lambda p: p * 2).items[0] == Item("shoes", 25.00)
+
+# at[Cart].field(lambda c: c.itmes[0].price)
+# mypy: "Cart" has no attribute "itmes"; maybe "items"?
+```
+
+Every function on this page takes the lens where it takes a raw path. A lens
+has methods of its own too, and [Lenses](03-lenses.md) covers them.
+
+### Proxy recording
+
+`.field` does something unusual with your function, and it is worth knowing
+exactly what. It doesn't keep the function to call it on your data later. It
+calls the function once, right away, when the lens is built, and it passes in
+a stand-in object, a *proxy*, where the function expects a `Cart`.
+
+The proxy holds no data. Reading an attribute or a subscript from it gives
+back another proxy, which remembers one more step. So the proxy that the
+function returns remembers the whole chain: `.items`, then `[0]`, then
+`.price`. That chain of steps is the lens. The technique is called *proxy
+recording*, and the steps are said to be *recorded*.
+
+After that the function is dropped. It never sees your data, and a read or a
+write through the lens doesn't call it again.
+
+```python
+from dataclasses import dataclass
+
+from triefocals import at, get, set_
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    price: float
+
+
+@dataclass(frozen=True)
+class Cart:
+    customer: str
+    items: tuple[Item, ...]
+
+
+calls = {"count": 0}
+received: dict[str, object] = {}
+
+
+def read_first_price(c: Cart) -> float:
+    calls["count"] += 1
+    received["c"] = c
+    return c.items[0].price
+
+
+first_price = at[Cart].field(read_first_price)
+assert calls["count"] == 1  # called once, when the lens was built
+assert not isinstance(received["c"], Cart)  # on a proxy, not on a cart
+
+cart = Cart("ann", (Item("shoes", 12.50),))
+assert get(cart, first_price) == 12.50
+assert set_(cart, first_price, 10.00) == Cart("ann", (Item("shoes", 10.00),))
+assert calls["count"] == 1  # and never again
+
+# The recorded steps are the lens: the same one, built a step at a time.
+by_steps = at[Cart].field(lambda c: c.items).index(0).field(lambda i: i.price)
+assert first_price == by_steps
+assert repr(first_price) == "at[Cart].attr('items').index(0).attr('price')"
+```
+
+### What is recorded
+
+The proxy understands attribute access and subscripts, and each one becomes
+a step of the lens, of three kinds:
+
+- `x.name` is an attribute step. A write through it uses `copy.replace`, so
+  it works on frozen dataclasses, namedtuples, pydantic models, and anything
+  else with `__replace__`.
+- `x[k]` with an `int` is an index step, the one `.index(k)` makes. A `bool`
+  doesn't count as an `int` here.
+- `x[k]` with any other hashable `k` is a key step, the one `.key(k)` makes.
+
+The subscript is an ordinary Python value, read while the function runs. So a
+variable there is read once, when the lens is built, and changing it later
+doesn't move the lens.
+
+```python
+from dataclasses import dataclass
+
+from immutables import Map
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Cart:
+    items: tuple[str, ...]
+    notes: Map[str, str]
+
+
+items = at[Cart].field(lambda c: c.items)
+notes = at[Cart].field(lambda c: c.notes)
+assert at[Cart].field(lambda c: c.items[0]) == items.index(0)
+assert at[Cart].field(lambda c: c.notes["gift"]) == notes.key("gift")
+assert at[Map[bool, str]].field(lambda m: m[True]) == at[Map[bool, str]].key(True)
+
+i = 0
+chosen = at[Cart].field(lambda c: c.items[i])
+i = 1
+assert chosen == items.index(0)  # i was read when the lens was built
+```
+
+### What `.field` refuses
+
+triefocals doesn't allow the function to do anything but read attributes and
+subscripts and return what it reached, because only that names a place in the
+data. `u.addr.city` is a place. `s.upper()` is not, and a lens over it would
+have nowhere to write. Everything else raises `FieldRecordError`, which is a
+`TypeError`, as soon as the lens is built:
+
+- a call, an operator, or a comparison;
+- anything that asks whether the proxy is true: `not a`, `a or b`,
+  `x if c else y`. The proxy can't know what your data will hold, so the lens
+  would silently follow one branch for every value;
+- `len`, a loop or any other iteration, `in`, and `hash`;
+- a conversion: `int`, `float`, `str`, an f-string;
+- assigning or deleting an attribute or an item;
+- a slice, or a key that isn't hashable;
+- returning something that isn't an access, as in `lambda c: 3`, or accessing
+  nothing, as in `lambda c: c`.
+
+Keep the function to attribute access and subscripts, and put the computation
+in the function you pass to `update`.
+
+```python
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from immutables import Map
+
+from triefocals import FieldRecordError, at
+
+
+@dataclass(frozen=True)
+class Cart:
+    customer: str
+    items: tuple[str, ...]
+    notes: Map[Any, str]
+
+
+def assign(c: Any) -> Any:
+    c.customer = "bob"
+    return c.customer
+
+
+refused: list[Any] = [
+    lambda c: c.customer.upper(),  # a call
+    lambda c: c.items[0] + "!",  # an operator
+    lambda c: c.customer == "ann",  # a comparison
+    lambda c: not c.customer,  # is it true?
+    lambda c: c.customer or c.items,
+    lambda c: c.items if c.customer else c.notes,
+    lambda c: len(c.items),
+    lambda c: [item for item in c.items],  # iteration
+    lambda c: "gift" in c.notes,
+    lambda c: {c.customer: 1},  # hash
+    lambda c: str(c.customer),  # a conversion
+    lambda c: f"{c.customer}",
+    assign,
+    lambda c: c.items[0:1],  # a slice
+    lambda c: c.notes[["gift"]],  # a key that isn't hashable
+    lambda c: 3,  # not an access
+    lambda c: c,  # nothing accessed
+]
+for f in refused:
+    with pytest.raises(FieldRecordError):
+        at[Cart].field(f)
+
+assert issubclass(FieldRecordError, TypeError)
+```
+
+### A function that calls something gives a read-only lens
+
+One kind of function gets through and still can't be trusted with a write.
+`getattr(q, name)` reaches the proxy as the plain access `q.x`, so the proxy
+can't tell the two apart. But mypy types `getattr` as `Any`, so the lens would
+be a `Lens[Rec, Any]`, and it couldn't vouch for what a write stores.
+
+So `.field` also looks through the function's compiled code, once, when the
+lens is built. If the function calls anything, or reads a dunder attribute,
+the lens reads, and a write through it raises `TypeError`, as a write through
+`.attr` does. The same goes for a function with no Python code to look
+through, such as `operator.attrgetter("x")`. Spell the access `q.x` or `q[k]`
+to write.
+
+A dunder read from the proxy itself, as in `q.__dict__["x"]`, doesn't get
+that far: the proxy has no such attribute, and the lens fails to build with
+`AttributeError`.
+
+```python
+import operator
+from dataclasses import dataclass
+
+import pytest
+
+from triefocals import at
+
+
+@dataclass(frozen=True)
+class Rec:
+    x: int = 0
+
+
+name = "x"
+by_name = at[Rec].field(lambda q: getattr(q, name))  # Lens[Rec, Any]
+assert by_name.get(Rec(2)) == 2
+with pytest.raises(TypeError):
+    by_name.set(Rec(), 1)
+with pytest.raises(TypeError):
+    at[Rec].field(operator.attrgetter("x")).set(Rec(), 1)
+with pytest.raises(TypeError):
+    at[Rec].attr("x").set(Rec(), 1)  # write with .field(lambda q: q.x)
+assert at[Rec].field(lambda q: q.x).set(Rec(), 1) == Rec(1)
+
+with pytest.raises(AttributeError):
+    at[Rec].field(lambda q: q.__dict__["x"])
+```
+
+### Limits to know
+
+- A side effect in the function happens once, against the proxy, when the
+  lens is built. The function `read_first_price`, in the example under
+  [Proxy recording](#proxy-recording), has two: `calls["count"] += 1` counts
+  the calls, and `received["c"] = c` keeps the argument. Both are written
+  without calling anything, such as `list.append`, since a call would make
+  the lens read-only.
+- A variable in a subscript is read once, as shown above.
+- An attribute named `_tf_steps` can't be recorded, because the proxy keeps
+  its own notes under that name.
+- A write through `.field` creates a missing level only when a declared type
+  says what the level is. [Lenses, "What a write creates"](03-lenses.md#what-a-write-creates)
+  has that rule.
 
 Next: [Lenses](03-lenses.md).

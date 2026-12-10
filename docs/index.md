@@ -3,8 +3,8 @@
 The guide, in reading order:
 
 1. [Persistent data](guide/01-persistent-data.md): what a persistent value is, why a write can be fast, and what `immutables.Map` contributes.
-2. [Paths](guide/02-paths.md): `get`, `has`, `set_`, `update`, `unset`, and `pop` on raw paths; what a write does; data keys and raw paths.
-3. [Lenses](guide/03-lenses.md): a path as a value, with `at[T]`, `.field`, `/`, and `//`; what a write creates.
+2. [Paths](guide/02-paths.md): `get`, `has`, `set_`, `update`, `unset`, and `pop` on raw paths; what a write does; data keys and raw paths; a path written as code with `.field`.
+3. [Lenses](guide/03-lenses.md): a path as a typeful value, with `at[T]`, `/`, and `//`; what a write creates.
 4. [Updating a value where it lives](guide/04-focus.md): `at(v)`, and what it refuses.
 5. [Merge and omit](guide/05-merge-omit.md): `merge`, `merge_with`, `omit`, and `omit_by`.
 6. [Debugging](guide/06-debugging.md): how a lens prints, what a `KeyError` says, `pformat`, and `pprint`.

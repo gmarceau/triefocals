@@ -1,6 +1,6 @@
 # Updating a value where it lives: `at(v)`
 
-A lens is a path to keep and reuse. Many updates need less than that: one
+A lens is a typeful path to keep and reuse. Many updates need less than that: one
 change, right where a value lives, such as an attribute of `self`. After this
 page you will be able to write that update in one line with `at(v)`, give it a
 full type when it needs one, and know what `at(v)` refuses and why. It assumes
@@ -8,7 +8,7 @@ full type when it needs one, and know what `at(v)` refuses and why. It assumes
 
 ## Start from the value
 
-A *lens* is a path stored as a value: it can read one spot inside a bigger
+A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
 value, and build a new value with that spot changed. The spot it points at is
 its *focus*.
 

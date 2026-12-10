@@ -12,7 +12,7 @@ A few words used below:
   write on this page works that way.
 - A *raw path* is a pydash path: a string such as `"a.b[0].c"`, or a list of
   keys such as `["a", "b", 0, "c"]`.
-- A *lens* is a path stored as a value: it can read one spot inside a bigger
+- A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
   value, and build a new value with that spot changed. The spot is its
   *focus*. A *typed* lens is one where mypy knows the type of the focus.
 - A `Focus` is a lens with its value already attached: `at(v)` starts one.
@@ -131,8 +131,8 @@ spellings are the same on both.
 
 | Spelling | What it does | Guide |
 | --- | --- | --- |
-| `.field(lambda x: x.a.b)` | Steps into what the function reads: attributes and subscripts. Typed by the function's return type. This is the step for a record. | [The builders](guide/03-lenses.md#the-builders), [Stepping into a record](guide/03-lenses.md#stepping-into-a-record) |
-| `FieldRecordError` | Raised when the lens is built, if the function given to `.field` does more than read. A `TypeError`. | [What `.field` may record](guide/03-lenses.md#what-field-may-record) |
+| `.field(lambda x: x.a.b)` | Steps into what the function reads: attributes and subscripts. Typed by the function's return type. This is the step for a record. | [A path written as code](guide/02-paths.md#a-path-written-as-code-field), [Stepping into a record](guide/03-lenses.md#stepping-into-a-record) |
+| `FieldRecordError` | Raised when the lens is built, if the function given to `.field` does more than read. A `TypeError`. | [What `.field` refuses](guide/02-paths.md#what-field-refuses) |
 | `lens / k` | Steps into one exact item: a key of a `Map`, an index of a `tuple[T, ...]`. Typed, and `k` is never parsed. | [Inline paths](guide/03-lenses.md#inline-paths--and-) |
 | `.getitem(k)` | The same step as `/ k`, as a method. | [The builders](guide/03-lenses.md#the-builders) |
 | `.key(k)` | A key of a `Map`. It reads as `/ k` does, and also says that a missing level is a `Map`. | [When to write `.key(k)` instead of `/ k`](guide/03-lenses.md#when-to-write-keyk-instead-of--k) |

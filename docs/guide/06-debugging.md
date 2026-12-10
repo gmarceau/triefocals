@@ -8,7 +8,7 @@ can read. It assumes [Lenses](03-lenses.md).
 
 ## How a lens prints
 
-A *lens* is a path stored as a value: it can read one spot inside a bigger
+A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
 value, and build a new value with that spot changed. A lens prints as the
 builder chain that makes it, so what you see in a debugger or a log is code
 you can paste back.

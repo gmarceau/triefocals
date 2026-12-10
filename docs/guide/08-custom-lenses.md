@@ -9,7 +9,7 @@ escape hatch, so nothing else in the guide depends on it. It assumes
 
 ## `Lens.of`: a lens from a getter and a setter
 
-A *lens* is a path stored as a value: it can read one spot inside a bigger
+A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
 value, and build a new value with that spot changed. The spot it points at is
 its *focus*.
 

@@ -119,12 +119,21 @@ with pytest.raises(KeyError):
 
 A raw path is a string or a list, so mypy cannot know what it points to. A
 *lens* is a
-path stored as a value: it can read one spot inside a bigger value, and build
-a new value with that spot changed. Start one with `at[T]` and step in with
+path stored as a typeful value: it can read one spot inside a bigger value, and build
+a new value with that spot changed. Typeful means that the lens carries
+the type of the value it reads from and the type of the spot, so mypy checks
+what you do with it. Start one with `at[T]` and step in with
 `.field`, and the lens is *typed*: mypy knows the type of the spot, so a wrong
 write is an error before the program runs.
 
-See [Lenses](docs/guide/03-lenses.md).
+`.field` does something unusual with the function you give it. It calls the
+function once, when the lens is built, on a stand-in object, a *proxy*, that
+notes each attribute and subscript the function reads. That chain of steps is
+the lens, and the function never sees your data. This is *proxy recording*.
+
+See [Lenses](docs/guide/03-lenses.md), and
+[Paths, "A path written as code"](docs/guide/02-paths.md#a-path-written-as-code-field)
+for proxy recording.
 
 ### Paths inline: `/` and `//`
 
@@ -186,7 +195,7 @@ carts = hat_price.set(18.00)  # a write returns the new carts
 assert carts == Map(ann=(Item("hat", 18.00),))
 ```
 
-The *focus* of a lens is the spot it points at. A lens is a path to keep; for
+The *focus* of a lens is the spot it points at. A lens is a typeful path to keep; for
 one update, right where the value lives, `at(v)` starts a `Focus`, which is a
 lens with its value already attached. Its reads return the focus and its
 writes return the new `v`, so a write is an assignment back to where `v` came
@@ -259,6 +268,8 @@ import triefocals.patch  # noqa: F401  (adds the *_path methods to Map)
 from immutables import Map
 from pydantic import BaseModel
 
+from triefocals import at, get, set_
+
 
 class Cart(BaseModel):
     customer: str
@@ -269,13 +280,21 @@ cart = Cart.model_validate({"customer": "ann", "prices": {"shoes": "12.50"}})
 assert cart.prices == Map(shoes=12.50)
 assert cart.model_dump() == {"customer": "ann", "prices": {"shoes": 12.50}}
 
-with_hat = cart.prices.set_path("hat", 20.00)  # type: ignore[attr-defined]
-assert with_hat == Map(shoes=12.50, hat=20.00)
+hat = at[Cart].field(lambda c: c.prices).key("hat")  # Lens[Cart, float]
+with_hat = hat.set(cart, 20.00)  # a new Cart
+assert with_hat.prices == Map(shoes=12.50, hat=20.00)
+assert get(with_hat, "prices.hat") == 20.00
+assert set_(cart, "prices.shoes", 10.00).prices == Map(shoes=10.00)
+assert cart.prices == Map(shoes=12.50)  # unchanged
+
+assert cart.prices.set_path("hat", 20.00) == with_hat.prices  # type: ignore[attr-defined]
 ```
 
 Once triefocals is imported, `Map[K, V]` works as a pydantic field type: it is
 validated the way `dict[K, V]` is, and `model_dump` turns it back into a
-`dict`. If you prefer method calls, `import triefocals.patch` adds `get_path`,
+`dict`. You can get and set inside a model too, with a typed lens or with a
+raw path: a write goes through `copy.replace`, so it returns a new model and
+leaves the old one alone. If you prefer method calls, `import triefocals.patch` adds `get_path`,
 `has_path`, `set_path`, `update_path`, and `unset_path` to every `Map`. mypy
 cannot see methods added this way, hence the `# type: ignore`.
 
@@ -347,8 +366,8 @@ The guide introduces the ideas one at a time, each page building on the ones
 before it, so it is meant to be read in order.
 
 1. [Persistent data](docs/guide/01-persistent-data.md): what a persistent value is, why a write can be fast, and what `immutables.Map` contributes.
-2. [Paths](docs/guide/02-paths.md): `get`, `has`, `set_`, `update`, `unset`, and `pop` on raw paths; what a write does; data keys and raw paths.
-3. [Lenses](docs/guide/03-lenses.md): a path as a value, with `at[T]`, `.field`, `/`, and `//`; what a write creates.
+2. [Paths](docs/guide/02-paths.md): `get`, `has`, `set_`, `update`, `unset`, and `pop` on raw paths; what a write does; data keys and raw paths; a path written as code with `.field`.
+3. [Lenses](docs/guide/03-lenses.md): a path as a typeful value, with `at[T]`, `/`, and `//`; what a write creates.
 4. [Updating a value where it lives](docs/guide/04-focus.md): `at(v)`, and what it refuses.
 5. [Merge and omit](docs/guide/05-merge-omit.md): `merge`, `merge_with`, `omit`, and `omit_by`.
 6. [Debugging](docs/guide/06-debugging.md): how a lens prints, what a `KeyError` says, `pformat`, and `pprint`.
@@ -386,10 +405,11 @@ then the neighbors that solve a similar problem in their own way.
   [persistent collections](https://docs.scala-lang.org/overviews/collections-2.13/concrete-immutable-collection-classes.html),
   among them `Vector`, `HashMap`, and `List`, and it did much to make
   persistent data structures an everyday tool rather than a research topic.
-- Chris Okasaki,
-  [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf)
-  (1996): the account of why persistent structures can be efficient, which is
-  the reason a library like this one is practical.
+- Chris Okasaki. 1996.
+  [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf).
+  Ph.D. thesis, Carnegie Mellon University. Technical report CMU-CS-96-177.
+  The account of why persistent structures can be efficient, which is the
+  reason a library like this one is practical.
 
 **Lenses**
 
@@ -399,14 +419,18 @@ then the neighbors that solve a similar problem in their own way.
   some small piece of a larger structure."
 - Haskell's [lens](https://hackage.haskell.org/package/lens) package: the
   source of the vocabulary of lens, focus, and traversal.
-- Twan van Laarhoven,
-  [CPS based functional references](https://www.twanvl.nl/blog/haskell/cps-functional-references)
-  (2009): a representation in which lenses compose by ordinary function
-  composition; triefocals borrows the vocabulary and the laws but not this
-  encoding, since a triefocals lens is a flat tuple of steps.
-- Foster, Greenwald, Moore, Pierce, and Schmitt,
-  [Combinators for Bi-Directional Tree Transformations](https://www.cis.upenn.edu/~bcpierce/papers/lenses-toplas-final.pdf):
-  the paper that named lenses and stated the laws that `check_laws` asserts.
+- Twan van Laarhoven. 2009.
+  [CPS based functional references](https://www.twanvl.nl/blog/haskell/cps-functional-references).
+  Blog post, July 19, 2009. A representation in which lenses compose by
+  ordinary function composition; triefocals borrows the vocabulary and the
+  laws but not this encoding, since a triefocals lens is a flat tuple of
+  steps.
+- J. Nathan Foster, Michael B. Greenwald, Jonathan T. Moore, Benjamin C.
+  Pierce, and Alan Schmitt. 2007.
+  [Combinators for Bidirectional Tree Transformations: A Linguistic Approach to the View-Update Problem](https://www.cis.upenn.edu/~bcpierce/papers/lenses-toplas-final.pdf).
+  *ACM Transactions on Programming Languages and Systems* 29, 3, Article 17.
+  https://doi.org/10.1145/1232420.1232424.
+  The paper that named lenses and stated the laws that `check_laws` asserts.
 
 **Paths**
 
@@ -423,16 +447,13 @@ then the neighbors that solve a similar problem in their own way.
   [deep path strings](https://pydash.readthedocs.io/en/latest/deeppath.html)
   such as `"a.b[0].c"`; triefocals keeps the names and the paths, and parses
   them with pydash's own parser.
-- [Plumbum](https://plumbum.readthedocs.io/en/latest/paths.html)'s paths:
-  `/` adds one name to a path, and `//` takes a whole glob pattern such as
-  `"*/*.dll"`. triefocals borrows both operators: `at / "a"` adds one exact
-  key, and `at // "a.b[0]"` adds a whole raw path.
 
 **Tries**
 
-- Phil Bagwell,
-  [Ideal Hash Trees](https://lampwww.epfl.ch/papers/idealhashtrees.pdf)
-  (2001): the paper behind the
+- Phil Bagwell. 2001.
+  [Ideal Hash Trees](https://lampwww.epfl.ch/papers/idealhashtrees.pdf).
+  Technical report, École Polytechnique Fédérale de Lausanne (EPFL).
+  The paper behind the
   [hash array mapped trie](https://en.wikipedia.org/wiki/Hash_array_mapped_trie),
   or HAMT, the tree that lets a persistent map share what a write did not
   touch.
@@ -443,10 +464,13 @@ then the neighbors that solve a similar problem in their own way.
 
 **Reasoning about programs**
 
-- Kathi Fisler, Shriram Krishnamurthi, and Janet Siegmund,
-  [Modernizing Plan-Composition Studies](https://cs.brown.edu/~sk/Publications/Papers/Published/fks-mod-plan-comp-studies/)
-  (SIGCSE 2016): its Shopping Cart problem, a cart of items with a name and a
-  price, is the running example of this page.
+- Kathi Fisler, Shriram Krishnamurthi, and Janet Siegmund. 2016.
+  [Modernizing Plan-Composition Studies](https://cs.brown.edu/~sk/Publications/Papers/Published/fks-mod-plan-comp-studies/).
+  In *Proceedings of the 47th ACM Technical Symposium on Computing Science
+  Education* (SIGCSE '16). ACM, 211-216.
+  https://doi.org/10.1145/2839509.2844556.
+  Its Shopping Cart problem, a cart of items with a name and a price, is the
+  running example of this page.
 
 **Python**
 
@@ -454,16 +478,10 @@ then the neighbors that solve a similar problem in their own way.
   "Errors should never pass silently" is why `get` raises `KeyError` unless
   you pass a default, and "In the face of ambiguity, refuse the temptation to
   guess" is why a tuple is not a path.
-- [*Fluent Python*](https://www.fluentpython.com/), by Luciano Ramalho: the
-  data model as the way a library fits the language, through operators and
-  special methods, which is how `at[T]`, `at(v)`, and `/` came to be spelled
-  as they are.
-- [mypy](https://mypy-lang.org/): typed lenses exist because mypy can check
-  them, under `--strict`.
-- [`copy.replace`](https://docs.python.org/3/library/copy.html#copy.replace),
-  new in Python 3.13: one protocol for a changed copy of a record, which is
-  how triefocals writes dataclasses, pydantic models, and anything else with
-  `__replace__`.
+- Luciano Ramalho. 2022. [*Fluent Python*](https://www.fluentpython.com/)
+  (2nd ed.). O'Reilly Media. The data model as the way a library fits the
+  language, through operators and special methods, which is how `at[T]`,
+  `at(v)`, and `/` came to be spelled as they are.
 
 **Neighbors**
 
@@ -492,6 +510,27 @@ then the neighbors that solve a similar problem in their own way.
 - [Monocle](https://www.optics.dev/Monocle/), in Scala, has lenses for
   immutable data, and its `user.focus(_.address.streetName)` reads much as
   `at(user).field(lambda u: u.address.street_name)` does here.
+
+## Shoutouts
+
+Three tools that triefocals leans on, or learned from, every day.
+
+- [mypy](https://mypy-lang.org/): typed lenses exist because mypy can check
+  them, under `--strict`.
+- [`copy.replace`](https://docs.python.org/3/library/copy.html#copy.replace),
+  new in Python 3.13: one protocol for a changed copy of a record, which is
+  how triefocals writes dataclasses, pydantic models, and anything else with
+  `__replace__`.
+- [Plumbum](https://plumbum.readthedocs.io/en/latest/) turns shell scripts
+  into ordinary Python expressions: `ls["-a"] | grep["-v", "py"] | wc["-l"]`
+  is a pipeline, and `>` and `<` redirect it. The same commands and paths
+  work on a remote machine over SSH, and a toolkit for command-line
+  applications comes in the box. It shows how far operators can carry a
+  Python API. On its
+  [paths](https://plumbum.readthedocs.io/en/latest/paths.html), `/` adds one
+  name, and `//` takes a whole glob pattern such as `"*/*.dll"`. triefocals
+  borrows both operators: `at / "a"` adds one exact key, and
+  `at // "a.b[0]"` adds a whole raw path.
 
 ## About
 

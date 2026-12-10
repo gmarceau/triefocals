@@ -11,7 +11,7 @@ A few words used below:
 
 - A *raw path* is a pydash path: a string such as `"a.b[0].c"`, or a list of
   keys such as `["a", "b", 0, "c"]`.
-- A *lens* is a path stored as a value: it can read one spot inside a bigger
+- A *lens* is a path stored as a typeful value: it can read one spot inside a bigger
   value, and build a new value with that spot changed. The spot is its
   *focus*. `at[T]` starts a *typed* lens, one where mypy knows the type of the
   focus.
@@ -154,8 +154,8 @@ mypy catches it on tuples of two to eight slots, and a write raises
 ### A `.field` function that does more than read
 
 triefocals doesn't allow the function given to `.field` to call, compute, or
-compare, because the function runs once, when the lens is built, to record
-where the focus is. `u.addr.city` is a place in the data. `s.upper()` is not,
+compare, because the function runs once, when the lens is built, on a
+stand-in object that notes where the focus is. `u.addr.city` is a place in the data. `s.upper()` is not,
 and a lens over it would have nowhere to write. `.field` raises
 `FieldRecordError` as soon as the lens is built. Keep the function to
 attribute access and subscripts, and put the computation in the function you
@@ -183,7 +183,7 @@ assert name.update(Item("hat"), str.upper) == Item("HAT")
 
 For a focus that attribute access and subscripts cannot reach, write a
 [custom lens](guide/08-custom-lenses.md). See
-[Typed lenses](guide/03-lenses.md#typed-lenses).
+[Paths, "What `.field` refuses"](guide/02-paths.md#what-field-refuses).
 
 ### `/ 0` through a missing level of unknown type
 

@@ -43,7 +43,8 @@ first time.
   data.
 - How triefocals gets that speed: it leans on `immutables.Map`, a
   high-performance implementation of a persistent hash trie.
-- A path as a value you can store, pass around, and type-check (a lens).
+- A path as a typeful value you can store, pass around, and type-check (a
+  lens).
 - A path checked by mypy, where pydash paths were always `Any`.
 - The words: *lens*, *focus*, *persistent*.
 
@@ -121,12 +122,13 @@ use; reword to fit, but keep the meaning.
 | --- | --- |
 | *persistent* | A *persistent* value is never changed in place: a write gives you a new value, and the old one is still there, unchanged. |
 | *raw path* | A *raw path* is a pydash path: a string such as `"a.b[0].c"`, or a list of keys such as `["a", "b", 0, "c"]`. |
-| *lens* | A *lens* is a path stored as a value: it can read one spot inside a bigger value, and build a new value with that spot changed. |
+| *lens* | A *lens* is a path stored as a typeful value: it can read one spot inside a bigger value, and build a new value with that spot changed. |
 | *focus* | The *focus* of a lens is the spot it points at. |
 | `Focus` | A `Focus` is a lens with its value already attached: `at(v)` starts one. |
 | *typed* | A *typed* lens is one where mypy knows the type of the focus, so a wrong write is an error before the program runs. |
 | *data key* | A *data key* is a key that comes from your data rather than from your source code, such as a user name. |
 | *record* | A *record* is a value with named fields: a dataclass, a namedtuple, a pydantic model. |
+| *proxy recording* | *Proxy recording* is how `.field` reads your function: it calls it once, when the lens is built, on a stand-in object (a *proxy*) that notes each attribute and subscript the function reads, and that chain of steps is the lens. |
 
 Notes on usage:
 
@@ -144,6 +146,16 @@ Notes on usage:
   on the right it composes"; beads `.10`, `.11`, and `.12` replace each with
   "lens". When a second kind arrives with traversals, its docs say "a lens or
   a traversal".
+- *Record* is a noun only: the value with named fields. For what `.field`
+  does, write "proxy recording", "recorded", or "notes", and define *record*
+  before the first of them on a page, so the two cannot be confused. Never
+  "records" as a verb next to "a record" (per gmarceau, 2026-12-10).
+- A lens is a *typeful* value, and the docs say so wherever they define
+  it (per gmarceau, 2026-12-10): it carries the type of the value it reads
+  from and the type of its focus, as `Lens[S, A]`, and mypy checks every read
+  and write against them. That is the difference from a raw path, which is a
+  string and has no types. A lens built from a raw path is typeful as well;
+  its two types are `Any`.
 - Write *focus* (the spot) in prose and `Focus` (the class) in code font, and
   never rely on the capital letter alone to tell them apart.
 - The current text has three names for one thing: "missing intermediate",
@@ -164,13 +176,15 @@ found and left the README and `docs/`.
 
 | Write | Not | For |
 | --- | --- | --- |
-| lens | optic | a path stored as a value |
+| lens | optic | a path stored as a typeful value |
 | focus, focuses | foci | the spot a lens points at |
 | raw path | plain path | a pydash path, `str` or `list` |
 | persistent (functional-style) | immutable, for an update | a write that returns a new value |
 | immutable | persistent, for a container | a container that cannot change, such as `tuple` |
 | missing level | missing intermediate, missing parent | a container on the way that is not there yet |
 | declared type | type form | the `T` of `at[T]`, or a record field's type |
+| proxy recording, recorded | to record, as a verb near "a record" | how `.field` turns a function into steps |
+| proxy | recorder, stand-in alone | the object `.field` passes to your function |
 | int key | integer key | a mapping key that is an `int` |
 | namedtuple, dataclass, pydantic | NamedTuple, data class, Pydantic | in prose; code keeps the real names |
 | runtime | run time, run-time | when the program runs |
@@ -331,7 +345,10 @@ Borrow the shape, not the sentences.
 
 Where the ideas come from. This is raw material for the author's opening and
 for related work (bead `.16`). Every link was checked on
-2026-12-09, and the author confirmed the entries in the review.
+2026-12-09, and the author confirmed the entries in the review. A paper or a
+book is cited in academic style (authors, year, title, venue), with the link
+on the title and the one-line comment after it; each field was checked against
+the publisher or DBLP on 2026-12-10.
 
 **Functional updates**
 
@@ -353,9 +370,10 @@ for related work (bead `.16`). Every link was checked on
   [persistent collections](https://docs.scala-lang.org/overviews/collections-2.13/concrete-immutable-collection-classes.html)
   (`Vector`, `HashMap`, `List`) were influential in making persistent data
   structures an everyday tool.
-- **Okasaki**,
-  [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf)
-  (1996): why persistent structures can be efficient.
+- **Chris Okasaki. 1996.**
+  [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf).
+  Ph.D. thesis, Carnegie Mellon University. Technical report CMU-CS-96-177.
+  Why persistent structures can be efficient.
 
 **Lenses**
 
@@ -366,15 +384,18 @@ for related work (bead `.16`). Every link was checked on
 - **Haskell's [lens](https://hackage.haskell.org/package/lens)** package
   ("Lenses, Folds and Traversals"): the vocabulary of lens, focus, and
   traversal.
-- **Twan van Laarhoven**,
-  [CPS based functional references](https://www.twanvl.nl/blog/haskell/cps-functional-references)
-  (2009): a representation in which lenses compose by ordinary function
-  composition.
+- **Twan van Laarhoven. 2009.**
+  [CPS based functional references](https://www.twanvl.nl/blog/haskell/cps-functional-references).
+  Blog post, July 19, 2009. A representation in which lenses compose by
+  ordinary function composition.
   triefocals borrows the vocabulary and the laws, not this encoding: a
   triefocals lens is a flat tuple of steps.
-- **Foster, Greenwald, Moore, Pierce, and Schmitt**,
-  [Combinators for Bi-Directional Tree Transformations](https://www.cis.upenn.edu/~bcpierce/papers/lenses-toplas-final.pdf):
-  the paper that named lenses and stated the laws that `check_laws` asserts.
+- **J. Nathan Foster, Michael B. Greenwald, Jonathan T. Moore, Benjamin C.
+  Pierce, and Alan Schmitt. 2007.**
+  [Combinators for Bidirectional Tree Transformations: A Linguistic Approach to the View-Update Problem](https://www.cis.upenn.edu/~bcpierce/papers/lenses-toplas-final.pdf).
+  *ACM Transactions on Programming Languages and Systems* 29, 3, Article 17.
+  https://doi.org/10.1145/1232420.1232424.
+  The paper that named lenses and stated the laws that `check_laws` asserts.
 
 **Paths**
 
@@ -390,15 +411,12 @@ for related work (bead `.16`). Every link was checked on
   `update`, `unset`, `merge`, and `omit` along
   [deep path strings](https://pydash.readthedocs.io/en/latest/deeppath.html)
   such as `"a.b[0].c"`. triefocals uses pydash's own parser.
-- **[Plumbum](https://plumbum.readthedocs.io/en/latest/paths.html)**: its
-  paths join one name with `/` and take a glob pattern with `//`; triefocals
-  borrows both, `/` for one exact key and `//` for a whole raw path.
 
 **Tries**
 
-- **Phil Bagwell**,
-  [Ideal Hash Trees](https://lampwww.epfl.ch/papers/idealhashtrees.pdf)
-  (2001): the
+- **Phil Bagwell. 2001.**
+  [Ideal Hash Trees](https://lampwww.epfl.ch/papers/idealhashtrees.pdf).
+  Technical report, École Polytechnique Fédérale de Lausanne (EPFL). The
   [hash array mapped trie](https://en.wikipedia.org/wiki/Hash_array_mapped_trie).
 - **[immutables](https://github.com/MagicStack/immutables)**: `Map` is a HAMT,
   the one CPython itself uses for `contextvars`
@@ -406,9 +424,11 @@ for related work (bead `.16`). Every link was checked on
 
 **Reasoning about programs**
 
-- **Kathi Fisler, Shriram Krishnamurthi, and Janet Siegmund**,
-  [Modernizing Plan-Composition Studies](https://cs.brown.edu/~sk/Publications/Papers/Published/fks-mod-plan-comp-studies/)
-  (SIGCSE 2016, pp. 211-216, DOI 10.1145/2839509.2844556). Its Shopping Cart
+- **Kathi Fisler, Shriram Krishnamurthi, and Janet Siegmund. 2016.**
+  [Modernizing Plan-Composition Studies](https://cs.brown.edu/~sk/Publications/Papers/Published/fks-mod-plan-comp-studies/).
+  In *Proceedings of the 47th ACM Technical Symposium on Computing Science
+  Education* (SIGCSE '16). ACM, 211-216.
+  https://doi.org/10.1145/2839509.2844556. Its Shopping Cart
   problem, a cart of items with a name and a price and a `checkout` that
   applies discounts, is one of the problems on which the study compares how
   students compose a solution: one loop that interleaves every task, or
@@ -423,15 +443,28 @@ for related work (bead `.16`). Every link was checked on
   implicit", "Errors should never pass silently" (`get` raises `KeyError`
   unless you pass a default) and "In the face of ambiguity, refuse the
   temptation to guess" (a tuple is not a path).
-- ***[Fluent Python](https://www.fluentpython.com/)*** (Luciano Ramalho): the
-  data model as the way a library fits the language, through operators and
-  special methods.
+- **Luciano Ramalho. 2022.**
+  [*Fluent Python*](https://www.fluentpython.com/) (2nd ed.). O'Reilly Media.
+  The data model as the way a library fits the language, through operators
+  and special methods.
+
+**Shoutouts.** These three have a section of their own in the README,
+"Shoutouts", after Related work (per gmarceau, 2026-12-10).
+
 - **[mypy](https://mypy-lang.org/)**: typed lenses exist because mypy can
   check them, under `--strict`.
 - **[`copy.replace`](https://docs.python.org/3/library/copy.html#copy.replace)**
   (Python 3.13): one protocol for a changed copy of a record, which is how
   triefocals writes dataclasses, pydantic models, and anything else with
   `__replace__`.
+- **[Plumbum](https://plumbum.readthedocs.io/en/latest/)**: shell pipelines
+  and redirections written as ordinary Python expressions
+  (`ls["-a"] | grep["-v", "py"] | wc["-l"]`), local and remote commands and
+  paths behind one API, and a toolkit for command-line applications; a
+  library that shows how far operators can carry a Python API. Its
+  [paths](https://plumbum.readthedocs.io/en/latest/paths.html) join one name
+  with `/` and take a glob pattern with `//`; triefocals borrows both, `/`
+  for one exact key and `//` for a whole raw path.
 
 **Neighbors, for related work.** These links resolve; what the README says
 about each is for bead `.16` to check against the library's own documentation:
@@ -460,9 +493,10 @@ examples; the guide holds the precise rules and every edge case.
 | 4 | The material | The cheat sheet below, starting at once after "let's see some code". | `.15` |
 | 5 | User guide | The guide's pages in reading order, one line each, with the sentence that it is meant to be read in order. Then the differences from pydash, the sharp edges, and the reference. | `.15` |
 | 6 | Related work | The lineage and the neighbors, one honest sentence each. | `.16` |
-| 7 | About | Why it was written and what it owes. Status of the project. | `.16` |
-| 8 | Contributing | Where to report problems, how to run `task check`, and a link to this brief. | `.16` |
-| 9 | License | GPL-3.0-or-later. | `.16` |
+| 7 | Shoutouts | mypy, `copy.replace`, and Plumbum: what each one is good at, and what triefocals takes from it. | `.28` |
+| 8 | About | Why it was written and what it owes. Status of the project. | `.16` |
+| 9 | Contributing | Where to report problems, how to run `task check`, and a link to this brief. | `.16` |
+| 10 | License | GPL-3.0-or-later. | `.16` |
 
 **The cheat sheet.** Each entry is a title, one tested block, two or three
 sentences, and a closing "See" link. One running example threads through it:
@@ -474,12 +508,12 @@ reach typed lenses.
 | --- | --- | --- | --- |
 | 1 | Paths you already know | `get`, `set_`, `update`, `unset` with pydash paths | `docs/guide/02-paths.md` |
 | 2 | Nothing is mutated | `Map`, `tuple`, `dict`, `list`, and dataclasses in any mix; untouched parts shared; `is` when nothing changed | `docs/guide/02-paths.md`, "Write semantics" |
-| 3 | Lenses: a path you can keep | `at[T]`, `.field`, `.get`/`.set`/`.update`; what mypy catches, shown as a failure | `docs/guide/03-lenses.md` |
+| 3 | Lenses: a path you can keep | `at[T]`, `.field`, `.get`/`.set`/`.update`; what mypy catches, shown as a failure; proxy recording in two sentences | `docs/guide/03-lenses.md`; `docs/guide/02-paths.md`, "A path written as code" |
 | 4 | Paths inline: `/` and `//` | `/` for one exact key, typed; `//` for a raw path, untyped | `docs/guide/03-lenses.md`, "Inline paths" |
 | 5 | Update a value where it lives | `at(v)`: reads return the focus, writes return the new `v` | `docs/guide/04-focus.md` |
 | 6 | Merge and omit | `merge`, `merge_with`, `omit` | `docs/guide/05-merge-omit.md` |
 | 7 | Printing and error messages | the repr of a lens, the `KeyError` that names the path, `pformat` | `docs/guide/06-debugging.md` |
-| 8 | pydantic and `Map` methods | `Map[K, V]` as a field type; `triefocals.patch` | `docs/guide/07-integrations.md` |
+| 8 | pydantic and `Map` methods | `Map[K, V]` as a field type; get and set inside a model; `triefocals.patch` | `docs/guide/07-integrations.md` |
 | 9 | Your own lenses | `Lens.of` and `check_laws` | `docs/guide/08-custom-lenses.md` |
 | 10 | Coming from pydash | three lines on what differs | `docs/differences-from-pydash.md` |
 
@@ -520,7 +554,8 @@ Refusals to frame this way, each already documented in the section named:
   paths, and section 6 of the differences page.
 - A fixed tuple refuses `.index(0)`; it wants `.field(lambda t: t[0])`. See
   lenses.
-- The function given to `.field` may only read. See lenses.
+- The function given to `.field` may only read. See paths, "A path written
+  as code".
 - `/ k` with an `int` key refuses to create a missing level when nothing
   declares its type; `.key(k)` or `.index(i)` says which. See lenses.
 - A level with no empty value is not created. See lenses.
@@ -552,12 +587,12 @@ renumbered in the same change.
 | # | Page | Teaches | Assumes |
 | --- | --- | --- | --- |
 | 1 | `docs/guide/01-persistent-data.md` | What a persistent (functional-style) value is, why it can be fast, and what `immutables.Map` contributes. One paragraph, with links for the reader who wants to go deep. | pydash |
-| 2 | `docs/guide/02-paths.md` | The functions on raw paths: `get`, `has`, `set_`, `update`, `unset`, `pop`; write semantics; data keys and raw paths, tuples, the int-key fallback. | 1 |
-| 3 | `docs/guide/03-lenses.md` | A path as a value: `at[T]`, the builders, `.field`, what a write creates, typed indexes, composition, `/` and `//`, `.key` or `/`, records. | 2 |
+| 2 | `docs/guide/02-paths.md` | The functions on raw paths: `get`, `has`, `set_`, `update`, `unset`, `pop`; write semantics; data keys and raw paths, tuples, the int-key fallback; a path written as code with `.field`, and proxy recording (moved here from `03-lenses.md` per gmarceau, 2026-12-10). | 1 |
+| 3 | `docs/guide/03-lenses.md` | A path as a typeful value: `at[T]`, the builders, what a write creates, typed indexes, composition, `/` and `//`, `.key` or `/`, records. | 2 |
 | 4 | `docs/guide/04-focus.md` | `at(v)` and `at[T](v)`; what `at(v)` refuses. | 3 |
 | 5 | `docs/guide/05-merge-omit.md` | `merge`, `merge_with`, `Focus.merge`, `omit`, `omit_by`. | 2, 4 |
 | 6 | `docs/guide/06-debugging.md` | The repr of a lens, `KeyError` messages, `pformat`, and `pprint`. | 3 |
-| 7 | `docs/guide/07-integrations.md` | `triefocals.patch`; `Map` in pydantic models. | 2 |
+| 7 | `docs/guide/07-integrations.md` | `triefocals.patch`; `Map` in pydantic models, and reading and writing inside a model. | 2 |
 | 8 | `docs/guide/08-custom-lenses.md` | `Lens.of`, the lens laws, `check_laws`. | 3 |
 
 Beside the guide: `docs/index.md` (the reading order, one line per page),
@@ -739,6 +774,10 @@ Made by gmarceau in the review of 2026-12-09, and applied above:
 - The lineage entries are confirmed, Emacs Lisp's generalized variables and
   Plumbum's `/` and `//` among them (in place of `pathlib`, and Scala's
   persistent collections added, per gmarceau 2026-12-10).
+- mypy, `copy.replace`, and Plumbum are shoutouts, in a README section of
+  their own after Related work; papers and books are cited in academic style;
+  `.field` and proxy recording are taught in `02-paths.md` (gmarceau,
+  2026-12-10).
 - The guide order is as mapped above.
 - Persistent data gets its own page, `01-persistent-data.md`: one paragraph,
   with links to where the reader can go deep.
