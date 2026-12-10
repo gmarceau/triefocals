@@ -17,6 +17,24 @@ uv add git+https://github.com/gmarceau/triefocals
 
 Requires Python 3.13 or later, on CPython.
 
+## Contents
+
+- [Cheat sheet](#cheat-sheet): ten short tested examples.
+- [User guide](#user-guide), meant to be read this order, after reading this readme:
+  1. [Persistent data](docs/guide/01-persistent-data.md)
+  2. [Paths](docs/guide/02-paths.md)
+  3. [Lenses](docs/guide/03-lenses.md)
+  4. [Updating a value where it lives](docs/guide/04-focus.md)
+  5. [Merge and omit](docs/guide/05-merge-omit.md)
+  6. [Debugging](docs/guide/06-debugging.md)
+  7. [Integrations](docs/guide/07-integrations.md)
+  8. [Custom lenses and the lens laws](docs/guide/08-custom-lenses.md)
+- [Differences from pydash](docs/differences-from-pydash.md),
+  [Sharp edges](docs/sharp-edges.md), and the
+  [Quick reference](docs/reference.md).
+- [Related work](#related-work), [Shoutouts](#shoutouts),
+  [About](#about), [Contributing](#contributing), and [License](#license).
+
 ## Cheat sheet
 
 ### Paths you already know
