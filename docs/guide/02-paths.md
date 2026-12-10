@@ -138,57 +138,260 @@ assert update(counts, "count", lambda n: n + 1) == Map(count=2)
 
 ### Removing: `unset` and `pop`
 
-`unset` returns the new value, where pydash returns a `bool`. A missing path
-returns the value you passed in. `pop` is `get` and `unset` in one walk: it
-returns the removed value and the new value, as a pair, and raises `KeyError`
-on a missing path unless you pass a default.
+`unset` removes the entry at a path and returns the new value, where pydash
+returns a `bool`. A missing path returns the value you passed in. `pop` is
+`get` and `unset` in one walk: it returns the removed value and the new value,
+as a pair, and raises `KeyError` on a missing path unless you pass a default.
+
+```python
+from immutables import Map
+
+from triefocals import pop, unset
+
+cart = Map(coupon="SPRING", items=["shoes", "hat"])
+assert unset(cart, "coupon") == Map(items=["shoes", "hat"])
+assert unset(cart, "items[0]") == Map(coupon="SPRING", items=["hat"])
+assert unset(cart, "gift") is cart
+
+value, rest = pop(cart, "coupon")
+assert (value, rest) == ("SPRING", Map(items=["shoes", "hat"]))
+assert pop(cart, "gift", default=None) == (None, cart)
+```
+
+In a `Map` or a `list`, that is all there is to know. The rest of this section
+is about removing from anything else: a `dict`, a `tuple`, or a *record*, which
+is a value with named fields (a dataclass, a namedtuple, a pydantic model).
+There, triefocals sometimes refuses, and sometimes writes `None` instead. The
+same rule governs `unset`, `pop`, [`omit`](05-merge-omit.md#omit-and-omit_by),
+and the `unset` and `pop` methods of a lens.
+
+#### Why a removal can be refused
+
+triefocals removes an entry only where it can guarantee that the removal is
+*sound*: the result is still a value its type admits, so the static type never
+disagrees with the value. Three removals that would break that:
+
+- a `TypedDict` that loses a required key;
+- a `tuple[int, str]` left with one slot;
+- a dataclass that loses a field.
+
+After any of them, mypy still believes the old type. The code that reads the
+entry then fails at runtime, far from the removal, in a program mypy passed.
+So where triefocals cannot guarantee a sound result, it raises `TypeError`, at
+the removal.
+
+It decides by type, before it looks at the data. A container that refuses
+raises even when the key is absent, and so does `pop` with a default. You find
+out the first time the line runs, not the first time the key happens to be
+there.
+
+A removal has three possible outcomes, and the type of the container that
+holds the entry picks one:
+
+| The entry is in | A removal |
+| --- | --- |
+| a `Map` or a `list` | deletes it |
+| a container declared as a mapping that is not a `TypedDict`: `dict[K, V]`, `Mapping[K, V]`, `Map[K, V]` | deletes it |
+| a container declared as a sequence of any length with one element type: `tuple[T, ...]`, `Sequence[T]`, `list[T]` | deletes it |
+| a record field or a fixed tuple slot whose declared type admits `None` | writes `None` there |
+| any other record field or fixed tuple slot | raises `TypeError` |
+| a `TypedDict`, whatever the key | raises `TypeError` |
+| a `dict` or a `tuple` with no declared type | raises `TypeError` |
+| a value with no entries, such as an `int` or a `str` | raises `TypeError` |
+
+A *fixed tuple* is one such as `tuple[int, str]`: a set length, and a type for
+each slot.
+
+#### Where the type comes from
+
+The table speaks of declared types, so the next question is where triefocals
+finds one. It looks in three places.
+
+1. **The container's own class.** A `Map` or a `list` allows removal, whatever
+   type is declared for it. triefocals checks the class of the value in hand,
+   so there is nothing for you to declare.
+2. **A declared type, walked down the path.** `at[T]` declares the type of the
+   whole value, and [Lenses](03-lenses.md) introduces it. triefocals walks `T`
+   down the steps of the path, and what it arrives at is the declared type of
+   the container that holds the entry. Under
+   `at[Map[str, dict[str, int]]] // "bob.apples"`, the container that holds
+   `apples` is declared `dict[str, int]`, so the removal deletes. The walk
+   goes through a record by its field annotations.
+3. **A record's own field annotations.** A dataclass, a namedtuple, or a
+   pydantic model carries the type of each field on its class. triefocals
+   reads them from the class of the record in hand, so a field is judged the
+   same way under every kind of path, a raw path included.
+
+A raw path declares nothing. Neither does `at(v)`, which attaches a path to
+the value `v` ([Focus](04-focus.md) has the details): it knows `type(v)` and
+no more. When `v` is a `dict`, `type(v)` is `dict`, which says nothing about
+the entries. When `v` is a record, `type(v)` is the record's class, whose
+annotations are a declared type, so the walk of the second place can start
+there.
+
+That leaves the case with no usable type: a `dict` or a `tuple` that nothing
+declares. It may be a `TypedDict` or a fixed tuple, triefocals cannot tell, and
+so it refuses. A raw path never removes from a `dict` or a `tuple`.
+
+```python
+from dataclasses import dataclass
+
+import pytest
+from immutables import Map
+
+from triefocals import at, unset
+
+
+@dataclass(frozen=True)
+class Order:
+    prices: dict[str, float]
+
+
+order = Order(prices={"shoes": 12.50, "hat": 20.00})
+without_hat = Order(prices={"shoes": 12.50})
+
+with pytest.raises(TypeError):
+    unset(order, "prices.hat")  # a raw path: nothing declares the dict
+assert unset(order, at[Order] // "prices.hat") == without_hat  # Order.prices is dict[str, float]
+assert (at(order) // "prices.hat").unset() == without_hat  # type(order) is Order
+
+orders = Map(monday=order)
+with pytest.raises(TypeError):
+    (at(orders) // "monday.prices.hat").unset()  # type(orders) is a bare Map
+assert unset(orders, at[Map[str, Order]] // "monday.prices.hat") == Map(monday=without_hat)
+```
+
+When a level on the way is missing, there is nothing to remove, and you get
+back the value you passed in. The one exception is a missing level whose
+declared type refuses: that still raises, since the decision is made by type.
+
+#### `None` where an entry cannot vanish
+
+A record and a fixed tuple have a fixed shape: a field or a slot is always
+there. It can still be empty, when its type says so. For a record field or a
+fixed tuple slot whose declared type admits `None`, a removal writes `None`
+there and keeps the shape.
+
+A declared type *admits `None`* when it is `Any`, `object`, `None`, or a union
+holding one of them, such as `int | None`. triefocals looks through type
+aliases, `Annotated`, and `NewType` to find out.
+
+Note the first two. A field typed `Any` or `object` admits `None`, because
+`None` is a value of both types. So `unset` on such a field writes `None`; it
+does not refuse. If you want the refusal, give the field a narrower type.
+
+Three kinds of type do not admit `None`, and refuse: a `TypeVar`, a string
+annotation that cannot be resolved, and a `Literal` that does not list `None`.
+
+```python
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from triefocals import at, pop, unset
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    discount: float | None = None
+    note: Any = ""
+    source: object = "web"
+
+
+hat = Item("hat", discount=0.1, note="gift")
+
+assert unset(hat, "discount") == Item("hat", None, "gift")
+assert unset(hat, "note") == Item("hat", 0.1, None)  # Any admits None
+assert unset(hat, "source") == Item("hat", 0.1, "gift", None)  # so does object
+with pytest.raises(TypeError):
+    unset(hat, "name")  # str does not admit None
+
+assert pop(hat, "discount") == (0.1, Item("hat", None, "gift"))
+assert unset(Item("hat"), "discount") == Item("hat")  # already None
+
+slot = at[tuple[str, float | None]].field(lambda t: t[1])
+assert slot.unset(("hat", 0.1)) == ("hat", None)
+```
+
+The details:
+
+- A record field is judged by the annotations of its class, so this works
+  under a raw path and `at(v)` too. A fixed tuple slot is judged by its
+  declared type, as in `at[tuple[str, float | None]]`, so it needs one.
+- `pop` returns the old value, and the new value with `None` in its place.
+- A field or slot that already holds `None` gives you back the value you
+  passed in.
+- The field's default is not restored: `note` above becomes `None`, not `""`.
+- A name the record does not have still raises `TypeError`.
+- A `TypedDict` key raises even when it is `NotRequired`. For entries that
+  come and go, use a `Map`.
+
+#### Two refusals you are likely to meet
+
+**A key of a plain `dict`.** This is the one a pydash user meets first.
+`pydash.unset(d, "a")` deletes the key. triefocals raises, since nothing says
+whether `d` is a `dict[str, float]` that may lose a key or a `TypedDict` that
+may not. There are two fixes. Say what the `dict` is, with `at[T] // path` in
+place of the raw path. Or keep the data in a `Map`, which always allows
+removal, and is where persistent data is at its best.
 
 ```python
 import pytest
 from immutables import Map
 
-from triefocals import at, pop, unset
+from triefocals import at, unset
 
-m = Map(a=Map(b=1, c=2))
-assert unset(m, "a.b") == Map(a=Map(c=2))
-assert unset(m, "a.zzz") is m
+prices = {"shoes": 12.50, "hat": 20.00}
 
-value, rest = pop(m, "a.b")
-assert (value, rest) == (1, Map(a=Map(c=2)))
-assert pop(m, "a.zzz", default=None) == (None, m)
-
-d = {"a": 1, "b": 2}
 with pytest.raises(TypeError):
-    unset(d, "a")  # a plain dict may be a TypedDict
-assert unset(d, at[dict[str, int]] // "a") == {"b": 2}
+    unset(prices, "hat")  # pydash: deletes "hat"
+with pytest.raises(TypeError):
+    unset(prices, "scarf")  # the same, though "scarf" is absent
+
+assert unset(prices, at[dict[str, float]] // "hat") == {"shoes": 12.50}  # say what it is
+assert unset(Map(prices), "hat") == Map(shoes=12.50)  # or use a Map
+assert prices == {"shoes": 12.50, "hat": 20.00}  # unchanged
 ```
 
-The last lines show the removal rule, which a pydash user meets the first time
-they `unset` a key of a plain `dict`. The result of a removal has to be a
-value its type still admits, so a removal only deletes where an entry may
-vanish. That is the case in a `Map` or a `list`. It is also the case in a
-container whose declared type says so: a mapping that is not a `TypedDict`,
-as in `at[dict[str, int]]`, or a sequence of any length with one element
-type, as in `at[tuple[int, ...]]`. `at[T]` is how you declare a type, and
-[Lenses](03-lenses.md) introduces it.
+**A record field that is not optional.** `unset` on a field typed
+`Address | None` writes `None`. The same call on a field typed `Address`
+raises, and so it does for a `str` or an `int` field. The record is not at
+fault and neither is the path: the annotation says a `Customer` always has a
+shipping address, and triefocals will not build one without it. If the field
+may be empty, say so in its type.
 
-Everything else raises `TypeError`, even when the key is absent. A *fixed
-tuple*, in this list, is one such as `tuple[int, str]`: a set length, and a
-type for each slot.
+```python
+from dataclasses import dataclass
 
-- a `dict` or `tuple` with no declared type, since it may be a `TypedDict` or
-  a fixed tuple;
-- a `TypedDict`;
-- a fixed tuple;
-- a field of a *record*, which is a value with named fields: a dataclass, a
-  namedtuple, a pydantic model;
-- a scalar.
+import pytest
 
-There is one exception. A fixed tuple slot or a record field whose declared
-type admits `None` (`int | None`, `Any`, `object`) gets `None` instead, so
-`unset(Box(w=3), "w") == Box(w=None)` for a dataclass with `w: int | None`.
-Section 6 of [Differences from pydash](../differences-from-pydash.md) has the
-whole rule.
+from triefocals import unset
+
+
+@dataclass(frozen=True)
+class Address:
+    city: str
+
+
+@dataclass(frozen=True)
+class Customer:
+    name: str
+    shipping: Address
+    billing: Address | None = None
+
+
+bob = Customer("bob", shipping=Address("Paris"), billing=Address("Lyon"))
+
+assert unset(bob, "billing") == Customer("bob", shipping=Address("Paris"))
+with pytest.raises(TypeError) as exc:
+    unset(bob, "shipping")  # pydash: returns False, and bob keeps the field
+assert "declare it Address | None" in str(exc.value)  # the message names the fix
+```
+
+Section 6 of [Differences from pydash](../differences-from-pydash.md#6-unset-returns-the-new-object)
+sets each of these beside what pydash does.
 
 ## Write semantics
 

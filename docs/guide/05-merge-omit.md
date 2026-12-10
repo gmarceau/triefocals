@@ -111,7 +111,8 @@ assert omit_by(Map(a=1, b="2", c=3), lambda v: isinstance(v, int)) == Map(b="2")
   into one sequence apply each after the previous shift.
 - Nothing removed returns `obj` itself.
 - Each path follows the removal rule of `unset`, given in
-  [Paths](02-paths.md).
+  [Paths, "Removing"](02-paths.md#removing-unset-and-pop): where `unset`
+  refuses or writes `None`, so does `omit`.
 - A top-level `list` or `tuple` with one-token paths becomes an
   `immutables.Map` of the remaining indexes, where pydash gives a `dict`.
 

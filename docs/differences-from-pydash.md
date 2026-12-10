@@ -171,7 +171,10 @@ dataclass field typed `int`, raises `TypeError` (pydash returns `False`).
 
 A removal (`unset`, `omit`, `pop`, and the lens and focus methods) must also
 leave a value its static type admits, so it only deletes where an entry may
-vanish:
+vanish. This section states the rule in full;
+[Paths, "Removing"](guide/02-paths.md#removing-unset-and-pop) explains it step
+by step, with the reason for each refusal and what to write instead.
+The entry may vanish:
 
 - from an `immutables.Map` or a `list`, whatever the declared type;
 - from a container whose declared type is a sequence of any length with one

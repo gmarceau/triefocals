@@ -592,7 +592,7 @@ renumbered in the same change.
 | 4 | `docs/guide/04-focus.md` | `at(v)` and `at[T](v)`; what `at(v)` refuses. | 3 |
 | 5 | `docs/guide/05-merge-omit.md` | `merge`, `merge_with`, `Focus.merge`, `omit`, `omit_by`. | 2, 4 |
 | 6 | `docs/guide/06-debugging.md` | The repr of a lens, `KeyError` messages, `pformat`, and `pprint`. | 3 |
-| 7 | `docs/guide/07-integrations.md` | `triefocals.patch`; `Map` in pydantic models, and reading and writing inside a model. | 2 |
+| 7 | `docs/guide/07-integrations.md` | Reading and writing pydantic models; `Map` in pydantic models; `.check(T)` (planned); `triefocals.patch`. | 2 |
 | 8 | `docs/guide/08-custom-lenses.md` | `Lens.of`, the lens laws, `check_laws`. | 3 |
 
 Beside the guide: `docs/index.md` (the reading order, one line per page),

@@ -1,50 +1,142 @@
 # Integrations
 
-triefocals meets two neighbors where you already use them. It can add its path
-functions to `immutables.Map` as methods, and it lets pydantic validate a
-`Map` field the way it validates a `dict`. After this page you will be able to
-use both, and you will know what each one changes for the whole program. It
-assumes [Paths](02-paths.md).
+triefocals meets two neighbors where you already use them. It reads and
+writes pydantic models, it lets pydantic validate a `Map` field the way it
+validates a `dict`, and it can add its path functions to `immutables.Map` as
+methods. After this page you will be able to use all three, and you will know
+what each one changes for the whole program. It assumes
+[Paths](02-paths.md).
 
-## Methods on `Map`
+## Reading and writing pydantic models
 
-If you prefer method calls, `import triefocals.patch` once, anywhere in your
-program. It is imported for its side effect: it adds `get_path`, `has_path`,
-`set_path`, `update_path`, and `unset_path` to the `immutables.Map` type itself,
-so every `Map` has them, including ones created before the import. Each method
-behaves exactly like the function it names (`m.set_path(p, v)` is
-`set_(m, p, v)`). Importing it again does nothing.
+A pydantic model is a *record*, a value with named fields, so triefocals reads
+and writes it as it does a frozen dataclass. A typed lens steps into it with
+`.field`, and a raw path such as `"counts.apples"` reaches through the model
+and the `Map` in one go. A write goes through `copy.replace`, so it returns a
+new model and leaves the old one unchanged. [Lenses](03-lenses.md) has the
+rest about typed lenses.
 
 ```python
-import triefocals.patch  # noqa: F401  (installs the methods)
 from immutables import Map
+from pydantic import BaseModel
 
-m = Map(a=Map(b=1))
-assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
-assert m.get_path("a.c", default="none here") == "none here"  # type: ignore[attr-defined]
-assert m.has_path("a.b")  # type: ignore[attr-defined]
-assert m.set_path("a.b", 2) == Map(a=Map(b=2))  # type: ignore[attr-defined]
-assert m.set_path("x.y[1]", "hi") == Map(a=Map(b=1), x=Map(y=(None, "hi")))  # type: ignore[attr-defined]
-assert m.update_path("a.b", lambda n: n + 1) == Map(a=Map(b=2))  # type: ignore[attr-defined]
-assert m.update_path("n", lambda n: n + 1, default=0) == Map(a=Map(b=1), n=1)  # type: ignore[attr-defined]
-assert m.unset_path("a.b") == Map(a=Map())  # type: ignore[attr-defined]
-assert m == Map(a=Map(b=1))  # unchanged
+from triefocals import at, get, set_, update
 
-import importlib
 
-importlib.reload(triefocals.patch)  # importing again is harmless
-assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
+class Inventory(BaseModel):
+    counts: Map[str, int]
+
+
+inv = Inventory(counts=Map(apples=3))
+
+pears = at[Inventory].field(lambda i: i.counts).key("pears")  # Lens[Inventory, int]
+assert pears.get(inv, default=0) == 0
+stocked = pears.set(inv, 5)  # a new Inventory
+assert stocked == Inventory(counts=Map(apples=3, pears=5))
+assert inv == Inventory(counts=Map(apples=3))  # unchanged
+
+assert get(stocked, "counts.pears") == 5
+assert set_(inv, "counts.apples", 4) == Inventory(counts=Map(apples=4))
+assert update(inv, "counts.apples", lambda n: n + 1).counts == Map(apples=4)
 ```
 
-Two caveats:
+Four rules for writes:
 
-- It works only on CPython, because it writes into the dict of a C type;
-  elsewhere the import raises `ImportError`.
-- mypy can't see methods added this way, so `m.set_path(...)` is an
-  `attr-defined` error under type checking (hence the `# type: ignore`s
-  above). Typed code should call the functions (`set_(m, ...)`) or use lenses.
+- A write through a missing level creates a model when the declared type is
+  a model whose fields all have defaults, as for any record; see
+  [What a write creates](03-lenses.md#what-a-write-creates). Below a model,
+  the declared type of each level comes from the model's field annotations,
+  read the same way as a dataclass's: in the example below, `Stats()` is
+  created because the `stats` field is annotated `Map[str, Stats]`.
+- A write to a name that is not a field of the model is a `TypeError`, unless
+  the model is configured with `extra="allow"`. Then the value becomes one of
+  its extra fields.
+- pydantic does not validate what a write stores. `copy.replace` builds the
+  new model without validating it, even under `validate_assignment=True`, so a
+  raw path can put a `dict` where `Map[str, Stats]` is declared. A typed lens
+  lets mypy catch the wrong type before the program runs. To check when it
+  runs, validate the result yourself.
+- A removal follows the removal rule of every record, by the model's field
+  annotations. `unset` on a field whose type admits `None`, such as
+  `Address | None`, writes `None` there. On a field typed `Address` or `str` it
+  raises `TypeError`, since the model would no longer be a value of its class.
+  The second block below shows both, and
+  [Removing](02-paths.md#removing-unset-and-pop) has the whole rule.
 
-There is no `has_all_path`: on a single path, `has_all` is the same as `has`.
+```python
+import pytest
+from immutables import Map
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from triefocals import at, set_
+
+
+class Stats(BaseModel):
+    hits: Map[str, int] = Map()
+
+
+class Inventory(BaseModel):
+    stats: Map[str, Stats] = Map()
+
+
+home = (at[Inventory].field(lambda i: i.stats) / "bob").field(lambda s: s.hits) / "home"
+assert home.set(Inventory(), 1) == Inventory(stats=Map(bob=Stats(hits=Map(home=1))))  # Stats() created
+
+with pytest.raises(TypeError):
+    set_(Inventory(), "stock", 1)  # Inventory has no field "stock"
+
+
+class Notes(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+assert set_(Notes(), "todo", "restock").model_extra == {"todo": "restock"}
+
+unchecked = set_(Inventory(), "stats", {"bob": "?"})  # stored as is
+assert unchecked.stats == {"bob": "?"}
+with pytest.raises(ValidationError):
+    Inventory.model_validate(dict(unchecked))  # validate it yourself
+```
+
+A removal, on a model with one optional field and two that are not:
+
+```python
+import pytest
+from immutables import Map
+from pydantic import BaseModel
+
+from triefocals import at, pop, unset
+
+
+class Address(BaseModel):
+    city: str
+
+
+class Customer(BaseModel):
+    name: str
+    shipping: Address
+    billing: Address | None = None
+    tags: Map[str, bool] = Map()
+
+
+bob = Customer(name="bob", shipping=Address(city="Paris"), billing=Address(city="Lyon"), tags=Map(vip=True))
+no_billing = Customer(name="bob", shipping=Address(city="Paris"), tags=Map(vip=True))
+
+assert unset(bob, "billing") == no_billing  # Address | None: None is written
+assert at[Customer].field(lambda c: c.billing).unset(bob) == no_billing
+assert pop(bob, "billing") == (Address(city="Lyon"), no_billing)
+
+with pytest.raises(TypeError):
+    unset(bob, "shipping")  # Address does not admit None
+with pytest.raises(TypeError):
+    unset(bob, "name")  # neither does str
+
+assert unset(bob, "tags.vip").tags == Map()  # inside the Map, the entry is deleted
+```
+
+As with a write, pydantic does not validate the result. The field's default is
+not restored either: a removal writes `None`, whatever the default is. An extra
+field of an `extra="allow"` model has no annotation, so it refuses too.
 
 ## `Map` in pydantic models
 
@@ -74,37 +166,6 @@ assert inv.model_dump() == {"counts": {"apples": 3}, "bins": {"a1": {"apples": 2
 with pytest.raises(ValidationError) as exc:
     Inventory(counts=Map(apples=3), bins=Map(a1=Map(apples="many")))  # type: ignore[arg-type]
 assert exc.value.errors()[0]["loc"] == ("bins", "a1", "apples")
-```
-
-You can get and set inside a model as well. A pydantic model is a *record*, a
-value with named fields, so a typed lens steps into it with `.field`, and a
-raw path such as `"counts.apples"` reaches through the model and the `Map` in
-one go. A write goes through `copy.replace`, so it returns a new model and
-leaves the old one unchanged. [Lenses](03-lenses.md) has the rest about typed
-lenses.
-
-```python
-from immutables import Map
-from pydantic import BaseModel
-
-from triefocals import at, get, set_, update
-
-
-class Inventory(BaseModel):
-    counts: Map[str, int]
-
-
-inv = Inventory(counts=Map(apples=3))
-
-pears = at[Inventory].field(lambda i: i.counts).key("pears")  # Lens[Inventory, int]
-assert pears.get(inv, default=0) == 0
-stocked = pears.set(inv, 5)  # a new Inventory
-assert stocked == Inventory(counts=Map(apples=3, pears=5))
-assert inv == Inventory(counts=Map(apples=3))  # unchanged
-
-assert get(stocked, "counts.pears") == 5
-assert set_(inv, "counts.apples", 4) == Inventory(counts=Map(apples=4))
-assert update(inv, "counts.apples", lambda n: n + 1).counts == Map(apples=4)
 ```
 
 ### pydantic's lax mode: what a `Map` field accepts by default
@@ -272,7 +333,7 @@ In short:
 
 ### What the import changes
 
-Two caveats, as for `triefocals.patch`:
+Two caveats, as for [`triefocals.patch`](#methods-on-map):
 
 - `import triefocals` installs this schema on the `immutables.Map` type
   itself, for the whole process. Without it, pydantic refuses `Map` as a field
@@ -280,5 +341,54 @@ Two caveats, as for `triefocals.patch`:
   in modules that never import triefocals.
 - It works only on CPython (it writes into the dict of a C type); elsewhere
   `import triefocals` raises `ImportError`.
+
+## Checks with pydantic on a lens: `.check(T)` (planned)
+
+Today the `Map` schema above is the only validation triefocals does through
+pydantic. `.check(T)` and `path(p, T)` will add more: each will narrow the
+focus of a lens to `T`, and check it with pydantic when the program runs, so
+that reading a value of the wrong type raises `pydantic.ValidationError`.
+Both are spelled already, and raise `NotImplementedError` for now; see
+[Planned](../reference.md#planned).
+
+## Methods on `Map`
+
+If you prefer method calls, `import triefocals.patch` once, anywhere in your
+program. It is imported for its side effect: it adds `get_path`, `has_path`,
+`set_path`, `update_path`, and `unset_path` to the `immutables.Map` type itself,
+so every `Map` has them, including ones created before the import. Each method
+behaves exactly like the function it names (`m.set_path(p, v)` is
+`set_(m, p, v)`). Importing it again does nothing.
+
+```python
+import triefocals.patch  # noqa: F401  (installs the methods)
+from immutables import Map
+
+m = Map(a=Map(b=1))
+assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
+assert m.get_path("a.c", default="none here") == "none here"  # type: ignore[attr-defined]
+assert m.has_path("a.b")  # type: ignore[attr-defined]
+assert m.set_path("a.b", 2) == Map(a=Map(b=2))  # type: ignore[attr-defined]
+assert m.set_path("x.y[1]", "hi") == Map(a=Map(b=1), x=Map(y=(None, "hi")))  # type: ignore[attr-defined]
+assert m.update_path("a.b", lambda n: n + 1) == Map(a=Map(b=2))  # type: ignore[attr-defined]
+assert m.update_path("n", lambda n: n + 1, default=0) == Map(a=Map(b=1), n=1)  # type: ignore[attr-defined]
+assert m.unset_path("a.b") == Map(a=Map())  # type: ignore[attr-defined]
+assert m == Map(a=Map(b=1))  # unchanged
+
+import importlib
+
+importlib.reload(triefocals.patch)  # importing again is harmless
+assert m.get_path("a.b") == 1  # type: ignore[attr-defined]
+```
+
+Two caveats:
+
+- It works only on CPython, because it writes into the dict of a C type;
+  elsewhere the import raises `ImportError`.
+- mypy can't see methods added this way, so `m.set_path(...)` is an
+  `attr-defined` error under type checking (hence the `# type: ignore`s
+  above). Typed code should call the functions (`set_(m, ...)`) or use lenses.
+
+There is no `has_all_path`: on a single path, `has_all` is the same as `has`.
 
 Next: [Custom lenses and the lens laws](08-custom-lenses.md).

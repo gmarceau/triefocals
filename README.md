@@ -371,7 +371,7 @@ before it, so it is meant to be read in order.
 4. [Updating a value where it lives](docs/guide/04-focus.md): `at(v)`, and what it refuses.
 5. [Merge and omit](docs/guide/05-merge-omit.md): `merge`, `merge_with`, `omit`, and `omit_by`.
 6. [Debugging](docs/guide/06-debugging.md): how a lens prints, what a `KeyError` says, `pformat`, and `pprint`.
-7. [Integrations](docs/guide/07-integrations.md): methods on `Map` with `triefocals.patch`; `Map` in pydantic models.
+7. [Integrations](docs/guide/07-integrations.md): reading and writing pydantic models; `Map` in pydantic models; `.check(T)` (planned); methods on `Map` with `triefocals.patch`.
 8. [Custom lenses and the lens laws](docs/guide/08-custom-lenses.md): `Lens.of` and `check_laws`.
 
 Beside the guide:

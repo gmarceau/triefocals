@@ -95,7 +95,8 @@ What to do instead depends on what you have:
 - For a `dict` or a `tuple`, say what it is: `at[dict[str, int]] // "a"`, or
   `at[tuple[int, ...]]` for a tuple of any length.
 - For a record field or a fixed tuple slot, declare it `int | None`. `unset`
-  then writes `None` there and keeps the shape.
+  then writes `None` there and keeps the shape. A field typed `Any` or
+  `object` admits `None` too, so `unset` writes `None` there as well.
 
 ```python
 from dataclasses import dataclass
@@ -121,7 +122,7 @@ with pytest.raises(TypeError):
     unset(Item("hat", 0.1), "name")  # a str field has no way to be absent
 ```
 
-See [Paths](guide/02-paths.md#usage), and
+See [Paths, "Removing"](guide/02-paths.md#removing-unset-and-pop), and
 [section 6 of the differences from pydash](differences-from-pydash.md#6-unset-returns-the-new-object).
 
 ### `.index(0)` on a fixed tuple
