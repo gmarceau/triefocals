@@ -382,6 +382,10 @@ then the neighbors that solve a similar problem in their own way.
   of a record, and the standard
   [`Map`](https://ocaml.org/manual/5.3/api/Map.html) never changes in place;
   triefocals gives nested Python data the same two habits.
+- Scala: its standard library has a fine set of
+  [persistent collections](https://docs.scala-lang.org/overviews/collections-2.13/concrete-immutable-collection-classes.html),
+  among them `Vector`, `HashMap`, and `List`, and it did much to make
+  persistent data structures an everyday tool rather than a research topic.
 - Chris Okasaki,
   [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf)
   (1996): the account of why persistent structures can be efficient, which is
@@ -419,9 +423,10 @@ then the neighbors that solve a similar problem in their own way.
   [deep path strings](https://pydash.readthedocs.io/en/latest/deeppath.html)
   such as `"a.b[0].c"`; triefocals keeps the names and the paths, and parses
   them with pydash's own parser.
-- `pathlib`: the
-  [`/` operator](https://docs.python.org/3/library/pathlib.html#operators) for
-  building a path one step at a time, which `at / "a" / "b"` follows.
+- [Plumbum](https://plumbum.readthedocs.io/en/latest/paths.html)'s paths:
+  `/` adds one name to a path, and `//` takes a whole glob pattern such as
+  `"*/*.dll"`. triefocals borrows both operators: `at / "a"` adds one exact
+  key, and `at // "a.b[0]"` adds a whole raw path.
 
 **Tries**
 

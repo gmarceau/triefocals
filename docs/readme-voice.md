@@ -349,6 +349,10 @@ for related work (bead `.16`). Every link was checked on
   [functional update](https://ocaml.org/manual/5.3/coreexamples.html#s:tut-recvariants)
   of a record. The standard
   [`Map`](https://ocaml.org/manual/5.3/api/Map.html) is "purely applicative".
+- **Scala**: the standard library's
+  [persistent collections](https://docs.scala-lang.org/overviews/collections-2.13/concrete-immutable-collection-classes.html)
+  (`Vector`, `HashMap`, `List`) were influential in making persistent data
+  structures an everyday tool.
 - **Okasaki**,
   [*Purely Functional Data Structures*](https://www.cs.cmu.edu/~rwh/students/okasaki.pdf)
   (1996): why persistent structures can be efficient.
@@ -386,9 +390,9 @@ for related work (bead `.16`). Every link was checked on
   `update`, `unset`, `merge`, and `omit` along
   [deep path strings](https://pydash.readthedocs.io/en/latest/deeppath.html)
   such as `"a.b[0].c"`. triefocals uses pydash's own parser.
-- **`pathlib`**: the
-  [`/` operator](https://docs.python.org/3/library/pathlib.html#operators)
-  for building a path one step at a time, which `at / "a" / "b"` follows.
+- **[Plumbum](https://plumbum.readthedocs.io/en/latest/paths.html)**: its
+  paths join one name with `/` and take a glob pattern with `//`; triefocals
+  borrows both, `/` for one exact key and `//` for a whole raw path.
 
 **Tries**
 
@@ -733,7 +737,8 @@ Made by gmarceau in the review of 2026-12-09, and applied above:
 
 - The author writes the whole introduction, the descriptive line included.
 - The lineage entries are confirmed, Emacs Lisp's generalized variables and
-  `pathlib`'s `/` among them.
+  Plumbum's `/` and `//` among them (in place of `pathlib`, and Scala's
+  persistent collections added, per gmarceau 2026-12-10).
 - The guide order is as mapped above.
 - Persistent data gets its own page, `01-persistent-data.md`: one paragraph,
   with links to where the reader can go deep.
