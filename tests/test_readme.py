@@ -1,4 +1,4 @@
-"""Execute every ```python block of README.md and the docs, each in a fresh namespace."""
+"""Execute every ```python block of README.md and docs/**/*.md, each in a fresh namespace."""
 
 import re
 from pathlib import Path
@@ -6,8 +6,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = [ROOT / "README.md", ROOT / "docs" / "differences-from-pydash.md"]
+DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("**/*.md"))]
+# Pages that may have no code to run: the index is only links, and the
+# persistent-data page is one paragraph.
+MAY_LACK_CODE = {"docs/index.md", "docs/guide/01-persistent-data.md"}
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
+def _rel(doc: Path) -> str:
+    return doc.relative_to(ROOT).as_posix()
 
 
 def _blocks(doc: Path) -> list[tuple[int, str]]:
@@ -15,7 +22,14 @@ def _blocks(doc: Path) -> list[tuple[int, str]]:
     return [(text.count("\n", 0, m.start()) + 1, m.group(1)) for m in BLOCK.finditer(text)]
 
 
-@pytest.mark.parametrize("doc", DOCS, ids=[d.name for d in DOCS])
+def test_docs_found() -> None:
+    assert len(DOCS) > 1
+
+
+CODE_DOCS = [d for d in DOCS if _rel(d) not in MAY_LACK_CODE]
+
+
+@pytest.mark.parametrize("doc", CODE_DOCS, ids=[_rel(d) for d in CODE_DOCS])
 def test_doc_has_python_blocks(doc: Path) -> None:
     assert _blocks(doc)
 
@@ -23,7 +37,7 @@ def test_doc_has_python_blocks(doc: Path) -> None:
 @pytest.mark.parametrize(
     ("doc", "line", "code"),
     [
-        pytest.param(doc, line, code, id=f"{doc.stem}:line{line}")
+        pytest.param(doc, line, code, id=f"{_rel(doc)}:line{line}")
         for doc in DOCS
         for line, code in _blocks(doc)
     ],
