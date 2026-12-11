@@ -37,6 +37,52 @@ it is planned, and nothing builds one yet. See
 
 ::: triefocals.omit_by
 
+## Collections
+
+::: triefocals.group_by_with
+
+::: triefocals.group_by
+
+::: triefocals.count_by
+
+::: triefocals.key_by
+
+::: triefocals.partition
+
+::: triefocals.invert
+
+::: triefocals.invert_by
+
+::: triefocals.map_keys
+
+::: triefocals.map_values
+
+::: triefocals.uniq_by
+
+::: triefocals.min_by
+
+::: triefocals.max_by
+
+::: triefocals.pick
+
+::: triefocals.pick_by
+
+::: triefocals.from_pairs
+
+::: triefocals.to_pairs
+
+::: triefocals.zip_object
+
+::: triefocals.zip_object_deep
+
+::: triefocals.nest
+
+::: triefocals.pluck
+
+::: triefocals.sort_by
+
+::: triefocals.order_by
+
 ## Raw paths
 
 ::: triefocals.PathLike
@@ -87,3 +133,22 @@ it is planned, and nothing builds one yet. See
         - set_path
         - update_path
         - unset_path
+        - group_by_with
+        - group_by
+        - count_by
+        - key_by
+        - partition
+        - invert
+        - invert_by
+        - map_keys
+        - map_values
+        - uniq_by
+        - min_by
+        - max_by
+        - pick
+        - pick_by
+        - to_pairs
+        - pluck
+        - sort_by
+        - order_by
+        - nest

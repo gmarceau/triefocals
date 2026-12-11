@@ -62,7 +62,7 @@ def _typing_checks() -> None:  # pragma: no cover - mypy only
 
 def test_public_exports() -> None:
     assert set(triefocals.__all__) == {
-        "FieldRecordError", "Focus", "Lens", "PathLike", "at", "get", "has", "has_all", "int_key_fallback", "merge", "merge_with", "omit", "omit_by", "path", "pformat", "pop", "pprint", "set_", "set_int_key_fallback", "unset", "update"
+        "FieldRecordError", "Focus", "Lens", "PathLike", "at", "count_by", "from_pairs", "get", "group_by", "group_by_with", "has", "has_all", "int_key_fallback", "invert", "invert_by", "key_by", "map_keys", "map_values", "max_by", "merge", "merge_with", "min_by", "nest", "omit", "omit_by", "order_by", "partition", "path", "pformat", "pick", "pick_by", "pluck", "pop", "pprint", "set_", "set_int_key_fallback", "sort_by", "to_pairs", "uniq_by", "unset", "update", "zip_object", "zip_object_deep"
     }
     for name in triefocals.__all__:
         assert hasattr(triefocals, name)

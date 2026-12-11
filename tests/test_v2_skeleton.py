@@ -41,7 +41,12 @@ def test_patch_imports() -> None:
 
 
 def test_patch_method_table() -> None:
-    assert set(triefocals.patch.METHODS) == {"get_path", "has_path", "set_path", "update_path", "unset_path"}
+    assert set(triefocals.patch.METHODS) == {
+        "get_path", "has_path", "set_path", "update_path", "unset_path",
+        "group_by_with", "group_by", "count_by", "key_by", "partition", "invert",
+        "invert_by", "map_keys", "map_values", "uniq_by", "min_by", "max_by",
+        "pick", "pick_by", "to_pairs", "pluck", "sort_by", "order_by", "nest",
+    }
     for name, fn in triefocals.patch.METHODS.items():
         assert fn.__name__ == name
 

@@ -103,6 +103,32 @@ nothing returns `obj` itself. See
 | `focus.merge(*sources)` | The new `v` of `at(v)`, with the sources merged at the focus. | [Merging at a focus](guide/05-merge-omit.md#merging-at-a-focus) |
 | `focus.merge_with(*sources, combine=f)` | The same, with `merge_with`'s rule for collisions. | [Merging at a focus](guide/05-merge-omit.md#merging-at-a-focus) |
 
+## Collections
+
+No guide page yet; see the [API reference](api.md).
+
+| Spelling | What it does | Guide |
+| --- | --- | --- |
+| `group_by_with(coll, f, combine=c)` | A `Map` from each key `f` gives to the fold of that key's values with `c(acc, value)`; `initial=i` starts every group from `i`. | |
+| `group_by(coll, f)` | A `Map` from each key to the `list` of values with that key. On a mapping, the values are grouped. | |
+| `count_by(coll, f)` | A `Map` from each key to the number of values with that key. | |
+| `key_by(coll, f)` | A `Map` from each key to its one value; two values with the same key raise `ValueError`. | |
+| `partition(coll, pred)` | The tuple `(accepted, rejected)` of two lists. | |
+| `invert(obj)` | A `Map` from each value to its key; two keys with the same value raise `ValueError`. | |
+| `invert_by(obj, f)` | A `Map` from each `f(value)` to the `list` of keys behind it. | |
+| `map_keys(obj, f)` | The same values, under the keys `f` makes; on equal new keys, the last value wins. | |
+| `map_values(obj, f)` | The same keys, each value replaced with `f`'s result. | |
+| `uniq_by(coll, f)` | A `list` of the values, keeping the first for each `f` result. On a mapping, the keys, as pydash. | |
+| `min_by(coll, f)`, `max_by(coll, f)` | The value with the smallest or largest `f` result; `default=d` for an empty collection. On a mapping, the values. | |
+| `pick(obj, *keys)` | A `Map` of only the given keys. Keys, not paths: a string key with `.` or `[` raises `ValueError`. | |
+| `pick_by(obj, f)` | A `Map` of the keys whose values `f(value)` or `f(value, key)` accepts. | |
+| `from_pairs(pairs)`, `to_pairs(obj)` | A `Map` from `(key, value)` pairs; the `list` of an object's `(key, value)` pairs. | |
+| `zip_object(keys, values)` | A `Map` from each key to the value in the same position. | |
+| `zip_object_deep(paths, values)` | A nested `Map`, each value written at its raw path with `set_`. | |
+| `nest(coll, *props)` | `group_by` by each property in turn: a `Map` of `Map`s, with lists at the bottom. On a mapping, the values. | |
+| `pluck(coll, path)` | A `list` of the value at `path` in each value; `None` where it is missing. | |
+| `sort_by(coll, f)`, `order_by(coll, keys, orders)` | A `list` of the values, sorted by `f`, or by several properties in turn. On a mapping, the values. | |
+
 ## Spell a raw path
 
 | Spelling | What it does | Guide |
@@ -174,12 +200,13 @@ spellings are the same on both.
 
 | Spelling | What it does | Guide |
 | --- | --- | --- |
-| `import triefocals.patch` | Adds the five methods below to every `immutables.Map`, for the whole process. CPython only. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
+| `import triefocals.patch` | Adds the methods below to every `immutables.Map`, for the whole process. CPython only. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
 | `m.get_path(path)` | `get(m, path)`; takes `default=d` too. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
 | `m.has_path(path)` | `has(m, path)`. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
 | `m.set_path(path, value)` | `set_(m, path, value)`. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
 | `m.update_path(path, f)` | `update(m, path, f)`; takes `default=d` too. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
 | `m.unset_path(path)` | `unset(m, path)`. | [Methods on `Map`](guide/07-integrations.md#methods-on-map) |
+| `m.group_by_with(f, combine=c)`, `m.group_by(f)`, `m.count_by(f)`, `m.key_by(f)`, `m.partition(pred)`, `m.invert()`, `m.invert_by(f)`, `m.map_keys(f)`, `m.map_values(f)`, `m.uniq_by(f)`, `m.min_by(f)`, `m.max_by(f)`, `m.pick(*keys)`, `m.pick_by(f)`, `m.to_pairs()`, `m.pluck(path)`, `m.sort_by(f)`, `m.order_by(keys)`, `m.nest(*props)` | The [collection](#collections) functions, with `m` as the collection. | |
 | `Map[K, V]` in a pydantic model | Once triefocals is imported, a field of this type is validated the way `dict[K, V]` is, and dumped as a `dict`. | [`Map` in pydantic models](guide/07-integrations.md#map-in-pydantic-models) |
 
 ## Planned

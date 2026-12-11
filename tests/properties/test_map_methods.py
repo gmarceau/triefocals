@@ -88,7 +88,12 @@ def assert_same(m: Map[Any, Any], method: Callable[[], Any], free: Callable[[], 
 def test_methods_installed_are_the_wrappers() -> None:
     for name, fn in patch.METHODS.items():
         assert getattr(Map, name) is fn
-    assert set(patch.METHODS) == {"get_path", "has_path", "set_path", "update_path", "unset_path"}
+    assert set(patch.METHODS) == {
+        "get_path", "has_path", "set_path", "update_path", "unset_path",
+        "group_by_with", "group_by", "count_by", "key_by", "partition", "invert",
+        "invert_by", "map_keys", "map_values", "uniq_by", "min_by", "max_by",
+        "pick", "pick_by", "to_pairs", "pluck", "sort_by", "order_by", "nest",
+    }
 
 
 # ---- get_path / has_path
